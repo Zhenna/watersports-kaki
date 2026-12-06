@@ -402,7 +402,11 @@ function renderEntry() {
   const host = $("entry-panel");
   if (!host) return;
   host.replaceChildren();
-  const card = entryCard({ sportSlug: state.activity && state.activity.slug, sportName: state.activity && state.activity.name, level: state.level });
+  const config = spotConfig();
+  const card = entryCard({
+    sportSlug: state.activity && state.activity.slug, sportName: state.activity && state.activity.name, level: state.level,
+    lessonsHere: config && typeof config.lessons_here === "boolean" ? config.lessons_here : undefined,   // no fact means no change
+  });
   if (!card) return;
   const key = `${state.activity && state.activity.slug}|${state.spot && state.spot.slug}|${state.level}`;
   const fresh = entryKey !== key;

@@ -147,3 +147,44 @@ test("the list of what is missing follows the facts", () => {
 test("a missing spot name still gives a heading", () => {
   assert.equal(selfLaunchCard({ spotName: undefined, config: CHANGI, lessonSpots: [] }).heading, "This spot is a self-launch spot");
 });
+
+// ---- the learner card's lessons line says "here", and only where lessons are run ----
+import { entryCard } from "../entry-requirements.js";
+
+const learner = (extra = {}) => entryCard({ sportSlug: "windsurf", sportName: "Windsurfing", level: "never_tried", ...extra });
+
+test("the lessons line says here, not a place", () => {
+  const card = learner();
+  assert.match(card.intro, /^Lessons are run by instructors here\. /);
+  assert.doesNotMatch(card.intro, /East Coast/);
+});
+
+test("where lessons are run, the line shows", () => {
+  assert.match(learner({ lessonsHere: true }).intro, /^Lessons are run by instructors here\./);
+});
+
+test("where lessons are not run, the line is left out and the plain wording stays", () => {
+  const card = learner({ lessonsHere: false });
+  assert.doesNotMatch(card.intro, /Lessons are run/);
+  assert.match(card.intro, /^WSK doesn't list a beginner course here yet\. /);
+});
+
+test("with no fact about lessons, the card is as it was, line included", () => {
+  for (const value of [undefined, null]) {
+    assert.match(learner({ lessonsHere: value }).intro, /^Lessons are run by instructors here\./);
+  }
+});
+
+test("the rest of the learner card does not change", () => {
+  const a = learner({ lessonsHere: true });
+  const b = learner({ lessonsHere: false });
+  for (const key of ["chip", "heading", "cta", "note", "detailsTitle", "requirements", "footerQuestion", "footerLink"]) {
+    assert.deepEqual(a[key], b[key], key);
+  }
+});
+
+test("no other level gets a learner card", () => {
+  for (const level of ["beginner", "intermediate", "advanced"]) {
+    assert.equal(entryCard({ sportSlug: "windsurf", sportName: "Windsurfing", level, lessonsHere: true }), null);
+  }
+});

@@ -56,7 +56,7 @@ test("the card has the pieces of the design, in order", () => {
   assert.equal(text(kids[1]), "Learn windsurfing together");
   assert.equal(kids[1].attrs.role, "heading");
   assert.equal(kids[2].className, "wsk-ec-sub");
-  assert.match(text(kids[2]), /^Lessons are run by instructors at East Coast\./);
+  assert.match(text(kids[2]), /^Lessons are run by instructors here\./);
   assert.equal(kids[3].className, "wsk-ec-count");
   const classes = kids.map((k) => k.className);
   assert.ok(classes.indexOf("wsk-ec-seg") > classes.indexOf("wsk-ec-count"));

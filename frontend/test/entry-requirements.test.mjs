@@ -41,7 +41,7 @@ test("the footer and the requirement agree: both are about being certified", () 
 
 test("windsurfing says lessons exist, without naming anyone, and offers a group session", () => {
   const c = entryCard({ sportSlug: "windsurf", sportName: "Windsurfing", level: NEVER_TRIED });
-  assert.equal(c.intro, "Lessons are run by instructors at East Coast. If you'd rather learn in a small group with other first-timers, tell us when suits you and we'll let you know if we organise a session.");
+  assert.equal(c.intro, "Lessons are run by instructors here. If you'd rather learn in a small group with other first-timers, tell us when suits you and we'll let you know if we organise a session.");
   assert.doesNotMatch(c.intro, /doesn't list|no beginner course|PAssion|Aloha|Constant Wind/i);
 });
 

@@ -15,12 +15,14 @@ export const STARTER_LEVEL = "beginner";    // where "I've tried it before" take
 // lessons is a claim that lessons exist, and it names nobody. Only add it for a sport where that is true.
 // It was given by the site owner on 17 Nov 2026 for windsurfing at East Coast. Without it the card says only that
 // WSK doesn't list a beginner course yet, which is true for every sport.
+// It says "here", so the card shows it only at a spot where lessons are run (the catalog's lessons_here). A spot that
+// says lessons_here is false gets the plain wording instead. A spot with no such fact keeps the line, as before.
 export const ENTRY_REQUIREMENTS = {
   windsurf: {
     never_tried: {
       requirements: ["Hold a recognised windsurfing proficiency certificate."],
       reviewed: false,
-      lessons: "Lessons are run by instructors at East Coast.",
+      lessons: "Lessons are run by instructors here.",
       footerQuestion: "Already certified to try windsurfing?",
     },
   },
@@ -208,18 +210,19 @@ export function countView(counts, sportSlug, nowMs) {
 }
 
 // The card for a sport and level, or null if the level is not "never tried".
-export function entryCard({ sportSlug, sportName, level }) {
+export function entryCard({ sportSlug, sportName, level, lessonsHere }) {
   if (level !== NEVER_TRIED) return null;
   const name = inline(cleanName(sportName));
   const entry = typeof sportSlug === "string" && Object.prototype.hasOwnProperty.call(ENTRY_REQUIREMENTS, sportSlug)
     ? ENTRY_REQUIREMENTS[sportSlug][level] : null;
   const requirements = entry ? entry.requirements.slice() : [];
+  const lessons = entry && entry.lessons && lessonsHere !== false ? entry.lessons : null;
   const group = "If you'd rather learn in a small group with other first-timers, tell us when suits you and we'll let you know if we organise a session.";
   return {
     chip: `New to ${name}?`,
     heading: `Learn ${name} together`,
-    intro: entry && entry.lessons
-      ? `${entry.lessons} ${group}`
+    intro: lessons
+      ? `${lessons} ${group}`
       : `WSK doesn't list a beginner course here yet. ${group.replace("If you'd rather", "If you'd like to")}`,
     noCount: "Be one of the first to register your interest.",
     registeredLabel: "registered",
