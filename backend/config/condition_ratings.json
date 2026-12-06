@@ -1,0 +1,37 @@
+{
+  "version": "ratings-1",
+  "status": "provisional",
+  "set_by": "Site owner. No coach review yet.",
+  "reviewed_by": null,
+  "last_reviewed": null,
+  "labels": {
+    "good": "Good on average wind",
+    "marginal": "Marginal",
+    "not_suitable": "Not suitable"
+  },
+  "reasons": {
+    "too_light": "Too light",
+    "near_upper_limit": "Near the upper limit",
+    "above_upper_limit": "Above the upper limit",
+    "offshore_wind": "Offshore wind"
+  },
+  "weather": {
+    "not_suitable_if_text_contains": [
+      { "match": "thunder", "reason": "Thunder" },
+      { "match": "heavy shower", "reason": "Heavy showers" }
+    ],
+    "cap_at_marginal_if_text_contains": []
+  },
+  "gusts": {
+    "available": false,
+    "show_text": "Gusts not included",
+    "peak_margin_fraction": 0.8,
+    "reason": "The forecast has no gust figures, so real peaks are higher than the forecast high. A slot whose forecast high reaches this fraction of the upper limit is Marginal.",
+    "remove_when": "Gust data is in use: set available to true, and the margin no longer applies"
+  },
+  "direction": {
+    "cap_at_marginal_when_guidance_advises_against": true,
+    "reason": "The page already warns about offshore wind for beginners, so a slot with that warning cannot rate Good."
+  },
+  "daylight": { "min_hours_to_rate": null }
+}

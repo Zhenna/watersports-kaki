@@ -16,6 +16,7 @@ from services.forecast import (
 from services.nea import get_wind_speed, get_wind_direction, get_lightning
 from services.nea_forecast import get_24h_forecast, get_four_day_outlook
 from services.nea_tide import TideFeed
+from services.ratings import add_ratings_to_forecast
 from services.tide_forecast import add_tide_to_forecast
 from services.tide_payload import build_tide_block
 
@@ -151,4 +152,6 @@ async def spot_forecast(
     spot = {"slug": ctx.slug, "name": ctx.name, "lat": ctx.lat, "lng": ctx.lng}
     payload = build_forecast_payload(spot, ctx.activity_slug, level, days, available=bool(four or h24))
     add_tide_to_forecast(payload, tide_table)    # AM and PM tide for each day, from the same table as the tide card
+    # A band for each day and slot from the same reference range, shown under the same gate as the guidance
+    add_ratings_to_forecast(payload, ctx.rules, ctx.activity_slug, level, ctx.wind_dependent, publish)
     return payload
