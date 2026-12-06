@@ -64,6 +64,15 @@ export const PLAN_CSS = `
 #plan .wsk-pc-interest{margin:14px 0 0;padding-top:12px;border-top:1px solid #e6ecf5;font-size:.88rem}
 #plan .wsk-pc-interest a{color:#0b5fb8;text-decoration:underline;text-underline-offset:3px}
 #plan .wsk-pc-interest span{display:block;margin-top:2px;font-size:.78rem;color:#5b6b86}
+#plan .wsk-pc-chip i.rated{width:10px;height:10px;overflow:hidden;display:flex;background:none}
+#plan .wsk-pc-chip i.rated u,#plan .wsk-pc-sw u{flex:1;display:block}
+#plan u.b-good{background:#2f9e44}#plan u.b-marginal{background:#e8a317}#plan u.b-not_suitable{background:#d64545}
+#plan .wsk-pc-sw{display:inline-flex;vertical-align:-1px;width:10px;height:10px;border-radius:50%;overflow:hidden;margin:0 4px 0 8px}
+#plan .wsk-pc-band{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 6px;font-size:.78rem;color:#5b6b86}
+#plan .wsk-pc-bp{display:inline-block;font-size:.78rem;font-weight:700;padding:3px 10px;border-radius:999px}
+#plan .wsk-pc-bp.b-good{background:#dff3e4;color:#17622b}
+#plan .wsk-pc-bp.b-marginal{background:#fdeccb;color:#7a4a00}
+#plan .wsk-pc-bp.b-not_suitable{background:#fbdcdc;color:#8c1d1d}
 #plan .wsk-pc-chip:focus-visible,#plan .wsk-pc-session:focus-visible,#plan .wsk-pc-seg button:focus-visible,#plan .wsk-pc-share:focus-visible,#plan .wsk-pc-copy:focus-visible{outline:3px solid #2a6fdb;outline-offset:2px}
 `;
 
@@ -134,6 +143,12 @@ function btn(cls, key, text) {
   return b;
 }
 
+// A band as a small pill, with its reason beside it. Set with textContent, like everything else here.
+function bandPill(r) {
+  const pill = el("span", `wsk-pc-bp b-${r.band}`, r.label);
+  return pill;
+}
+
 function periodCard(p, wind, invited) {
   const card = el("div", `wsk-pc-per${p.key === "pm" ? " pm" : ""}${invited ? " invited" : ""}`);
   const head = el("header");
@@ -152,6 +167,17 @@ function periodCard(p, wind, invited) {
   if (p.title && p.scope === "day") title.appendChild(el("small", null, "Day forecast"));
   wx.appendChild(title);
   body.appendChild(wx);
+
+  if (p.rating) {   // only when the forecast carries a rating
+    const band = el("div", "wsk-pc-band");
+    if (p.rating.rated) {
+      band.appendChild(bandPill(p.rating));
+      if (p.rating.reason) band.appendChild(el("span", null, p.rating.reason));
+    } else {
+      band.appendChild(el("span", null, `Not rated: ${p.rating.notRated}`));
+    }
+    body.appendChild(band);
+  }
 
   const windRow = el("div", "wsk-pc-row");
   addIcon(windRow, "wind", 20);
@@ -245,16 +271,39 @@ export function renderPlanCard(host, m, h) {
   const chips = el("div", "wsk-pc-chips");
   m.days.forEach((d, i) => {
     const b = btn(`wsk-pc-chip${i === m.selected ? " on" : ""}`, `day-${i}`);
-    b.setAttribute("aria-label", d.has ? `${d.label}, forecast available` : d.label);
+    const rated = d.has && d.bands && (d.bands.am || d.bands.pm);
+    b.setAttribute("aria-label", rated ? `${d.label}, ${d.bands.text}` : d.has ? `${d.label}, forecast available` : d.label);
     b.setAttribute("aria-pressed", String(i === m.selected));
-    if (d.has) b.appendChild(el("i"));
+    if (rated) {   // a dot coloured by band, half and half when the two times differ
+      const dot = el("i", "rated");
+      const am = d.bands.am || d.bands.pm, pm = d.bands.pm || d.bands.am;
+      dot.appendChild(el("u", `b-${am}`));
+      if (pm !== am) dot.appendChild(el("u", `b-${pm}`));
+      b.appendChild(dot);
+    } else if (d.has) b.appendChild(el("i"));
     b.appendChild(el("span", null, d.short));
     b.appendChild(el("b", null, String(d.num)));
     b.addEventListener("click", () => h.onDay(i));
     chips.appendChild(b);
   });
   host.appendChild(chips);
-  if (m.days.some((d) => d.has)) host.appendChild(el("p", "small legend", "A dot marks days with a forecast."));
+  if (m.days.some((d) => d.has)) {
+    if (m.bandLabels && m.days.some((d) => d.has && d.bands)) {
+      const legend = el("p", "small legend");
+      legend.appendChild(el("span", null, "Dot colour:"));
+      for (const band of ["good", "marginal", "not_suitable"]) {
+        const sw = el("i", "wsk-pc-sw");
+        sw.appendChild(el("u", `b-${band}`));
+        legend.appendChild(sw);
+        legend.appendChild(el("span", null, m.bandLabels[band]));
+      }
+      legend.appendChild(el("span", null, ". Half and half: the two times differ."));
+      if (m.days.some((d) => d.has && !d.bands)) legend.appendChild(el("span", null, " A blue dot: a forecast that is not rated."));
+      host.appendChild(legend);
+    } else {
+      host.appendChild(el("p", "small legend", "A dot marks days with a forecast."));
+    }
+  }
 
   host.appendChild(el("p", "wsk-pc-dt", `Forecast for ${m.dayLabel}`));
   const v = m.view;
@@ -275,11 +324,21 @@ export function renderPlanCard(host, m, h) {
       note.appendChild(tx);
       host.appendChild(note);
     }
-    if (v.assessment) {
+    const dayRated = !!(v.rating && v.rating.day.rated);
+    if (v.assessment || dayRated) {
       const a = el("p", "wsk-pc-assess");
-      if (v.assessment.headline) a.appendChild(el("strong", null, `${v.assessment.headline} `));
-      if (v.assessment.pill) a.appendChild(el("span", "pill", v.assessment.pill));
+      if (v.assessment && v.assessment.headline) a.appendChild(el("strong", null, `${v.assessment.headline} `));
+      if (dayRated) {   // the band replaces the older reference-range pill, which stays in Details
+        a.appendChild(bandPill(v.rating.day));
+        if (v.rating.day.scope) a.appendChild(el("small", null, ` ${v.rating.day.scope}`));
+      } else if (v.assessment && v.assessment.pill) {
+        a.appendChild(el("span", "pill", v.assessment.pill));
+      }
       host.appendChild(a);
+    }
+    if (v.rating) {
+      if (!v.rating.day.rated) host.appendChild(el("p", "small", `Not rated: ${v.rating.day.notRated}.`));
+      host.appendChild(el("p", "wsk-pc-fn", v.rating.note));
     }
     if (v.tidePredicted) host.appendChild(el("p", "wsk-pc-fn", "Tide is predicted by NEA, not measured."));
     if (v.stale) host.appendChild(el("p", "small", "This forecast is out of date."));

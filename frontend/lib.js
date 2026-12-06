@@ -410,6 +410,89 @@ export function forecastDates(payload) {
   return payload?.available === true ? new Set((payload.days || []).map((d) => d.date)) : new Set();
 }
 
+// ---------- suitability bands ----------
+// The /forecast response carries a "rating" for each day and slot when ratings are on. Everything here is checked again:
+// an unknown band, a missing piece or an odd shape means "not rated", never a favourable band. The day takes the better
+// of its two slots, worked out from the slots here, so a day and its slots can never disagree on the page.
+export const BANDS = ["good", "marginal", "not_suitable"];
+const BAND_FALLBACK = { good: "Good on average wind", marginal: "Marginal", not_suitable: "Not suitable" };
+const BAND_RANK = { good: 0, marginal: 1, not_suitable: 2 };
+const SLOT_NAME = { AM: "Morning", PM: "Afternoon" };
+
+function cleanLabels(meta) {
+  const l = meta && typeof meta.labels === "object" && meta.labels ? meta.labels : {};
+  const out = {};
+  for (const b of BANDS) out[b] = typeof l[b] === "string" && l[b].trim() ? l[b].trim() : BAND_FALLBACK[b];
+  return out;
+}
+
+function slotRating(s, labels) {
+  if (s && typeof s === "object" && s.rated === true && BANDS.includes(s.band)) {
+    return { rated: true, band: s.band, label: labels[s.band],
+             reason: typeof s.reason === "string" && s.reason.trim() ? s.reason.trim() : null };
+  }
+  const why = s && typeof s === "object" && typeof s.not_rated_reason === "string" && s.not_rated_reason.trim()
+    ? s.not_rated_reason.trim() : "Not enough forecast";
+  return { rated: false, band: null, label: null, reason: null, notRated: why };
+}
+
+// The labels to show for the three bands, or null when the forecast carries no rating.
+export function bandLabels(payload) {
+  const meta = payload && typeof payload.rating === "object" && payload.rating ? payload.rating : null;
+  return meta ? cleanLabels(meta) : null;
+}
+
+// One day's rating for the page, or null when there is none (ratings off, or this day has no rating).
+export function ratingView(payload, iso) {
+  const meta = payload && typeof payload.rating === "object" && payload.rating ? payload.rating : null;
+  const f = Array.isArray(payload?.days) ? payload.days.find((d) => d && d.date === iso) : null;
+  const r = f && typeof f.rating === "object" && f.rating ? f.rating : null;
+  if (!meta || !r || typeof r.slots !== "object" || !r.slots) return null;
+  const labels = cleanLabels(meta);
+  const slots = { AM: slotRating(r.slots.AM, labels), PM: slotRating(r.slots.PM, labels) };
+  const rated = ["AM", "PM"].filter((k) => slots[k].rated);
+  let day;
+  if (!rated.length) {
+    day = { rated: false, band: null, label: null, reason: null, split: false, scope: null,
+            notRated: slots.AM.notRated || slots.PM.notRated || "Not enough forecast" };
+  } else {
+    const bestRank = Math.min(...rated.map((k) => BAND_RANK[slots[k].band]));
+    const best = rated.filter((k) => BAND_RANK[slots[k].band] === bestRank);
+    const first = slots[best[0]];
+    const same = rated.length === 2 && slots.AM.band === slots.PM.band && slots.AM.reason === slots.PM.reason;
+    const split = slots.AM.band !== slots.PM.band;
+    day = {
+      rated: true, band: first.band, label: first.label,
+      reason: same || rated.length === 1 ? first.reason : null,
+      split,
+      scope: split && best.length === 1 ? `${SLOT_NAME[best[0]]} only` : null,
+      notRated: null,
+    };
+  }
+  const provisional = meta.provisional !== false;
+  const notes = Array.isArray(meta.notes) ? meta.notes.filter((n) => typeof n === "string" && n.trim()).map((n) => n.trim()) : [];
+  const last = typeof meta.last_reviewed === "string" && meta.last_reviewed.trim() ? meta.last_reviewed.trim() : null;
+  const tail = [provisional ? "Provisional: numbers set by the site owner, not reviewed by an instructor." : null,
+    `Last reviewed: ${last || "not yet"}.`].filter(Boolean).join(" ");
+  return { provisional, note: [notes.join(" \u00b7 "), tail].filter(Boolean).join(" \u00b7 "), day, slots };
+}
+
+// For the date row: each rated day's two bands, so the dot can be coloured. Days with no rating are left out.
+export function forecastBands(payload) {
+  const out = new Map();
+  if (payload?.available !== true || !Array.isArray(payload.days)) return out;
+  for (const d of payload.days) {
+    const v = d && typeof d.date === "string" ? ratingView(payload, d.date) : null;
+    if (!v || !v.day.rated) continue;
+    const am = v.slots.AM.band, pm = v.slots.PM.band;
+    const text = am && pm && am !== pm
+      ? `morning ${v.slots.AM.label}, afternoon ${v.slots.PM.label}`
+      : (v.slots.AM.rated ? v.slots.AM.label : v.slots.PM.label);
+    out.set(d.date, { am, pm, text });
+  }
+  return out;
+}
+
 // The plan-ahead view for one chosen day and one or both of AM and PM, from the /forecast response.
 // Thunder comes first, then wind. Lightning is not here: it is checked live, under Right now.
 export function buildForecastView(payload, day, slotKeys) {
@@ -506,6 +589,7 @@ export function planDayView(payload, day) {
       deg: windDirectionDeg(w.direction),
     }
     : null;
+  const rating = ratingView(payload, day.iso);
   const periods = PLAN_PERIODS.map((p) => {
     const text = f.slots?.[p.slot]?.text ?? null;
     return {
@@ -513,6 +597,7 @@ export function planDayView(payload, day) {
       title: weatherTitle(text), icon: weatherIcon(text), thundery: !!f.slots?.[p.slot]?.thundery,
       scope: f.slots?.[p.slot]?.source === "daily" ? "day" : null,   // the text is for the whole day, not for this period
       tide: typeof f.tide?.[p.key] === "string" && f.tide[p.key] ? f.tide[p.key] : null,
+      ...(rating ? { rating: rating.slots[p.slot] } : {}),
     };
   });
   return {
@@ -526,5 +611,6 @@ export function planDayView(payload, day) {
     stale: base.stale,
     tidePredicted: periods.some((p) => p.tide),          // true when a tide word is shown, so the card can say it is a prediction
     tideNote: typeof payload.tide_note === "string" ? payload.tide_note : null,
+    ...(rating ? { rating } : {}),
   };
 }

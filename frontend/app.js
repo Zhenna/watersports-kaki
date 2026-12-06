@@ -1,7 +1,7 @@
 import { CONFIG } from "./config.js";
 import {
   LEVELS, LEVEL_LABELS, selectionFromQuery, pickOption, catalogActivitiesUrl,
-  catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, errorMessage,
+  catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
 } from "./lib.js";
 import { createWindDiagram } from "./wind-diagram.js";
@@ -314,13 +314,15 @@ function renderPlan() {
   const day = state.plan.days[state.plan.dayIdx];
   const f = state.forecast;
   const withForecast = f.status === "ok" ? forecastDates(f.payload) : new Set();
+  const bands = f.status === "ok" ? forecastBands(f.payload) : new Map();
   const view = f.status === "ok" ? planDayView(f.payload, day) : null;
   const invite = currentInvite(view);
   const focus = state.plan.focus;
   state.plan.focus = null;
   renderPlanCard(s, {
     sub: planSub(),
-    days: state.plan.days.map((d) => ({ iso: d.iso, short: d.short, num: d.num, label: d.label, has: withForecast.has(d.iso) })),
+    days: state.plan.days.map((d) => ({ iso: d.iso, short: d.short, num: d.num, label: d.label, has: withForecast.has(d.iso), bands: bands.get(d.iso) || null })),
+    bandLabels: f.status === "ok" ? bandLabels(f.payload) : null,
     selected: state.plan.dayIdx,
     status: f.status,
     errorText: `Forecast unavailable right now. ${FAIL_CLOSED_NOTE}`,
