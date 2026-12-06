@@ -13,7 +13,9 @@ from sqlalchemy.orm import selectinload
 
 from core.db import get_session
 from models import Spot, Activity, ActivityConditionRule, FeedFetchLog
+from models.activity import spot_activities
 from services.conditions_rules import Rule, WindSector
+from services.spot_config import catalog_item
 from services.launch_points import select_launch_point
 from services.ttl_cache import TtlCache
 
@@ -170,7 +172,8 @@ def list_spots_for_activity(activity_slug: str, include_private: bool = False) -
 
 
 def _list_spots_for_activity_uncached(activity_slug: str, include_private: bool = False) -> list:
-    """Public spots that support the activity. include_private is preview mode only."""
+    """Public spots that support the activity, each with what is true of this activity there (lessons, rental,
+    self-launch, which levels see conditions). include_private is preview mode only."""
     with get_session() as db:
         act = db.execute(
             select(Activity).where(Activity.slug == activity_slug, Activity.is_active.is_(True))
@@ -178,8 +181,15 @@ def _list_spots_for_activity_uncached(activity_slug: str, include_private: bool 
         if act is None or (act.config or {}).get("conditions_enabled") is not True:
             raise NotFound("Activity not found")
         spots = db.execute(select(Spot).options(selectinload(Spot.activities))).scalars().all()
+        configs = {
+            row[0]: row[1]
+            for row in db.execute(
+                select(spot_activities.c.spot_id, spot_activities.c.config)
+                .where(spot_activities.c.activity_id == act.id)
+            ).all()
+        }
         out = [
-            {"slug": sp.slug, "name": sp.name}
+            catalog_item(sp.slug, sp.name, configs.get(sp.id))
             for sp in spots
             if sp.slug and (sp.is_public or include_private)
             and any(a.id == act.id for a in sp.activities)

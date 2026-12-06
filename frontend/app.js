@@ -6,7 +6,8 @@ import {
 } from "./lib.js";
 import { createWindDiagram } from "./wind-diagram.js";
 import { createTideCard } from "./tide-card.js";
-import { NEVER_TRIED, STARTER_LEVEL, WHEN_OPTIONS, panesFor, entryCard, learnerForm, interestLink, countView } from "./entry-requirements.js";
+import { NEVER_TRIED, STARTER_LEVEL, WHEN_OPTIONS, panesFor, entryCard, learnerForm, interestLink, countView,
+  spotRules, selfLaunchCard, lessonSpots } from "./entry-requirements.js";
 import { renderEntryCard } from "./entry-card.js";
 import { renderPlanCard } from "./plan-card.js";
 import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./session-share.js";
@@ -358,8 +359,12 @@ function forecastKey() {
   return `${state.activity?.slug}|${state.spot?.slug}|${state.level}`;
 }
 
+// What this spot says about itself for the sport (lessons, rental, which levels see conditions), from the catalog.
+const spotConfig = () => (state.spot && state.spot.config) || null;
+const conditionsAllowed = () => panesFor(state.level, spotConfig()).conditions;
+
 async function loadForecast() {
-  if (!state.activity || !state.spot || state.level === NEVER_TRIED) return;
+  if (!state.activity || !state.spot || !conditionsAllowed()) return;
   const key = forecastKey();
   state.forecast = { key, status: "loading", payload: null };
   renderPlan();
@@ -429,6 +434,60 @@ function renderEntry() {
   }
 }
 
+function switchSpot(slug) {
+  state.spot = pickOption(state.spots, slug);
+  $("spot").value = slug;
+  refreshAll();
+}
+
+// At a self-launch spot, a level that is not shown conditions gets this card in place of them.
+function renderSelfLaunch() {
+  const host = $("entry-panel");
+  if (!host) return;
+  host.replaceChildren();
+  const card = selfLaunchCard({
+    spotName: state.spot && state.spot.name,
+    config: spotConfig(),
+    lessonSpots: lessonSpots(state.spots, state.spot && state.spot.slug),
+  });
+  const box = el("div", "card");
+  box.appendChild(el("h3", null, card.heading));
+  box.appendChild(el("p", null, card.body));
+  box.appendChild(el("p", "strong", card.rescue));
+  if (card.provisionalNote) box.appendChild(el("p", null, card.provisionalNote));
+  if (card.learn) {
+    box.appendChild(el("p", null, card.learn.text));
+    const row = el("div", "subtabs");
+    for (const o of card.learn.options) {
+      const b = el("button", "subtab", o.label);
+      b.setAttribute("type", "button");
+      b.addEventListener("click", () => switchSpot(o.slug));
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  }
+  if (card.footer) {
+    box.appendChild(el("p", null, card.footer.question));
+    const b = el("button", "subtab", card.footer.label);
+    b.setAttribute("type", "button");
+    b.addEventListener("click", () => {
+      state.level = card.footer.level;
+      $("level").value = card.footer.level;
+      refreshAll();
+    });
+    box.appendChild(b);
+  }
+  host.appendChild(box);
+}
+
+// One line under the heading for a spot that has something to say about itself, shown with the conditions.
+function showSpotNote() {
+  const rules = spotRules(spotConfig());
+  if (!rules.note) return;
+  showBanner(rules.note, "info");
+  if (!rules.reviewed) $("banner").appendChild(el("p", null, "Provisional: not yet reviewed by an instructor."));
+}
+
 // The hidden attribute loses to a stylesheet rule such as display:flex, which kept the tabs on screen. So hide with both.
 function setShown(id, shown) {
   const e = $(id);
@@ -438,15 +497,16 @@ function setShown(id, shown) {
 }
 
 function applyLevelMode() {
-  const panes = panesFor(state.level);
+  const panes = panesFor(state.level, spotConfig());
   const entry = $("entry-panel");
-  if (panes.entry) {
+  if (panes.entry || panes.selfLaunch) {
     if (inflight) { inflight.abort(); inflight = null; }   // a late reply must not draw conditions for a first-timer
     for (const id of ["context", "tabs", "pane-now", "pane-plan"]) setShown(id, false);
     hideBanner();
     clearNow();
     setShown("entry-panel", true);
-    renderEntry();
+    if (panes.selfLaunch) renderSelfLaunch();
+    else renderEntry();
   } else {
     entryKey = null;
     setShown("entry-panel", false);
@@ -459,13 +519,14 @@ function applyLevelMode() {
 
 // ---------- loading ----------
 async function loadConditions() {
-  if (!state.activity || !state.spot || state.level === NEVER_TRIED) return;   // first-timers get the card, not conditions
+  if (!state.activity || !state.spot || !conditionsAllowed()) return;   // a card in place of conditions makes no requests
   if (inflight) inflight.abort();
   const ctrl = new AbortController();
   inflight = ctrl;
   const timer = setTimeout(() => ctrl.abort("timeout"), 25000);
   $("updated").textContent = "Loading conditions...";
   setNowStatus("Fetching the latest readings. This can take a few seconds.", "info");
+  hideBanner();
   try {
     const res = await fetch(
       conditionsUrl(CONFIG, { spot: state.spot.slug, activity: state.activity.slug, level: state.level }),
@@ -479,6 +540,7 @@ async function loadConditions() {
     }
     const payload = await res.json();
     renderNow(buildView(payload), { activityName: state.activity.name, spotName: state.spot.name });
+    showSpotNote();
     windDiagram.update(payload.observations && payload.observations.wind, payload.spot && payload.spot.launch_point,
       payload.guidance && payload.guidance.direction);
     const obs = payload.observations || {};

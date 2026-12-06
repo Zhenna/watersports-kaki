@@ -12,6 +12,9 @@ spot_activities = Table(
            primary_key=True),
     Column("activity_id", UUID(as_uuid=True), ForeignKey("activities.id", ondelete="CASCADE"),
            primary_key=True),
+    # What is true of this sport at this spot (lessons, rental, self-launch, which levels see conditions).
+    # See services/spot_config.py for the keys. Empty means no facts and no limits.
+    Column("config", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
 )
 
 operator_activities = Table(

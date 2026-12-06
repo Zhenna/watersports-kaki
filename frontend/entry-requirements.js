@@ -95,9 +95,81 @@ export function interestLink(form, fallbackUrl, choice, fill = {}) {
   return u.toString();
 }
 
-// Which blocks of the page show at a level.
-export function panesFor(level) {
+// What is true of one sport at one spot, from the catalog (the server cleans it: services/spot_config.py).
+// levels is null when the spot puts no limit on who is shown conditions. When it is a list, only those levels are,
+// and never "never tried". A bad value means an empty list, so conditions are shown to nobody, never to everybody.
+const LEVEL_NAMES = ["never_tried", "beginner", "intermediate", "advanced"];
+
+export function spotRules(config) {
+  const c = config && typeof config === "object" ? config : {};
+  const limited = Object.prototype.hasOwnProperty.call(c, "conditions_levels");
+  const levels = !limited ? null
+    : Array.isArray(c.conditions_levels) ? c.conditions_levels.filter((l) => LEVEL_NAMES.includes(l)) : [];
+  const note = typeof c.note === "string" ? c.note.replace(/\s+/g, " ").trim() : "";
+  return {
+    selfLaunch: c.self_launch === true,
+    lessonsHere: c.lessons_here === true,
+    equipmentRental: c.equipment_rental === true,
+    levels,
+    note: note.length >= 1 && note.length <= 240 && !/[\u0000-\u001f]/.test(note) ? note : "",
+    reviewed: c.review_status === "reviewed",
+  };
+}
+
+// Which blocks of the page show at a level, and at a spot if its facts are given. With no spot facts, or none that
+// limit the levels, this is as it always was. At a spot that limits the levels, a level that is not listed gets the
+// self-launch card in place of conditions.
+export function panesFor(level, config) {
+  const rules = spotRules(config);
+  if (rules.levels) {
+    const shown = level !== NEVER_TRIED && rules.levels.includes(level);
+    return shown ? { conditions: true, entry: false } : { conditions: false, entry: false, selfLaunch: true };
+  }
   return level === NEVER_TRIED ? { conditions: false, entry: true } : { conditions: true, entry: false };
+}
+
+// The other spots where lessons are run for this sport, from the catalog list. Never the spot you are on.
+export function lessonSpots(spots, currentSlug) {
+  if (!Array.isArray(spots)) return [];
+  return spots
+    .filter((s) => s && typeof s.slug === "string" && s.slug !== currentSlug && typeof s.name === "string"
+      && s.config && s.config.lessons_here === true)
+    .map((s) => ({ slug: s.slug, name: s.name }));
+}
+
+function joinOr(items) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+// The card for a level that is not shown conditions at a self-launch spot. No place is named in the wording
+// except the spot itself, and the lessons button is built from the catalog, not from the text.
+export function selfLaunchCard({ spotName, config, lessonSpots: places }) {
+  const rules = spotRules(config);
+  const name = cleanText(spotName) || "This spot";
+  const options = (Array.isArray(places) ? places : [])
+    .filter((p) => p && typeof p.slug === "string" && cleanText(p.name))
+    .map((p) => ({ slug: p.slug, name: cleanText(p.name) }));
+  const missing = [];
+  if (!rules.lessonsHere) missing.push("lessons");
+  if (!rules.equipmentRental) missing.push("equipment rental");
+  if (rules.selfLaunch) missing.push("staff");
+  const viewLevel = (rules.levels || []).find((l) => l !== NEVER_TRIED) || null;
+  return {
+    heading: `${name} is a self-launch spot`,
+    body: `${missing.length ? `There are no ${joinOr(missing)} at this launch. ` : ""}Conditions here are for windsurfers who bring their own equipment and a way to get it there.`,
+    rescue: "They should not need a rescue service.",
+    provisionalNote: rules.reviewed ? "" : "Provisional: not yet reviewed by an instructor.",
+    learn: options.length
+      ? {
+          text: "Want to learn? Lessons are run at other locations.",
+          options: options.length === 1
+            ? [{ slug: options[0].slug, name: options[0].name, label: "Check out other locations" }]
+            : options.map((o) => ({ slug: o.slug, name: o.name, label: o.name })),
+        }
+      : null,
+    footer: viewLevel ? { question: "Already experienced?", label: "View conditions", level: viewLevel } : null,
+  };
 }
 
 function cleanName(name) {
