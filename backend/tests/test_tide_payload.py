@@ -4,16 +4,17 @@ import unittest
 from datetime import datetime, timedelta
 
 from services.tide_payload import NOTE, SOURCE, build_tide_block
-from services.tide_table import SGT, parse_tide_page
-from tests.test_tide_table import page
+from services.nea_tide import CREDIT_URL
+from services.tide_table import SGT, parse_tide_json
+from tests.test_tide_table import feed
 
 NOW = datetime(2026, 11, 16, 12, 30, tzinfo=SGT)
 OK = {"ok": True, "cached": False, "served_stale": False, "error": None, "duration_ms": 5}
 
 
 def table():
-    return {"extremes": parse_tide_page(page()), "fetched_at": NOW - timedelta(hours=3),
-            "source_url": "https://www.nea.gov.sg/corporate-functions/weather/tide-timings"}
+    return {"extremes": parse_tide_json(feed()), "fetched_at": NOW - timedelta(hours=3),
+            "source_url": CREDIT_URL}
 
 
 class TideBlock(unittest.TestCase):
@@ -67,6 +68,8 @@ class TideBlock(unittest.TestCase):
     def test_the_caveats_travel_with_the_numbers(self):
         b = build_tide_block(table(), OK, NOW)
         self.assertEqual(b["source"], SOURCE)
+        self.assertIn("NEA Weather SG", b["source"])          # neaweather.com asks for this credit
+        self.assertEqual(b["source_url"], "https://neaweather.com/")      # and a link back
         self.assertIsNone(b["station"])
         self.assertEqual(b["datum"], "chart_datum")
         self.assertIs(b["predicted"], True)

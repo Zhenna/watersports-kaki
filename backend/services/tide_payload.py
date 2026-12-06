@@ -11,7 +11,7 @@ from typing import Optional
 
 from services.tide_table import SGT, coverage_end, tide_now
 
-SOURCE = "NEA, from MPA predictions"
+SOURCE = "NEA via NEA Weather SG, from MPA predictions"
 NOTE = ("Predicted, not measured. Heights are metres above Chart Datum, not water depth at the launch. "
         "NEA doesn't name the station, and other sources can differ by about 15 to 20 minutes.")
 

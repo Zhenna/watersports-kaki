@@ -2,10 +2,11 @@ import unittest
 from datetime import date, datetime
 
 from services.tide_forecast import add_tide_to_forecast, period_word, tide_for_day
-from services.tide_table import SGT, Extreme, parse_tide_page
-from tests.test_tide_table import page
+from services.tide_payload import SOURCE
+from services.tide_table import SGT, Extreme, parse_tide_json
+from tests.test_tide_table import REAL_FEED, feed
 
-EX = parse_tide_page(page())          # the real NEA table for Nov and Dec 2026, as the parser reads it
+EX = parse_tide_json(feed())          # the real NEA table for Nov and Dec 2026, in the feed's JSON shape
 
 
 def ex(day, hh, mm, kind, h):
@@ -80,7 +81,8 @@ class Enrich(unittest.TestCase):
         self.assertNotIn("tide", p["days"][2])                    # beyond the table
         self.assertEqual(p["days"][0]["wind"], {"knots_low": 5})  # nothing else touched
         self.assertIn("Predicted, not measured", p["tide_note"])
-        self.assertEqual(p["tide_source"], "NEA, from MPA predictions")
+        self.assertEqual(p["tide_source"], SOURCE)
+        self.assertIn("NEA Weather SG", p["tide_source"])
 
     def test_no_table_leaves_the_payload_exactly_as_it_was(self):
         for table in (None, {}, {"extremes": []}, {"extremes": None}, "x", 5):
@@ -114,6 +116,19 @@ class Enrich(unittest.TestCase):
         p = {"days": [{"date": "2027-06-01"}]}
         add_tide_to_forecast(p, {"extremes": EX})
         self.assertNotIn("tide_note", p)
+
+
+class LiveFeedShape(unittest.TestCase):
+    """The live feed lists only today and tomorrow, so the forecast gets tide words for those two days and no more."""
+
+    def test_two_days_get_words_and_the_third_is_left_out(self):
+        table = {"extremes": parse_tide_json(REAL_FEED)}
+        p = {"days": [{"date": "2026-12-06"}, {"date": "2026-12-07"}, {"date": "2026-12-08"}]}
+        add_tide_to_forecast(p, table)
+        self.assertEqual(p["days"][0]["tide"], {"am": "Rising, then falling", "pm": "Falling, then rising"})
+        self.assertEqual(p["days"][1]["tide"], {"am": "Rising, then falling", "pm": "Falling"})
+        self.assertNotIn("tide", p["days"][2])
+        self.assertEqual(p["tide_source"], SOURCE)
 
 
 if __name__ == "__main__":

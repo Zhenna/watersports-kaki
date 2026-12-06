@@ -1,7 +1,8 @@
+import json
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
-from services.tide_table import (SGT, Extreme, TideTableError, coverage_end, parse_tide_page, tide_now,
+from services.tide_table import (SGT, Extreme, TideTableError, coverage_end, parse_tide_json, tide_now,
                                  validate_extremes)
 
 # NEA tide timings for Nov and Dec 2026, as read from the page: day: time height H/L, ...
@@ -81,45 +82,71 @@ def days(text):
     return out
 
 
-def table_html(month, text, merged=True, wrap=False):
-    cell = (lambda s: f"<td><span>{s}</span></td>") if wrap else (lambda s: f"<td>{s}</td>")
-    html = [f"<table><thead><tr><th>{month}</th><th colspan='3'>Tide</th></tr>"
-            "<tr><th></th><th>Time</th><th>Height</th><th>H/L</th></tr></thead><tbody>"]
-    for d, rows in days(text):
-        for i, (t, h, k) in enumerate(rows):
-            if merged:
-                first = f'<td rowspan="{len(rows)}">{d}</td>' if i == 0 else ""
-            else:
-                first = f"<td>{d if i == 0 else ''}</td>"
-            html.append(f"<tr>{first}{cell(t)}{cell(h)}{cell(k)}</tr>")
-    html.append("</tbody></table>")
-    return "".join(html)
+
+def rows(month, text, year=2026):
+    out = []
+    for d, items in days(text):
+        for t, h, k in items:
+            out.append({"id": len(out), "date": f"{year}-{month:02d}-{d:02d}", "tide_time": f"{t[:2]}:{t[2:]}:00",
+                        "height_metres": f"{float(h):.2f}", "tide_type": "high" if k == "H" else "low"})
+    return out
 
 
-def page(tabs="Nov 2026 Dec 2026", merged=True, wrap=False, nov=NOV, dec=DEC):
-    return (f"<html><body><h1>Tide Timings</h1><ul><li><a>{tabs.split()[0]} {tabs.split()[1]}</a></li>"
-            f"<li><a>{tabs.split()[2]} {tabs.split()[3]}</a></li></ul>"
-            f"{table_html('Nov', nov, merged, wrap)}{table_html('Dec', dec, merged, wrap)}"
-            "<p>(i) The tidal information is obtained from the Maritime and Port Authority (MPA) of Singapore.</p>"
-            "</body></html>")
+ALL_ROWS = rows(11, NOV) + rows(12, DEC)
+
+
+def feed(first=None, last=None):
+    """JSON shaped like https://neaweather.com/api/v1/tides. No arguments: the whole Nov and Dec table.
+    With dates ("2026-12-06", "2026-12-07"): "today" is the first day and "upcoming" runs from the first day to
+    the last, as the live feed does."""
+    sel = [r for r in ALL_ROWS if (first is None or r["date"] >= first) and (last is None or r["date"] <= last)]
+    start = first or sel[0]["date"]
+    return {"today": [r for r in sel if r["date"] == start], "upcoming": sel,
+            "astronomical": {"date": start, "sunrise": "06:54:22"}, "updated_at": "2026-12-06T13:33:30+08:00"}
+
+
+# What the live feed returned on 6 Dec 2026 (fields trimmed to the ones that matter).
+def _r(i, date, t, h, k):
+    return {"id": i, "date": date, "tide_time": t, "height_metres": h, "tide_type": k,
+            "created_at": "2026-12-05 04:00:49+00", "updated_at": "2026-12-06 04:01:33+00"}
+
+
+_TODAY = [_r(8602, "2026-12-06", "03:20:00", "1.50", "low"), _r(8603, "2026-12-06", "08:56:00", "2.80", "high"),
+          _r(8604, "2026-12-06", "15:48:00", "0.80", "low"), _r(8605, "2026-12-06", "22:41:00", "2.70", "high")]
+_TOMORROW = [_r(8614, "2026-12-07", "04:05:00", "1.60", "low"), _r(8615, "2026-12-07", "09:31:00", "2.90", "high"),
+             _r(8616, "2026-12-07", "16:22:00", "0.60", "low"), _r(8617, "2026-12-07", "23:26:00", "2.80", "high")]
+REAL_FEED = {"today": _TODAY, "upcoming": _TODAY + _TOMORROW,
+             "astronomical": {"id": 1988, "date": "2026-12-06", "sunrise": "06:54:22", "moonrise": None},
+             "updated_at": "2026-12-06T13:33:30+08:00"}
 
 
 def at(m, d, hh, mm):
     return datetime(2026, m, d, hh, mm, tzinfo=SGT)
 
 
-class ParseThePage(unittest.TestCase):
-    def test_merged_day_cells_and_flat_rows_give_the_same_result(self):
-        a = parse_tide_page(page(merged=True))
-        b = parse_tide_page(page(merged=False))
-        self.assertEqual(a, b)
-        self.assertEqual(len(a), 236)   # Nov 116 + Dec 120
+class ParseTheFeed(unittest.TestCase):
+    def test_the_live_feed_gives_eight_tides_with_overlap_removed(self):
+        ex = parse_tide_json(REAL_FEED)
+        self.assertEqual(len(ex), 8)          # "today" is repeated inside "upcoming"
+        self.assertEqual((ex[0].at, ex[0].kind, ex[0].height_m), (at(12, 6, 3, 20), "low", 1.5))
+        self.assertEqual((ex[-1].at, ex[-1].kind, ex[-1].height_m), (at(12, 7, 23, 26), "high", 2.8))
 
-    def test_nested_tags_inside_cells_are_fine(self):
-        self.assertEqual(parse_tide_page(page(wrap=True)), parse_tide_page(page()))
+    def test_the_live_feed_agrees_with_the_nea_table_fixture_for_the_same_days(self):
+        self.assertEqual(parse_tide_json(REAL_FEED), parse_tide_json(feed("2026-12-06", "2026-12-07")))
 
-    def test_known_values_from_the_real_page(self):
-        ex = {e.at: e for e in parse_tide_page(page())}
+    def test_the_whole_table_has_the_expected_count(self):
+        self.assertEqual(len(parse_tide_json(feed())), 236)   # Nov 116 + Dec 120
+
+    def test_either_list_alone_is_enough(self):
+        self.assertEqual(len(parse_tide_json({"today": _TODAY})), 4)
+        self.assertEqual(len(parse_tide_json({"upcoming": _TODAY + _TOMORROW})), 8)
+
+    def test_extra_fields_and_missing_seconds_are_fine(self):
+        row = dict(_TODAY[0], tide_time="03:20", extra="x")
+        self.assertEqual(parse_tide_json({"today": [row], "whatever": 1})[0].at, at(12, 6, 3, 20))
+
+    def test_known_values_from_the_real_table(self):
+        ex = {e.at: e for e in parse_tide_json(feed())}
         self.assertEqual((ex[at(11, 16, 3, 58)].kind, ex[at(11, 16, 3, 58)].height_m), ("high", 2.4))
         self.assertEqual((ex[at(11, 16, 8, 50)].kind, ex[at(11, 16, 8, 50)].height_m), ("low", 1.7))
         self.assertEqual((ex[at(11, 16, 14, 20)].kind, ex[at(11, 16, 14, 20)].height_m), ("high", 2.7))
@@ -128,69 +155,68 @@ class ParseThePage(unittest.TestCase):
         self.assertEqual(ex[at(11, 10, 0, 0)].kind, "high")           # midnight
 
     def test_a_day_with_three_tides_is_kept_as_three(self):
-        day = [e for e in parse_tide_page(page()) if e.at.date() == at(11, 3, 0, 0).date()]
+        day = [e for e in parse_tide_json(feed()) if e.at.date() == at(11, 3, 0, 0).date()]
         self.assertEqual(len(day), 3)
 
     def test_times_are_singapore_time(self):
-        for e in parse_tide_page(page())[:5]:
+        for e in parse_tide_json(REAL_FEED):
             self.assertEqual(e.at.utcoffset(), timedelta(hours=8))
 
-    def test_results_are_in_time_order_across_the_month_boundary(self):
-        ex = parse_tide_page(page())
+    def test_results_are_in_time_order_even_if_the_feed_is_not(self):
+        shuffled = {"today": list(reversed(_TODAY)), "upcoming": list(reversed(_TOMORROW))}
+        ex = parse_tide_json(shuffled)
         self.assertEqual(ex, sorted(ex, key=lambda e: e.at))
-        self.assertEqual([e.kind for e in ex[:2]], ["high", "low"])
+
+    def test_results_are_in_order_across_the_month_boundary(self):
+        ex = parse_tide_json(feed())
+        self.assertEqual(ex, sorted(ex, key=lambda e: e.at))
         nov30 = [e for e in ex if e.at.date() == at(11, 30, 0, 0).date()][-1]
         dec1 = [e for e in ex if e.at.date() == at(12, 1, 0, 0).date()][0]
         self.assertEqual((nov30.kind, dec1.kind), ("low", "high"))
 
-    def test_year_comes_from_the_page_labels(self):
-        dec_jan = page(tabs="Dec 2026 Jan 2027")
-        ex = parse_tide_page(dec_jan.replace(">Nov<", ">Dec<").replace(">Dec<", ">Dec<", 1))
-        self.assertTrue(all(e.at.year == 2026 for e in ex))
+    def test_something_that_is_not_a_feed_raises(self):
+        for bad in (None, "", "x", 5, [], {}, {"today": None, "upcoming": None}, {"today": "x"}, {"upcoming": 5},
+                    json.loads("[1, 2]")):
+            with self.assertRaises(TideTableError, msg=repr(bad)):
+                parse_tide_json(bad)
 
-    def test_year_falls_back_to_today_when_labels_are_missing(self):
-        html = page().replace("Nov 2026", "").replace("Dec 2026", "")
-        ex = parse_tide_page(html, today=datetime(2026, 11, 16, tzinfo=SGT))
-        self.assertEqual(ex[0].at.year, 2026)
-        ex = parse_tide_page(html, today=datetime(2026, 12, 20, tzinfo=SGT))
-        self.assertEqual(ex[-1].at.year, 2026)
+    def test_a_bad_row_raises(self):
+        good = _TODAY[0]
+        bad_rows = [
+            None, "x", {}, {k: v for k, v in good.items() if k != "tide_time"},
+            {k: v for k, v in good.items() if k != "height_metres"},
+            {k: v for k, v in good.items() if k != "tide_type"},
+            dict(good, tide_time="25:99:00"), dict(good, tide_time="soon"),
+            dict(good, height_metres="abc"), dict(good, height_metres=None),
+            dict(good, tide_type="medium"), dict(good, tide_type=None),
+            dict(good, date="2026-11-31"), dict(good, date=None),
+        ]
+        for row in bad_rows:
+            with self.assertRaises(TideTableError, msg=repr(row)):
+                parse_tide_json({"today": [row]})
 
-    def test_a_page_with_no_usable_tables_raises(self):
-        for bad in ("", "   ", "<html></html>", "<table><tr><td>hello</td></tr></table>", None, 5):
-            with self.assertRaises(TideTableError):
-                parse_tide_page(bad)
-
-    def test_a_table_with_no_tide_rows_raises(self):
+    def test_one_bad_row_spoils_the_whole_feed(self):
         with self.assertRaises(TideTableError):
-            parse_tide_page("<table><tr><th>Nov</th></tr><tr><td>no data today</td></tr></table>")
-
-    def test_an_impossible_date_raises(self):
-        with self.assertRaises(TideTableError):
-            parse_tide_page(page(nov="31: 0418 2.6 H, 0905 1.8 L"))
-
-    def test_other_tables_on_the_page_are_ignored(self):
-        html = "<table><tr><td>Menu</td><td>Home</td></tr></table>" + page()
-        self.assertEqual(len(parse_tide_page(html)), 236)
-
-    def test_a_row_before_any_day_number_raises(self):
-        html = "<table><tr><th>Nov</th></tr><tr><td>0418</td><td>2.6</td><td>H</td></tr></table>"
-        with self.assertRaises(TideTableError):
-            parse_tide_page(html)
+            parse_tide_json({"today": _TODAY + [dict(_TOMORROW[0], height_metres="abc")]})
 
 
 class ValidateTheTable(unittest.TestCase):
     def setUp(self):
-        self.ex = parse_tide_page(page())
+        self.ex = parse_tide_json(feed())
 
     def test_the_real_table_passes(self):
         self.assertEqual(validate_extremes(self.ex), [])
+
+    def test_the_live_feed_shape_of_two_days_passes(self):
+        self.assertEqual(validate_extremes(parse_tide_json(REAL_FEED)), [])
 
     def test_empty_fails(self):
         self.assertTrue(validate_extremes([]))
         self.assertTrue(validate_extremes(None))
 
-    def test_too_few_days_fails(self):
-        self.assertTrue(any("days covered" in p for p in validate_extremes(self.ex[:40])))
+    def test_a_single_day_fails(self):
+        one_day = parse_tide_json(feed("2026-12-06", "2026-12-06"))
+        self.assertTrue(any("days covered" in p for p in validate_extremes(one_day)))
 
     def test_two_highs_in_a_row_fails(self):
         bad = list(self.ex)
@@ -221,7 +247,7 @@ class ValidateTheTable(unittest.TestCase):
 
 class TideNow(unittest.TestCase):
     def setUp(self):
-        self.ex = parse_tide_page(page())
+        self.ex = parse_tide_json(feed())
 
     def test_rising_between_the_low_and_the_high(self):
         n = tide_now(self.ex, at(11, 16, 12, 30))
@@ -257,6 +283,16 @@ class TideNow(unittest.TestCase):
         n = tide_now(self.ex, at(11, 30, 23, 30))
         self.assertEqual(n["state"], "rising")
         self.assertEqual(n["next"].at, at(12, 1, 5, 0))
+
+    def test_the_live_example_moment(self):
+        n = tide_now(parse_tide_json(REAL_FEED), at(12, 6, 13, 33))
+        self.assertEqual(n["state"], "falling")
+        self.assertEqual((n["previous"].kind, n["next"].at), ("high", at(12, 6, 15, 48)))
+        self.assertEqual(n["height_estimate_m"], 1.3)
+
+    def test_before_the_first_tide_of_a_two_day_feed_means_none(self):
+        # the feed has no tide earlier than 03:20 today, so 02:00 cannot be placed: unavailable, never a guess
+        self.assertIsNone(tide_now(parse_tide_json(REAL_FEED), at(12, 6, 2, 0)))
 
     def test_not_covered_means_none(self):
         self.assertIsNone(tide_now(self.ex, at(10, 31, 12, 0)))
