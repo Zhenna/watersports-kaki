@@ -13,9 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from core.db import get_session
 from models import Spot, Activity, ActivityConditionRule, FeedFetchLog
-from models.activity import spot_activities
 from services.conditions_rules import Rule, WindSector
-from services.spot_config import catalog_item
 from services.launch_points import select_launch_point
 from services.ttl_cache import TtlCache
 
@@ -174,6 +172,9 @@ def list_spots_for_activity(activity_slug: str, include_private: bool = False) -
 def _list_spots_for_activity_uncached(activity_slug: str, include_private: bool = False) -> list:
     """Public spots that support the activity, each with what is true of this activity there (lessons, rental,
     self-launch, which levels see conditions). include_private is preview mode only."""
+    # Imported here, not at the top, so this module still loads when a test supplies its own stand-ins for models.
+    from models.activity import spot_activities
+    from services.spot_config import catalog_item
     with get_session() as db:
         act = db.execute(
             select(Activity).where(Activity.slug == activity_slug, Activity.is_active.is_(True))
