@@ -191,7 +191,7 @@ test("the Sources and limits tab holds the stations, the limits and the disclaim
   tabButtons(panel)[1].listeners.click();
   const t = openTabText(panel);
   assert.match(t, /2 nearby stations, 1\.2 to 4 km from spot/);
-  assert.match(t, /Alpha, 1\.2 km away: 6\.5 kn \(12\.0 km\/h\), mapped to this spot/);
+  assert.match(t, /Alpha \(S1\), 1\.2 km away: 6\.5 kn \(12\.0 km\/h\), mapped to this spot/);
   assert.match(t, /Wind speed only\. Gusts and shore-relative direction not assessed\. Ranges provisional\./);
   assert.match(t, /Source: NEA via data\.gov\.sg\./);
   assert.match(t, /Information only\./);

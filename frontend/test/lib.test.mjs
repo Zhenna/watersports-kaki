@@ -168,8 +168,8 @@ test("several stations are shown as a range, with every station listed", () => {
   assert.equal(v.wind.source, "2 nearby stations");
   assert.equal(v.wind.sourceSub, "5.1 to 5.4 km from spot");
   assert.deepEqual(v.wind.stations, [
-    "Kim Chuan Road, 5.1 km away: 3.1 kn (5.7 km/h), from NNE",   // this station has its own direction
-    "Marina Barrage, 5.4 km away: 5.9 kn (10.9 km/h)",
+    "Kim Chuan Road (S43), 5.1 km away: 3.1 kn (5.7 km/h), from NNE",   // this station has its own direction
+    "Marina Barrage (S108), 5.4 km away: 5.9 kn (10.9 km/h)",
   ]);
   assert.equal(v.headline, "Light air to light breeze");
   assert.equal(v.windLine, "3.1 to 5.9 kn \u00b7 From NNE \u00b7 32\u00b0");
@@ -506,5 +506,5 @@ test("the dates that have a forecast are known, so the date row can mark them", 
 
 test("a station without its own direction is listed without one, never with a made-up one", () => {
   const v = buildView(TWO);
-  assert.equal(v.wind.stations[1], "Marina Barrage, 5.4 km away: 5.9 kn (10.9 km/h)");
+  assert.equal(v.wind.stations[1], "Marina Barrage (S108), 5.4 km away: 5.9 kn (10.9 km/h)");
 });

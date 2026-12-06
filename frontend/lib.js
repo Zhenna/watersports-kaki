@@ -224,8 +224,11 @@ function withAge(prefix, iso, ageMin) {
 
 const kn = (x) => Number(x).toFixed(1);
 
-function stationLine(r) {
-  const name = r.station_name || r.station_id || "Station";
+// One line in the station list. The station's id follows its name, so a reading can be checked on
+// weather.gov.sg or data.gov.sg. A station with no name shows just its id, never "S199 (S199)".
+export function stationLine(r) {
+  const base = r.station_name || r.station_id || "Station";
+  const name = r.station_id && base !== r.station_id ? `${base} (${r.station_id})` : base;
   const dist = r.distance_km != null ? `, ${r.distance_km} km away` : "";
   const card = degreesToCardinal(r.direction_deg);
   const from = card ? `, from ${card}` : "";
