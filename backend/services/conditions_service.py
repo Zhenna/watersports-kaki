@@ -193,6 +193,11 @@ def build_observation(
                               1, preferred_station_id) if direction else [])
     primary = w_list[0] if w_list else None
     d = d_list[0] if d_list else None
+    # A station was chosen for this spot but it is not giving a reading, so other stations are used instead.
+    # Said only when the wind feed itself worked, because a failed feed is a different problem.
+    mapped_missing = (preferred_station_id
+                      if wind is not None and preferred_station_id and not any(s["selection"] == "mapped" for s in w_list)
+                      else None)
     wind_age = age_minutes(wind.get("timestamp"), now) if wind else None
 
     li = None
@@ -235,6 +240,7 @@ def build_observation(
         ],
         "direction_station": _station_meta(d),
         "wind_feed_ok": wind is not None,
+        "mapped_station_missing": mapped_missing,
         "max_station_km": max_station_km,
         "wind_observed_at": wind.get("timestamp") if wind else None,
         "lightning_fetched_at": lightning.get("timestamp") if lightning else None,
@@ -248,7 +254,20 @@ def _to_sgt(ts):
     return dt.astimezone(SGT).isoformat() if dt else ts
 
 
+def _missing_station_sentence(meta: dict) -> Optional[str]:
+    sid = meta.get("mapped_station_missing")
+    if not sid:
+        return None
+    return f"The station set for this spot ({sid}) is not reporting right now, so the nearest stations are shown instead."
+
+
 def _proxy_note(meta: dict) -> Optional[str]:
+    """The sentence under the wind readings: a missing chosen station first, then where the readings come from."""
+    parts = [_missing_station_sentence(meta), _stations_note(meta)]
+    return " ".join(p for p in parts if p) or None
+
+
+def _stations_note(meta: dict) -> Optional[str]:
     stations = meta.get("wind_stations") or []
     if not stations:
         return None
@@ -331,7 +350,9 @@ def build_payload(spot: dict, activity: str, level: str, obs: Observation, meta:
         }
     wind_message = None
     if wind is None and meta.get("wind_feed_ok"):
-        wind_message = f"No wind-reporting station within {meta.get('max_station_km', WIND_STATION_MAX_KM):g} km of this spot."
+        wind_message = " ".join(p for p in (
+            f"No wind-reporting station within {meta.get('max_station_km', WIND_STATION_MAX_KM):g} km of this spot.",
+            _missing_station_sentence(meta)) if p)
 
     lightning = None
     if obs.lightning is not None:
