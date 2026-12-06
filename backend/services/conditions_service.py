@@ -42,9 +42,25 @@ SGT = timezone(timedelta(hours=8))
 WIND_STATION_MAX_KM = 10.0
 WIND_STATION_MAX_COUNT = 3
 
+# NEA's feed gives some new stations a position but no name, so they would show as just "S910".
+# Until NEA names them, say where they are. A name from the feed always wins, so a label stops
+# applying by itself once NEA names the station. Labels state a position, never an operator.
+UNNAMED_STATION_LABELS = {
+    "S910": "East Coast Park Area G",       # no comma: the wind note joins station names with commas
+}
+
 
 def _finite(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def station_label(station_id, feed_name):
+    """The name to show for a station. NEA's own name wins. A label from UNNAMED_STATION_LABELS is used
+    only while the feed gives no name, or just repeats the id."""
+    name = feed_name.strip() if isinstance(feed_name, str) else ""
+    if name and name != station_id:
+        return name
+    return UNNAMED_STATION_LABELS.get(station_id) or name or station_id
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -95,7 +111,7 @@ def nearest_station(readings, lat: float, lng: float, value_key: str,
         d = haversine_km(lat, lng, rl, rg) if has_coords else None
         cand = {
             "station_id": r.get("station_id"),
-            "station_name": r.get("station_name"),
+            "station_name": station_label(r.get("station_id"), r.get("station_name")),
             "value": v,
             "distance_km": d,
             "selection": "nearest",
@@ -122,7 +138,8 @@ def nearby_stations(readings, lat: float, lng: float, value_key: str,
         rl, rg = r.get("lat"), r.get("lng")
         has_coords = _finite(rl) and _finite(rg)
         d = haversine_km(lat, lng, rl, rg) if has_coords else None
-        cand = {"station_id": r.get("station_id"), "station_name": r.get("station_name"),
+        cand = {"station_id": r.get("station_id"),
+                "station_name": station_label(r.get("station_id"), r.get("station_name")),
                 "value": v, "distance_km": d, "selection": "nearest"}
         if preferred_id and r.get("station_id") == preferred_id:
             mapped.append(dict(cand, selection="mapped"))
