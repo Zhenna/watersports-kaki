@@ -121,8 +121,10 @@ function setTab(tab) {
   $("tab-plan").className = tab === "plan" ? "tab on" : "tab";
   $("tab-now").setAttribute("aria-selected", String(tab === "now"));
   $("tab-plan").setAttribute("aria-selected", String(tab === "plan"));
-  $("pane-now").hidden = tab !== "now";
-  $("pane-plan").hidden = tab !== "plan";
+  // setShown, not .hidden: applyLevelMode hides a pane with an inline display:none, and the hidden attribute
+  // alone cannot undo that, so the pane you switched to stayed blank until something re-ran applyLevelMode.
+  setShown("pane-now", tab === "now");
+  setShown("pane-plan", tab === "plan");
   updateUrl();
   if (tab === "plan") ensureForecast();
 }
@@ -365,12 +367,20 @@ async function loadForecast() {
     spot: state.spot.slug, activity: state.activity.slug, level: state.level,
   }));
   if (state.forecast.key !== key) return;   // the selection changed while this was loading
-  state.forecast = res.ok ? { key, status: "ok", payload: res.data } : { key, status: "error", payload: null };
+  state.forecast = res.ok
+    ? { key, status: "ok", payload: res.data, loadedAt: Date.now() }
+    : { key, status: "error", payload: null };
   renderPlan();
 }
 
+// Opening Plan ahead loads the forecast if it has never loaded for this selection, if the last try failed,
+// or if what is on screen is old. A request still loading is left alone, so repeated taps do not pile up.
+const FORECAST_MAX_AGE_MS = 10 * 60 * 1000;
+
 function ensureForecast() {
-  if (state.forecast.key !== forecastKey()) loadForecast();
+  const f = state.forecast;
+  const stale = f.status === "ok" && Date.now() - (f.loadedAt || 0) > FORECAST_MAX_AGE_MS;
+  if (f.key !== forecastKey() || f.status === "error" || stale) loadForecast();
 }
 
 // ---------- never tried ----------
