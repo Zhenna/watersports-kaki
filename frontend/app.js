@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import {
-  LEVELS, LEVEL_LABELS, DEFAULT_LEVELS, levelsFor, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, catalogActivitiesUrl,
+  LEVELS, LEVEL_LABELS, DEFAULT_LEVELS, levelsFor, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
 } from "./lib.js";
@@ -575,7 +575,7 @@ async function loadSpots(wantedSpot) {
     return false;
   }
   state.spots = res.data.spots || [];
-  state.spot = pickOption(state.spots, wantedSpot);
+  state.spot = pickSpotOption(state.spots, wantedSpot);       // accepts a renamed spot's old or new slug
   fillSelect($("spot"), state.spots, state.spot?.slug);
   if (!state.spot) {
     showFatal("No locations are available for this sport yet.", false);

@@ -177,6 +177,22 @@ export function pickOption(options, wantedSlug) {
   return options.find((o) => o.slug === wantedSlug) ?? options[0];
 }
 
+// A spot that was renamed has an old and a new slug. A link or bookmark with either still opens the same spot, whichever
+// of the two the catalog has, so a rename never silently sends someone to the first spot in the list.
+export const SPOT_SLUG_ALIASES = {
+  "east-coast-parkway-carpark-e5": "east-coast-carpark-f3",
+  "east-coast-carpark-f3": "east-coast-parkway-carpark-e5",
+};
+
+export function pickSpotOption(options, wantedSlug) {
+  if (!Array.isArray(options) || options.length === 0) return null;
+  const exact = options.find((o) => o && o.slug === wantedSlug);
+  if (exact) return exact;
+  const alias = typeof wantedSlug === "string" && Object.prototype.hasOwnProperty.call(SPOT_SLUG_ALIASES, wantedSlug)
+    ? SPOT_SLUG_ALIASES[wantedSlug] : null;
+  return (alias && options.find((o) => o && o.slug === alias)) || options[0];
+}
+
 export function errorMessage(kind, status) {
   if (kind === "http") {
     if (status === 404) return "This spot isn't available yet.";
