@@ -22,7 +22,8 @@ Steps for one slot, in order:
   7. Otherwise Good on average wind.
   Then caps: a weather word on the cap list, or a direction warning from the guidance, lowers Good to Marginal.
 
-Activities with wind_bands in the config (kayaking) use ceilings instead of steps 4 to 7. Light wind is fine for a
+Activities with wind_bands in the config (kayaking) use ceilings instead of steps 4 to 7. The Good line can be set
+per level (wind_bands.<activity>.levels), and the ceiling is each level's own rule row. Light wind is fine for a
 paddler, so there is no "too light". The forecast high at or above the range maximum is Not suitable ("Strong wind"),
 because gusts and chop are not in the forecast. Otherwise an average at or above good_avg_below_kn is Marginal
 ("Moderate wind"), and anything lower is Good on average wind. The range maximum is the one number for the ceiling,
@@ -85,10 +86,16 @@ def validate_config(cfg) -> list:
         if not gusts["available"] and (frac is None or not 0 < frac <= 1):
             problems.append("gusts.peak_margin_fraction must be a number above 0 and up to 1 while gusts are missing")
     bands = cfg.get("wind_bands", {})
-    if not isinstance(bands, dict) or not all(
-            isinstance(k, str) and isinstance(v, dict) and _num(v.get("good_avg_below_kn")) is not None
-            and v["good_avg_below_kn"] > 0 for k, v in bands.items()):
-        problems.append("wind_bands must map an activity to a good_avg_below_kn above 0")
+
+    def _line_ok(entry):
+        return isinstance(entry, dict) and _num(entry.get("good_avg_below_kn")) is not None and entry["good_avg_below_kn"] > 0
+
+    def _levels_ok(entry):
+        per_level = entry.get("levels", {})
+        return isinstance(per_level, dict) and all(isinstance(k, str) and _line_ok(v) for k, v in per_level.items())
+
+    if not isinstance(bands, dict) or not all(isinstance(k, str) and _line_ok(v) and _levels_ok(v) for k, v in bands.items()):
+        problems.append("wind_bands must map an activity to a good_avg_below_kn above 0, and any per-level lines the same")
     notes = cfg.get("activity_notes", {})
     if not isinstance(notes, dict) or not all(
             isinstance(k, str) and isinstance(v, list) and len(v) <= 3
@@ -196,6 +203,20 @@ def rate_day(am: dict, pm: dict) -> dict:
     }
 
 
+def bands_for(cfg, activity_slug, level):
+    """The Good line for this activity and level, or None if the activity has no wind_bands. A per-level line, when the
+    config has one, replaces the activity's own. The Not suitable ceiling is the level's rule maximum, so it is per
+    level too, because each level has its own rule row."""
+    base = (cfg.get("wind_bands") or {}).get(activity_slug)
+    if not isinstance(base, dict):
+        return None
+    line = base["good_avg_below_kn"]
+    override = (base.get("levels") or {}).get(level)
+    if isinstance(override, dict) and "good_avg_below_kn" in override:
+        line = override["good_avg_below_kn"]
+    return {"good_avg_below_kn": line}
+
+
 def _wind_rule(rules, activity_slug, level):
     for r in rules or []:
         if (getattr(r, "activity_slug", None) == activity_slug and getattr(r, "level", None) == level
@@ -220,7 +241,7 @@ def add_ratings_to_forecast(payload, rules, activity_slug, level, wind_dependent
         if not publish or not wind_dependent or not isinstance(payload, dict) or not isinstance(payload.get("days"), list):
             return
         rule = _wind_rule(rules, activity_slug, level)
-        bands = (cfg.get("wind_bands") or {}).get(activity_slug)
+        bands = bands_for(cfg, activity_slug, level)
         for day in payload["days"]:
             if not isinstance(day, dict):
                 continue

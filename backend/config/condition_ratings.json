@@ -46,12 +46,24 @@
   },
   "wind_bands": {
     "kayak": {
-      "good_avg_below_kn": 7.0
+      "good_avg_below_kn": 7.0,
+      "levels": {
+        "star_1": {
+          "good_avg_below_kn": 7.0
+        },
+        "star_2": {
+          "good_avg_below_kn": 7.0
+        },
+        "star_3_plus": {
+          "good_avg_below_kn": 7.0
+        }
+      }
     }
   },
   "activity_notes": {
     "kayak": [
-      "Waves and currents not included"
+      "Waves and currents not included",
+      "Wind only. Not an official limit"
     ]
   }
 }
