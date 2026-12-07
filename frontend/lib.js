@@ -672,7 +672,8 @@ export function weatherIcon(text) {
 
 // Everything the AM / PM cards show for one day, from the /forecast response. Fails closed: whatever is missing is null,
 // and the card says "Not available" for it. It builds on buildForecastView, so the thunder note and the guidance wording stay the same.
-export function planDayView(payload, day) {
+export function planDayView(payload, day, opts) {
+  const showTide = !(opts && opts.showTide === false);          // a spot can switch the tide off for a sport; anything else shows it
   const base = buildForecastView(payload, day, ["AM", "PM"]);
   if (base.state !== "ok") return { state: "none", message: base.message };
   const f = (payload.days || []).find((d) => d.date === day.iso);
@@ -692,7 +693,8 @@ export function planDayView(payload, day) {
       key: p.key, label: p.label, sub: p.sub, hours: p.hours,
       title: weatherTitle(text), icon: weatherIcon(text), thundery: !!f.slots?.[p.slot]?.thundery,
       scope: f.slots?.[p.slot]?.source === "daily" ? "day" : null,   // the text is for the whole day, not for this period
-      tide: typeof f.tide?.[p.key] === "string" && f.tide[p.key] ? f.tide[p.key] : null,
+      tide: showTide && typeof f.tide?.[p.key] === "string" && f.tide[p.key] ? f.tide[p.key] : null,
+      hideTide: !showTide,                                   // the card leaves the Tide row out altogether, not "Not available"
       ...(rating ? { rating: rating.slots[p.slot] } : {}),
     };
   });
@@ -705,8 +707,8 @@ export function planDayView(payload, day) {
     summary: base.summary,
     small: base.small,
     stale: base.stale,
-    tidePredicted: periods.some((p) => p.tide),          // true when a tide word is shown, so the card can say it is a prediction
-    tideNote: typeof payload.tide_note === "string" ? payload.tide_note : null,
+    tidePredicted: showTide && periods.some((p) => p.tide),          // true when a tide word is shown, so the card can say it is a prediction
+    tideNote: showTide && typeof payload.tide_note === "string" ? payload.tide_note : null,
     ...(rating ? { rating } : {}),
   };
 }

@@ -29,6 +29,8 @@
 <link rel="modulepreload" href="entry-requirements.js">
 <link rel="modulepreload" href="entry-card.js">
 <link rel="modulepreload" href="plan-card.js">
+<link rel="modulepreload" href="expedition.js">
+<link rel="modulepreload" href="route-maps.js">
 <link rel="modulepreload" href="session-share.js">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@800;900&family=Caveat:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -55,6 +57,18 @@
       <div class="field"><label for="level">Skill level</label><select id="level"></select></div>
     </div>
     <p id="level-hint" class="small" hidden></p>
+    <div id="trip-row" style="margin-top:.8rem" hidden>
+      <span class="label">Trip</span>
+      <div class="tabs" role="group" aria-label="Trip type">
+        <button id="trip-rec" class="tab on" type="button" aria-pressed="true">Recreational</button>
+        <button id="trip-exp" class="tab" type="button" aria-pressed="false">Expedition</button>
+      </div>
+    </div>
+    <div id="route-row" style="margin-top:.8rem" hidden>
+      <div class="field"><label for="route">Route</label><select id="route"></select></div>
+      <p id="route-facts" class="small"></p>
+      <p id="route-status" class="small" hidden></p>
+    </div>
     <p class="pilot small"><span id="pilot-text">A pilot for windsurfing.</span> More sports and places are on the way as more people ask for them.
       <a id="more-sports" href="#" target="_blank" rel="noopener">Tell us what you'd like next</a></p>
   </section>
@@ -80,11 +94,14 @@
       <section id="lightning-panel" class="card"></section>
     </div>
     <section id="wind-diagram-panel" class="card" hidden></section>
+    <section id="expedition-now" class="card" hidden></section>
     <section id="tide-panel" class="card" hidden></section>
+    <section id="expedition-now-end" class="card" hidden></section>
     <p class="crosslink"><button id="go-plan" class="link-btn" type="button">Planning another day? See Plan ahead</button></p>
   </div>
 
   <div id="pane-plan" hidden>
+    <section id="expedition-plan" class="card" hidden></section>
     <section id="plan" class="card"></section>
     <p class="crosslink"><button id="go-now" class="link-btn" type="button">Want the conditions right now? See Right now</button></p>
   </div>

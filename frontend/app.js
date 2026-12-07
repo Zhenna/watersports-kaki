@@ -4,12 +4,16 @@ import {
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
 } from "./lib.js";
-import { createWindDiagram } from "./wind-diagram.js";
+import { createWindDiagram, directionState } from "./wind-diagram.js";
 import { createTideCard } from "./tide-card.js";
 import { NEVER_TRIED, STARTER_LEVEL, starterLevel, WHEN_OPTIONS, panesFor, entryCard, learnerForm, interestLink, countView,
   spotRules, selfLaunchCard, lessonSpots } from "./entry-requirements.js";
 import { renderEntryCard } from "./entry-card.js";
 import { renderPlanCard } from "./plan-card.js";
+import {
+  createExpeditionNowView, createExpeditionView, inviteLinkFor, inviteText, launchTagFor, nowWindModel, routeFacts, routesForLevel, snapStart,
+  thunderCounted, windowKey,
+} from "./expedition.js";
 import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./session-share.js";
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +30,9 @@ function el(tag, cls, text) {
 
 const state = {
   activities: [], spots: [], activity: null, spot: null, level: "beginner", levels: DEFAULT_LEVELS, tab: "now",
+  trip: "rec", route: null, startH: null,   // recreational or expedition, which route, and the start time (hours)
+  nowWind: null,                            // the latest live wind reading, for the expedition's route cards
+  nowDirection: null,                       // guidance.direction with it: how the wind meets the shore at the launch
   plan: { days: [], dayIdx: 0, invite: null, slot: "am", sessionOpen: false, focus: null },
   forecast: { key: null, status: "idle", payload: null },
   windTab: null,   // which wind sub-tab is open: null, 0 (summary) or 1 (sources and limits)
@@ -68,6 +75,14 @@ function updateUrl() {
   url.searchParams.set("level", state.level);
   if (state.tab === "plan") url.searchParams.set("tab", "plan");
   else url.searchParams.delete("tab");
+  const route = isExpedition() ? currentRoute() : null;
+  if (route) {
+    url.searchParams.set("trip", "expedition");
+    url.searchParams.set("route", route.slug);
+    url.searchParams.set("start", String(state.startH));
+  } else {
+    for (const k of ["trip", "route", "start"]) url.searchParams.delete(k);
+  }
   history.replaceState(null, "", url);
 }
 
@@ -76,6 +91,9 @@ function clearNow() {
   $("lightning-panel").className = "card";
   windDiagram.clear();
   tideCard.clear();
+  state.nowWind = null;
+  state.nowDirection = null;
+  expeditionNowView.clear();
 }
 
 function showBanner(message, kind, withNote = false) {
@@ -269,7 +287,7 @@ function renderAboutShort() {
 function renderNow(v, ctx) {
   setNowStatus(null);
   hideBanner();
-  $("context").textContent = `Conditions at ${ctx.spotName}`;
+  $("context").textContent = isExpedition() ? "Conditions along your route" : `Conditions at ${ctx.spotName}`;
   $("updated").textContent = v.updated ? `Updated ${v.updated} SGT` : "";
   renderWindPanel(v, ctx);
   renderLightningPanel(v);
@@ -310,12 +328,15 @@ async function copyText(text) {
 }
 
 function renderPlan() {
+  if (isExpedition()) { renderExpedition(); return; }
+  setShown("expedition-plan", false);
+  setShown("plan", true);
   const s = $("plan");
   const day = state.plan.days[state.plan.dayIdx];
   const f = state.forecast;
   const withForecast = f.status === "ok" ? forecastDates(f.payload) : new Set();
   const bands = f.status === "ok" ? forecastBands(f.payload) : new Map();
-  const view = f.status === "ok" ? planDayView(f.payload, day) : null;
+  const view = f.status === "ok" ? planDayView(f.payload, day, { showTide: spotShowsTide() }) : null;
   const invite = currentInvite(view);
   const focus = state.plan.focus;
   state.plan.focus = null;
@@ -357,12 +378,118 @@ function renderPlan() {
   });
 }
 
+// ---------- expedition ----------
+// A trip is offered where the catalog says the spot has one for this sport, for skill levels from the route's minimum.
+// The card is drawn by expedition.js from the same forecast the recreational card uses. Without the new elements in
+// index.html none of this does anything, so the page works either way.
+const expeditionView = createExpeditionView($("expedition-plan"), {
+  onDay: (i) => { state.plan.dayIdx = i; resetPlanPanels(); renderPlan(); },
+  onStart: (h) => { state.startH = h; updateUrl(); renderExpedition(); },
+  onSession: () => {
+    state.plan.sessionOpen = !state.plan.sessionOpen;
+    if (state.plan.sessionOpen) track("session_create_clicked", { trip: "expedition" });
+    renderExpedition();
+  },
+  onShare: () => track("session_share_clicked", { trip: "expedition" }),
+  onCopy: async () => {
+    const inv = expeditionInviteNow();
+    const ok = inv ? await copyText(inv.message) : false;
+    if (ok) track("session_copy_clicked", { trip: "expedition" });
+    return ok;
+  },
+});
+const expeditionNowView = createExpeditionNowView($("expedition-now"), $("expedition-now-end"));
+
+// The invitation for the chosen day and start: the text, the share link, and whether thunder is forecast in the window.
+function expeditionInviteNow() {
+  const settings = expeditionSettings(), route = currentRoute(), day = state.plan.days[state.plan.dayIdx];
+  if (!settings || !route || !day || !state.activity || !state.spot) return null;
+  const startH = snapStart(state.startH, settings.start);
+  const f = state.forecast;
+  const key = windowKey(startH, route.window_hours, settings.morning_ends_hour);
+  const min = state.levels.find((l) => l.key === route.min_level);
+  const link = inviteLinkFor(`${location.origin}${location.pathname}`, {
+    activity: state.activity.slug, spot: state.spot.slug, level: route.min_level, route: route.slug, startH, dayIso: day.iso,
+  });
+  const thundery = f.status === "ok" && thunderCounted(f.payload, day.iso, key).length > 0;
+  const message = inviteText({
+    routeName: route.name, spotName: state.spot.name, dayShort: day.label.replace(",", ""), startH,
+    minPaddlers: route.min_paddlers, levelLabel: min ? min.label : route.min_level, thundery, link,
+  });
+  return { message, shareUrl: waShareUrl(message), thundery };
+}
+function expeditionReady() { return !!($("trip-row") && $("trip-exp") && $("expedition-plan")); }
+function expeditionSettings() { const c = spotConfig(); return c && c.expedition ? c.expedition : null; }
+function expeditionRoutes() { return expeditionReady() ? routesForLevel(expeditionSettings(), state.levels.map((l) => l.key), state.level) : []; }
+function isExpedition() { return state.trip === "exp" && expeditionRoutes().length > 0; }
+function currentRoute() { const rs = expeditionRoutes(); return rs.find((r) => r.slug === state.route) || rs[0] || null; }
+
+function applyTripControls() {
+  if (!expeditionReady()) return;
+  const routes = expeditionRoutes();
+  if (routes.length === 0) state.trip = "rec";
+  setShown("trip-row", routes.length > 0);
+  for (const [id, on] of [["trip-rec", state.trip === "rec"], ["trip-exp", state.trip === "exp"]]) {
+    $(id).className = on ? "tab on" : "tab";
+    $(id).setAttribute("aria-pressed", String(on));
+  }
+  const exp = isExpedition();
+  setShown("route-row", exp);
+  if (exp) {
+    if (!routes.some((r) => r.slug === state.route)) state.route = routes[0].slug;
+    fillSelect($("route"), routes.map((r) => ({ slug: r.slug, name: r.name })), state.route);
+    const { facts, status } = routeFacts(currentRoute());
+    $("route-facts").textContent = facts;
+    $("route-status").textContent = status || "";
+    setShown("route-status", !!status);
+    state.startH = snapStart(state.startH, expeditionSettings().start);
+  }
+  if (state.spot) $("context").textContent = exp ? "Conditions along your route" : `Conditions at ${state.spot.name}`;
+  renderExpeditionNow();
+}
+
+function setTrip(trip) {
+  if (state.trip === trip) return;
+  state.trip = trip;
+  track("trip_changed", { trip });
+  applyTripControls();
+  updateUrl();
+  renderPlan();
+  loadConditions();       // the tide card and the route cards on Right now follow the trip
+}
+
+function renderExpedition() {
+  const settings = expeditionSettings(), route = currentRoute();
+  if (!settings || !route) return;
+  const f = state.forecast;
+  const min = state.levels.find((l) => l.key === route.min_level);
+  setShown("plan", false);
+  setShown("expedition-plan", true);
+  expeditionView.update({
+    status: f.status, payload: f.status === "ok" ? f.payload : null,
+    errorText: `Forecast unavailable right now. ${FAIL_CLOSED_NOTE}`,
+    sub: planSub(), route, settings, minLevelLabel: min ? min.label : null, spotName: state.spot ? state.spot.name : "",
+    days: state.plan.days, dayIdx: state.plan.dayIdx, startH: snapStart(state.startH, settings.start),
+    session: (() => { const inv = expeditionInviteNow(); return inv ? { open: state.plan.sessionOpen, message: inv.message, shareUrl: inv.shareUrl, thundery: inv.thundery } : null; })(),
+  });
+}
+
+// The route cards on Right now: from the latest live wind reading, or emptied when this is not an expedition.
+function renderExpeditionNow() {
+  const route = isExpedition() ? currentRoute() : null;
+  const w = nowWindModel(state.nowWind);
+  // The launch tag comes from the same reading as the arrows, so it is left out when that reading is not usable.
+  const usable = !!w && !w.stale && w.fromDeg !== null;
+  expeditionNowView.update(route ? { route, wind: w, spotName: state.spot ? state.spot.name : "", launchTag: usable ? launchTagFor(directionState(state.nowDirection)) : null } : null);
+}
+
 function forecastKey() {
   return `${state.activity?.slug}|${state.spot?.slug}|${state.level}`;
 }
 
 // What this spot says about itself for the sport (lessons, rental, which levels see conditions), from the catalog.
 const spotConfig = () => (state.spot && state.spot.config) || null;
+function spotShowsTide() { const c = spotConfig(); return !(c && c.show_tide === false); }       // a spot can switch the tide off for a sport
 const conditionsAllowed = () => panesFor(state.level, spotConfig(), state.levels).conditions;
 
 async function loadForecast() {
@@ -548,10 +675,16 @@ async function loadConditions() {
     const payload = await res.json();
     renderNow(buildView(payload), { activityName: state.activity.name, spotName: state.spot.name });
     showSpotNote();
-    windDiagram.update(payload.observations && payload.observations.wind, payload.spot && payload.spot.launch_point,
+    // For an expedition, A on the route map is the launch, so the launch's own wind card is hidden.
+    if (isExpedition()) windDiagram.clear();
+    else windDiagram.update(payload.observations && payload.observations.wind, payload.spot && payload.spot.launch_point,
       payload.guidance && payload.guidance.direction);
     const obs = payload.observations || {};
-    tideCard.update("tide" in obs ? obs.tide : undefined, obs.tide_message, payload.generated_at);
+    if (spotShowsTide() || isExpedition()) tideCard.update("tide" in obs ? obs.tide : undefined, obs.tide_message, payload.generated_at);
+    else { tideCard.clear(); $("tide-panel").hidden = true; }
+    state.nowWind = obs.wind || null;
+    state.nowDirection = (payload.guidance && payload.guidance.direction) || null;
+    renderExpeditionNow();
     lastLoad = Date.now();
     if (pendingView && state.tab === "now") {   // one count per selection, only when they are looking at Right now
       pendingView = false;
@@ -606,6 +739,7 @@ function applyActivityLevels(wantedLevel) {
 
 function refreshAll() {
   pendingView = true;
+  applyTripControls();
   applyLevelMode();
   updateUrl();
   state.forecast = { key: null, status: "idle", payload: null };
@@ -646,6 +780,13 @@ async function init() {
   }
   if (!applyActivityLevels(new URLSearchParams(location.search).get("level"))) return;
   if (!(await loadSpots(wanted.spot))) return;
+  const link = new URLSearchParams(location.search);
+  if (link.get("trip") === "expedition") state.trip = "exp";
+  state.route = link.get("route");
+  state.startH = link.get("start");       // put on the slider's grid once the settings are known
+  const sharedDay = link.get("day") ? state.plan.days.findIndex((d) => d.iso === link.get("day")) : -1;
+  if (state.trip === "exp" && sharedDay >= 0) state.plan.dayIdx = sharedDay;       // an expedition invitation opens on its day
+  applyTripControls();
   setTab(wanted.tab);
   renderPlan();
   applyLevelMode();
@@ -669,6 +810,9 @@ function setupControls() {
     refreshAll();
   });
   $("refresh").addEventListener("click", () => { track("refresh_clicked"); loadConditions(); });
+  if ($("trip-rec")) $("trip-rec").addEventListener("click", () => setTrip("rec"));
+  if ($("trip-exp")) $("trip-exp").addEventListener("click", () => setTrip("exp"));
+  if ($("route")) $("route").addEventListener("change", () => { state.route = $("route").value; applyTripControls(); updateUrl(); renderPlan(); });
   const openPlan = () => { if (state.tab !== "plan") track("plan_ahead_opened"); setTab("plan"); };
   $("tab-now").addEventListener("click", () => setTab("now"));
   $("tab-plan").addEventListener("click", openPlan);

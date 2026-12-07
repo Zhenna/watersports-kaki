@@ -196,11 +196,13 @@ function periodCard(p, wind, invited) {
   }
   body.appendChild(windRow);
 
-  const tideRow = el("div", "wsk-pc-row");
-  addIcon(tideRow, "tide", 20);
-  tideRow.appendChild(el("span", "wsk-pc-l", "Tide"));
-  tideRow.appendChild(p.tide ? el("span", "wsk-pc-v", p.tide) : el("span", "wsk-pc-v mute", "Not available"));
-  body.appendChild(tideRow);
+  if (!p.hideTide) {   // some sports at some spots show no tide at all
+    const tideRow = el("div", "wsk-pc-row");
+    addIcon(tideRow, "tide", 20);
+    tideRow.appendChild(el("span", "wsk-pc-l", "Tide"));
+    tideRow.appendChild(p.tide ? el("span", "wsk-pc-v", p.tide) : el("span", "wsk-pc-v mute", "Not available"));
+    body.appendChild(tideRow);
+  }
   card.appendChild(body);
   return card;
 }
