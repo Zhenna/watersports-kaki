@@ -7,6 +7,8 @@ the stored JSON is dropped, so a stray or malformed value cannot reach the page.
   lessons_here       true if lessons are run at this spot for this sport
   equipment_rental   true if equipment can be rented at this spot for this sport
   self_launch        true if people launch here on their own, with their own equipment and transport
+  show_tide          false hides the tide for this sport at this spot; missing means it is shown
+  expedition         the expedition routes, start times and closing hours (services/expedition.py), cleaned there
   conditions_levels  the skill levels that are shown conditions here; missing means no limit
   note               one line shown under the spot name
   review_status      "reviewed" once an instructor has signed the wording off; anything else is shown as provisional
@@ -16,6 +18,8 @@ which shows conditions to nobody, and never "no limit". "Known" means the activi
 passes them (activities.config.levels, see services/levels.py), and the four original names otherwise.
 """
 from __future__ import annotations
+
+from services.expedition import clean_expedition
 
 LEVELS = ("never_tried", "beginner", "intermediate", "advanced")
 REVIEW_STATUSES = ("unreviewed", "reviewed")
@@ -36,9 +40,12 @@ def public_config(raw, levels=None) -> dict:
         return {}
     allowed = tuple(levels) if levels is not None else LEVELS
     out = {}
-    for key in ("lessons_here", "equipment_rental", "self_launch"):
+    for key in ("lessons_here", "equipment_rental", "self_launch", "show_tide"):
         if isinstance(raw.get(key), bool):
             out[key] = raw[key]
+    expedition = clean_expedition(raw.get("expedition"), allowed)
+    if expedition:
+        out["expedition"] = expedition
     if "conditions_levels" in raw:
         levels = raw["conditions_levels"]
         if isinstance(levels, list) and all(isinstance(x, str) and x in allowed for x in levels):

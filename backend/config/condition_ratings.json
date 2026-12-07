@@ -68,5 +68,9 @@
       "Waves and currents not included",
       "Wind only. Not an official limit"
     ]
+  },
+  "expedition": {
+    "cap_at_marginal": true,
+    "cap_reason": "Waves and currents not assessed"
   }
 }

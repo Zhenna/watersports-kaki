@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
@@ -17,11 +18,13 @@ from services.forecast import (
 from services.nea import get_wind_speed, get_wind_direction, get_lightning
 from services.nea_forecast import get_24h_forecast, get_four_day_outlook
 from services.nea_tide import TideFeed
+from services.expedition import add_expedition_to_forecast, add_expedition_tide_to_forecast
 from services.ratings import add_ratings_to_forecast
 from services.tide_forecast import add_tide_to_forecast
 from services.tide_payload import build_tide_block
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 # A quick check that turns junk away before any database work. Which levels an activity really accepts is data
 # (activities.config.levels), checked when the spot's context is loaded.
@@ -106,6 +109,19 @@ async def spot_conditions(
     return payload
 
 
+async def _expedition_settings(ctx, preview):
+    """The cleaned expedition settings for this sport at this spot, from the catalog the page already uses (remembered
+    briefly), or None. It never raises: the forecast must not break because of this."""
+    try:
+        items = await run_in_threadpool(repo.list_spots_for_activity, ctx.activity_slug, preview)
+        for item in items:
+            if item.get("slug") == ctx.slug:
+                return (item.get("config") or {}).get("expedition")
+    except Exception:
+        log.warning("could not read the expedition settings", exc_info=True)
+    return None
+
+
 @router.get("/{slug}/forecast")
 async def spot_forecast(
     slug: str,
@@ -157,4 +173,8 @@ async def spot_forecast(
     add_tide_to_forecast(payload, tide_table)    # AM and PM tide for each day, from the same table as the tide card
     # A band for each day and slot from the same reference range, shown under the same gate as the guidance
     add_ratings_to_forecast(payload, ctx.rules, ctx.activity_slug, level, ctx.wind_dependent, publish)
+    # Where the spot offers an expedition for this level, a band for each kind of window, after the day's own ratings
+    expedition = await _expedition_settings(ctx, preview)
+    add_expedition_to_forecast(payload, expedition, ctx.levels, level)
+    add_expedition_tide_to_forecast(payload, expedition, ctx.levels, level, tide_table)    # the tide at each time the slider can mean
     return payload

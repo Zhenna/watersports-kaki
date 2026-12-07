@@ -104,6 +104,12 @@ def validate_config(cfg) -> list:
     direction = cfg.get("direction")
     if not isinstance(direction, dict) or not isinstance(direction.get("cap_at_marginal_when_guidance_advises_against"), bool):
         problems.append("direction.cap_at_marginal_when_guidance_advises_against must be true or false")
+    if "expedition" in cfg:
+        exp = cfg["expedition"]
+        reason = exp.get("cap_reason") if isinstance(exp, dict) else None
+        if not isinstance(exp, dict) or not isinstance(exp.get("cap_at_marginal"), bool) \
+                or not (isinstance(reason, str) and 0 < len(reason.strip()) <= 60):
+            problems.append("expedition must say cap_at_marginal (true or false) and a short cap_reason")
     return problems
 
 
