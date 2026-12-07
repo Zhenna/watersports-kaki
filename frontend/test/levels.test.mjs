@@ -1,17 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { DEFAULT_LEVELS, EXTRA_LEVEL_LABELS, LEVELS, LEVEL_LABELS, defaultLevelKey, levelLabelFor, levelsFor, resolveLevel } from "../lib.js";
-import { entryCard, isLearnerLevel, panesFor, selfLaunchCard, spotRules, starterLevel } from "../entry-requirements.js";
+import { DEFAULT_LEVELS, EXTRA_LEVEL_LABELS, LEVELS, LEVEL_LABELS, defaultLevelKey, levelHintFor, levelLabelFor, levelsFor, resolveLevel } from "../lib.js";
+import { ENTRY_REQUIREMENTS, entryCard, isLearnerLevel, panesFor, selfLaunchCard, spotRules, starterLevel } from "../entry-requirements.js";
 
 const KAYAK = [
-  { key: "no_cert", label: "No certificate", learner: true },
+  { key: "no_cert", label: "No certification" },
   { key: "star_1", label: "1 Star" },
   { key: "star_2", label: "2 Star" },
   { key: "star_3_plus", label: "3 Star and above" },
 ];
 const kayak = () => levelsFor({ slug: "kayak", levels: KAYAK });
-const PASIR_RIS = { conditions_levels: ["star_1", "star_2", "star_3_plus"], equipment_rental: true };
+const PASIR_RIS = { conditions_levels: ["no_cert", "star_1", "star_2", "star_3_plus"], equipment_rental: true };
+const LEARNER_LIST = [{ key: "first", label: "First", learner: true }, { key: "next", label: "Next" }];
 
 // ================= lib.js =================
 test("an activity with no levels has the original four, and a copy of them", () => {
@@ -27,7 +28,7 @@ test("an activity with no levels has the original four, and a copy of them", () 
 test("an activity that sets its own levels gets exactly those, in order", () => {
   const got = kayak();
   assert.deepEqual(got.map((l) => l.key), ["no_cert", "star_1", "star_2", "star_3_plus"]);
-  assert.deepEqual(got.map((l) => l.learner), [true, false, false, false]);
+  assert.deepEqual(got.map((l) => l.learner), [false, false, false, false]);
   assert.equal(got[3].label, "3 Star and above");
   assert.ok(!got.some((l) => l.key === "beginner"));
 });
@@ -42,7 +43,8 @@ test("odd levels mean no levels at all, never the old four", () => {
 
 test("the default level is the first that is not the learner level", () => {
   assert.equal(defaultLevelKey(levelsFor({})), "beginner");
-  assert.equal(defaultLevelKey(kayak()), "star_1");
+  assert.equal(defaultLevelKey(kayak()), "no_cert");
+  assert.equal(defaultLevelKey(levelsFor({ levels: LEARNER_LIST })), "next");
   assert.equal(defaultLevelKey([]), null);
   assert.equal(defaultLevelKey(null), null);
 });
@@ -52,7 +54,7 @@ test("a wanted level is kept only if the activity has it", () => {
   assert.equal(resolveLevel("bogus", levelsFor({})), "beginner");
   assert.equal(resolveLevel(null, levelsFor({})), "beginner");
   assert.equal(resolveLevel("star_2", kayak()), "star_2");
-  assert.equal(resolveLevel("beginner", kayak()), "star_1");     // an old windsurfing level in a link never lands on a kayak level
+  assert.equal(resolveLevel("beginner", kayak()), "no_cert");    // an old windsurfing level in a link never lands on a kayak level
   assert.equal(resolveLevel("star_1", levelsFor({})), "beginner");
   assert.equal(resolveLevel("star_1", []), null);
 });
@@ -80,10 +82,9 @@ test("with no level list, the panes are exactly as they were", () => {
   assert.equal(starterLevel(), "beginner");
 });
 
-test("at a kayak spot, no certificate gets the learner card and the stars get conditions", () => {
+test("at a kayak spot every level, including no certification, is shown conditions and none gets a learner card", () => {
   const levels = kayak();
-  assert.deepEqual(panesFor("no_cert", PASIR_RIS, levels), { conditions: false, entry: true });
-  for (const l of ["star_1", "star_2", "star_3_plus"]) assert.deepEqual(panesFor(l, PASIR_RIS, levels), { conditions: true, entry: false }, l);
+  for (const l of ["no_cert", "star_1", "star_2", "star_3_plus"]) assert.deepEqual(panesFor(l, PASIR_RIS, levels), { conditions: true, entry: false }, l);
 });
 
 test("a level the spot does not list gets no conditions", () => {
@@ -91,11 +92,12 @@ test("a level the spot does not list gets no conditions", () => {
   const levels = kayak();
   assert.equal(panesFor("star_1", only3, levels).conditions, false);
   assert.equal(panesFor("star_2", only3, levels).conditions, false);
+  assert.equal(panesFor("no_cert", only3, levels).conditions, false);
   assert.equal(panesFor("star_3_plus", only3, levels).conditions, true);
 });
 
 test("the kayak keys are known only when the kayak levels are passed", () => {
-  assert.deepEqual(spotRules(PASIR_RIS, kayak()).levels, ["star_1", "star_2", "star_3_plus"]);
+  assert.deepEqual(spotRules(PASIR_RIS, kayak()).levels, ["no_cert", "star_1", "star_2", "star_3_plus"]);
   assert.deepEqual(spotRules(PASIR_RIS).levels, []);                                  // the four original names do not include them
   assert.deepEqual(spotRules({ conditions_levels: ["beginner"] }, kayak()).levels, []);
   assert.equal(spotRules({}, kayak()).levels, null);                                   // no limit stays no limit
@@ -109,33 +111,36 @@ test("a bad conditions_levels still shows conditions to nobody", () => {
 
 test("the learner is whichever level the activity says, and the starter level follows", () => {
   const levels = kayak();
-  assert.equal(isLearnerLevel("no_cert", levels), true);
-  assert.equal(isLearnerLevel("star_1", levels), false);
+  for (const l of ["no_cert", "star_1", "star_2", "star_3_plus"]) assert.equal(isLearnerLevel(l, levels), false, l);   // kayaking has no learner level
   assert.equal(isLearnerLevel("never_tried", levels), false);        // not a kayak level
-  assert.equal(starterLevel(levels), "star_1");
+  assert.equal(starterLevel(levels), "no_cert");
+  const own = levelsFor({ levels: LEARNER_LIST });
+  assert.equal(isLearnerLevel("first", own), true);
+  assert.equal(isLearnerLevel("next", own), false);
+  assert.equal(starterLevel(own), "next");
   assert.equal(starterLevel(levelsFor({})), "beginner");
   assert.equal(starterLevel([]), "beginner");
 });
 
-test("the kayak learner card carries the provisional requirements and a way to move on", () => {
-  const card = entryCard({ sportSlug: "kayak", sportName: "Kayaking", level: "no_cert", levels: kayak() });
-  assert.ok(card);
-  assert.equal(card.chip, "New to kayaking?");
-  assert.deepEqual(card.requirements, ["Hold a Singapore Canoe Federation 1 Star Kayaking Award.", "Rentals need at least 2 people, so you will need a buddy."]);
-  assert.equal(card.provisionalNote, "Provisional: not yet reviewed by an instructor.");
-  assert.equal(card.footerQuestion, "Already hold a 1 Star award?");
-  assert.match(card.intro, /doesn't list a beginner course here yet/);        // no lessons claim: none was given
-  assert.doesNotMatch(JSON.stringify(card), /PAssion|People's Association|operator/i);
+test("no kayak level gets a learner card, and kayaking has no entry requirements of its own", () => {
+  for (const l of ["no_cert", "star_1", "star_2", "star_3_plus"]) assert.equal(entryCard({ sportSlug: "kayak", sportName: "Kayaking", level: l, levels: kayak() }), null, l);
+  assert.equal(Object.prototype.hasOwnProperty.call(ENTRY_REQUIREMENTS, "kayak"), false);
 });
 
-test("a kayak level that is not the learner level gets no learner card, and windsurfing is unchanged", () => {
-  for (const l of ["star_1", "star_2", "star_3_plus"]) assert.equal(entryCard({ sportSlug: "kayak", sportName: "Kayaking", level: l, levels: kayak() }), null);
+test("windsurfing's learner card is unchanged", () => {
   assert.equal(entryCard({ sportSlug: "windsurf", sportName: "Windsurfing", level: "beginner" }), null);
   const w = entryCard({ sportSlug: "windsurf", sportName: "Windsurfing", level: "never_tried" });
   assert.deepEqual(w.requirements, ["Hold a recognised windsurfing proficiency certificate."]);
   assert.equal(w.footerQuestion, "Already certified to try windsurfing?");
   // a sport with no entry still gets the general card with no invented requirement
   assert.deepEqual(entryCard({ sportSlug: "sup", sportName: "SUP", level: "never_tried" }).requirements, []);
+});
+
+test("an activity's own learner level still gets the general learner card", () => {
+  const card = entryCard({ sportSlug: "sup", sportName: "SUP", level: "first", levels: levelsFor({ levels: LEARNER_LIST }) });
+  assert.ok(card);
+  assert.deepEqual(card.requirements, []);
+  assert.equal(entryCard({ sportSlug: "sup", sportName: "SUP", level: "next", levels: levelsFor({ levels: LEARNER_LIST }) }), null);
 });
 
 test("the old learner level does not get a kayak card", () => {
@@ -153,4 +158,13 @@ test("a learner at a limiting spot gets the learner card only when the activity'
   assert.deepEqual(panesFor("never_tried", limited, levelsFor({})), { conditions: false, entry: true });             // list given, not self-launch
   const selfLaunch = { conditions_levels: ["advanced"], self_launch: true };
   assert.deepEqual(panesFor("never_tried", selfLaunch, levelsFor({})), { conditions: false, entry: false, selfLaunch: true });   // self-launch wins
+});
+
+test("the line under the level picker is a short plain line, or nothing", () => {
+  const hint = "No certification means open-deck kayaks. Closed-deck kayaks need a 1 Star or above.";
+  assert.equal(levelHintFor({ level_hint: hint }), hint);
+  assert.equal(levelHintFor({ level_hint: "  two   spaces\nand a break " }), "two spaces and a break");
+  assert.equal(levelHintFor({ level_hint: "x".repeat(160) }), "x".repeat(160));
+  for (const bad of [undefined, null, 5, [], {}, "", "   ", "x".repeat(161), "a\u0000b"]) assert.equal(levelHintFor({ level_hint: bad }), "", String(bad));
+  for (const a of [null, undefined, "x", 5, {}, { levels: [] }]) assert.equal(levelHintFor(a), "");
 });

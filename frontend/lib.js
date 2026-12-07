@@ -10,7 +10,7 @@ export const LEVEL_LABELS = {
 
 // Labels for the levels some activities set for themselves (kayaking). Used where only a level key is known.
 export const EXTRA_LEVEL_LABELS = {
-  no_cert: "No certificate",
+  no_cert: "No certification",
   star_1: "1 Star",
   star_2: "2 Star",
   star_3_plus: "3 Star and above",
@@ -118,6 +118,15 @@ export function defaultLevelKey(levels) {
   if (!Array.isArray(levels) || levels.length === 0) return null;
   const first = levels.find((l) => l && !l.learner);
   return (first || levels[0]).key;
+}
+
+// A short line to show under the level picker, from the catalog (activities.config.level_hint, cleaned by the server and
+// again here). It explains what the levels mean for the activity. Anything that is not a short plain line is "".
+export function levelHintFor(activity) {
+  const raw = activity && typeof activity === "object" ? activity.level_hint : null;
+  if (typeof raw !== "string") return "";
+  const text = raw.replace(/\s+/g, " ").trim();
+  return text.length >= 1 && text.length <= 160 && !/[\u0000-\u001f]/.test(text) ? text : "";
 }
 
 // A wanted level if this activity has it, otherwise the activity's default. Never invented.

@@ -18,19 +18,9 @@ export const STARTER_LEVEL = "beginner";    // where "I've tried it before" take
 // It says "here", so the card shows it only at a spot where lessons are run (the catalog's lessons_here). A spot that
 // says lessons_here is false gets the plain wording instead. A spot with no such fact keeps the line, as before.
 //
-// kayak, no_cert: written from the outlet's published rental rules (Nov 2026), not agreed with an instructor yet,
-// so it is marked provisional. Delete the entry and the card says nothing about requirements.
+// Kayaking has no entry here on purpose: its first level, No certification, means open-deck kayaks, which need no
+// certificate, so it is shown conditions and has no learner card.
 export const ENTRY_REQUIREMENTS = {
-  kayak: {
-    no_cert: {
-      requirements: [
-        "Hold a Singapore Canoe Federation 1 Star Kayaking Award.",
-        "Rentals need at least 2 people, so you will need a buddy.",
-      ],
-      reviewed: false,
-      footerQuestion: "Already hold a 1 Star award?",
-    },
-  },
   windsurf: {
     never_tried: {
       requirements: ["Hold a recognised windsurfing proficiency certificate."],

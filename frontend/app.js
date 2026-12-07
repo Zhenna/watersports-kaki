@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import {
-  LEVELS, LEVEL_LABELS, DEFAULT_LEVELS, levelsFor, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
+  LEVELS, LEVEL_LABELS, DEFAULT_LEVELS, levelsFor, levelHintFor, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
 } from "./lib.js";
@@ -594,6 +594,13 @@ function applyActivityLevels(wantedLevel) {
   }
   state.level = resolveLevel(wantedLevel, state.levels);
   fillSelect($("level"), state.levels.map((l) => ({ slug: l.key, name: l.label })), state.level);
+  const hint = levelHintFor(state.activity);          // what the levels mean for this activity, if it says
+  const hintEl = $("level-hint");
+  if (hintEl) {
+    hintEl.textContent = hint;
+    hintEl.hidden = !hint;
+    hintEl.setAttribute("style", hint ? "" : "display:none");
+  }
   return true;
 }
 

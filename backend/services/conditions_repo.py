@@ -167,7 +167,7 @@ def list_conditions_activities(include_private: bool = False) -> list:
 def _list_conditions_activities_uncached(include_private: bool = False) -> list:
     """Activities that have a conditions view, driven by activities.config.conditions_enabled. An activity that sets
     its own skill levels (activities.config.levels) carries them, so the page can build its picker from them."""
-    from services.levels import levels_for
+    from services.levels import level_hint_for, levels_for
     from services.spot_config import activity_listed
     with get_session() as db:
         rows = db.execute(select(Activity).where(Activity.is_active.is_(True))).scalars().all()
@@ -178,6 +178,9 @@ def _list_conditions_activities_uncached(include_private: bool = False) -> list:
             item = {"slug": a.slug, "name": a.name}
             if is_custom(a.config):
                 item["levels"] = levels_for(a.config)
+                hint = level_hint_for(a.config)
+                if hint:
+                    item["level_hint"] = hint
             out.append(item)
         return sorted(out, key=lambda r: r["name"])
 

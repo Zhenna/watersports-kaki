@@ -36,7 +36,7 @@ class Config(unittest.TestCase):
         self.assertEqual(validate_config(CFG), [])
         self.assertEqual(BANDS["good_avg_below_kn"], 7.0)
         self.assertEqual(CFG["activity_notes"]["kayak"], ["Waves and currents not included", "Wind only. Not an official limit"])
-        for level in ("star_1", "star_2", "star_3_plus"):
+        for level in ("no_cert", "star_1", "star_2", "star_3_plus"):
             self.assertEqual(CFG["wind_bands"]["kayak"]["levels"][level]["good_avg_below_kn"], 7.0)
         self.assertEqual(CFG["reasons"]["strong_wind"], "Strong wind")
         self.assertEqual(CFG["reasons"]["moderate_wind"], "Moderate wind")
@@ -136,7 +136,7 @@ class TheWrittenSpec(unittest.TestCase):
     """The agreed table, for 1 Star, 2 Star and 3 Star and above alike:
     Not suitable if the forecast high is 11 kn or more. Good if the average is below 7 kn AND the high is below 11 kn.
     Otherwise the middle band. Not suitable takes precedence over Good."""
-    LEVELS = ("star_1", "star_2", "star_3_plus")
+    LEVELS = ("no_cert", "star_1", "star_2", "star_3_plus")
     RULES = {lv: Rule("kayak", lv, "wind_speed_kmh", 0.0, 20.37, "draft-1") for lv in LEVELS}
 
     def band(self, level, low_kn, high_kn):

@@ -1,7 +1,7 @@
 import unittest
 
-from services.levels import (DEFAULT_KEYS, DEFAULT_LEVELS, EXTRA_KEYS, KNOWN_KEYS, default_level, is_custom, level_keys,
-                             levels_for)
+from services.levels import (DEFAULT_KEYS, DEFAULT_LEVELS, EXTRA_KEYS, KNOWN_KEYS, MAX_HINT, default_level, is_custom,
+                             level_hint_for, level_keys, levels_for)
 
 KAYAK = [
     {"key": "no_cert", "label": "No certificate", "learner": True},
@@ -83,6 +83,21 @@ class FailClosed(unittest.TestCase):
 
     def test_default_level_of_nothing_is_none(self):
         self.assertIsNone(default_level([]))
+
+
+class Hint(unittest.TestCase):
+    def test_a_short_plain_line_is_kept_and_tidied(self):
+        self.assertEqual(level_hint_for({"level_hint": "  No certification   means open-deck. "}), "No certification means open-deck.")
+        self.assertEqual(level_hint_for({"level_hint": "one\nline"}), "one line")      # a line break becomes a space, as in a label
+
+    def test_anything_else_is_dropped_never_shown(self):
+        for bad in (None, 5, [], {}, "", "   ", "x" * (MAX_HINT + 1), "a\x00b"):
+            self.assertIsNone(level_hint_for({"level_hint": bad}), repr(bad))
+        for cfg in (None, "x", 5, [], {}, {"levels": []}):
+            self.assertIsNone(level_hint_for(cfg), repr(cfg))
+
+    def test_the_longest_allowed_line_is_kept(self):
+        self.assertEqual(level_hint_for({"level_hint": "x" * MAX_HINT}), "x" * MAX_HINT)
 
 
 class KnownKeys(unittest.TestCase):

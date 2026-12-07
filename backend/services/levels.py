@@ -30,6 +30,7 @@ DEFAULT_KEYS = tuple(l["key"] for l in DEFAULT_LEVELS)
 
 MAX_LEVELS = 8
 MAX_LABEL = 40
+MAX_HINT = 160
 _KEY = re.compile(r"^[a-z][a-z0-9_]{0,19}$")
 
 
@@ -58,6 +59,20 @@ def levels_for(config) -> list:
         seen.add(key)
         out.append({"key": key, "label": label, "learner": learner})
     return out
+
+
+def level_hint_for(config):
+    """A short line shown under the level picker (activities.config.level_hint), or None. It explains what the levels
+    mean for this activity. Anything that is not a short plain line is dropped, never shown."""
+    if not isinstance(config, dict):
+        return None
+    hint = config.get("level_hint")
+    if not isinstance(hint, str):
+        return None
+    hint = " ".join(hint.split())
+    if not 1 <= len(hint) <= MAX_HINT or any(ord(ch) < 32 for ch in hint):
+        return None
+    return hint
 
 
 def level_keys(config) -> list:

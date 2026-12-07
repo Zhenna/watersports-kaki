@@ -48,6 +48,9 @@
     "kayak": {
       "good_avg_below_kn": 7.0,
       "levels": {
+        "no_cert": {
+          "good_avg_below_kn": 7.0
+        },
         "star_1": {
           "good_avg_below_kn": 7.0
         },
