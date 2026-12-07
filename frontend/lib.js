@@ -120,6 +120,25 @@ export function defaultLevelKey(levels) {
   return (first || levels[0]).key;
 }
 
+// The first sentence of the pilot note, built from the activities the catalog lists, so it is right whichever sports are
+// live: "A pilot for windsurfing." today, "A pilot for kayaking and windsurfing." once kayaking is public. Returns null when
+// there is nothing usable, and the page keeps the sentence it was built with.
+export function pilotSentence(activities) {
+  if (!Array.isArray(activities)) return null;
+  const names = [];
+  for (const a of activities) {
+    const raw = a && typeof a.name === "string" ? a.name.replace(/\s+/g, " ").trim() : "";
+    if (raw.length < 1 || raw.length > 40 || /[\u0000-\u001f]/.test(raw)) continue;
+    const name = /^[A-Z][a-z]+$/.test(raw) ? raw.toLowerCase() : raw;     // "Kayaking" reads as "kayaking"; "SUP" is left alone
+    if (!names.includes(name)) names.push(name);
+  }
+  if (names.length === 0) return null;
+  names.sort((x, y) => x.toLowerCase().localeCompare(y.toLowerCase()));
+  if (names.length > 5) return "A pilot for several sports.";
+  if (names.length === 1) return `A pilot for ${names[0]}.`;
+  return `A pilot for ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}.`;
+}
+
 // A short line to show under the level picker, from the catalog (activities.config.level_hint, cleaned by the server and
 // again here). It explains what the levels mean for the activity. Anything that is not a short plain line is "".
 export function levelHintFor(activity) {

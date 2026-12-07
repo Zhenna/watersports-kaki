@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import {
-  LEVELS, LEVEL_LABELS, DEFAULT_LEVELS, levelsFor, levelHintFor, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
+  LEVELS, LEVEL_LABELS, DEFAULT_LEVELS, levelsFor, levelHintFor, pilotSentence, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
 } from "./lib.js";
@@ -635,6 +635,9 @@ async function init() {
     return;
   }
   state.activities = res.data.activities || [];
+  const pilot = pilotSentence(state.activities);          // "A pilot for ..." follows the sports the catalog lists
+  const pilotEl = $("pilot-text");
+  if (pilotEl && pilot) pilotEl.textContent = pilot;
   state.activity = pickOption(state.activities, wanted.activity);
   fillSelect($("sport"), state.activities, state.activity?.slug);
   if (!state.activity) {
