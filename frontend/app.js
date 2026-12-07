@@ -1,12 +1,12 @@
 import { CONFIG } from "./config.js";
 import {
-  LEVELS, LEVEL_LABELS, selectionFromQuery, pickOption, catalogActivitiesUrl,
+  LEVELS, LEVEL_LABELS, DEFAULT_LEVELS, levelsFor, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, catalogActivitiesUrl,
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
 } from "./lib.js";
 import { createWindDiagram } from "./wind-diagram.js";
 import { createTideCard } from "./tide-card.js";
-import { NEVER_TRIED, STARTER_LEVEL, WHEN_OPTIONS, panesFor, entryCard, learnerForm, interestLink, countView,
+import { NEVER_TRIED, STARTER_LEVEL, starterLevel, WHEN_OPTIONS, panesFor, entryCard, learnerForm, interestLink, countView,
   spotRules, selfLaunchCard, lessonSpots } from "./entry-requirements.js";
 import { renderEntryCard } from "./entry-card.js";
 import { renderPlanCard } from "./plan-card.js";
@@ -25,7 +25,7 @@ function el(tag, cls, text) {
 }
 
 const state = {
-  activities: [], spots: [], activity: null, spot: null, level: "beginner", tab: "now",
+  activities: [], spots: [], activity: null, spot: null, level: "beginner", levels: DEFAULT_LEVELS, tab: "now",
   plan: { days: [], dayIdx: 0, invite: null, slot: "am", sessionOpen: false, focus: null },
   forecast: { key: null, status: "idle", payload: null },
   windTab: null,   // which wind sub-tab is open: null, 0 (summary) or 1 (sources and limits)
@@ -278,7 +278,7 @@ function renderNow(v, ctx) {
 
 // ---------- plan ahead ----------
 function planSub() {
-  return state.activity && state.spot ? `${state.activity.name} \u00b7 ${state.spot.name} \u00b7 ${LEVEL_LABELS[state.level] ?? state.level}` : "";
+  return state.activity && state.spot ? `${state.activity.name} \u00b7 ${state.spot.name} \u00b7 ${levelLabelFor(state.levels, state.level)}` : "";
 }
 
 // The invitation for the chosen day and time. Null until the sport and place are known.
@@ -363,7 +363,7 @@ function forecastKey() {
 
 // What this spot says about itself for the sport (lessons, rental, which levels see conditions), from the catalog.
 const spotConfig = () => (state.spot && state.spot.config) || null;
-const conditionsAllowed = () => panesFor(state.level, spotConfig()).conditions;
+const conditionsAllowed = () => panesFor(state.level, spotConfig(), state.levels).conditions;
 
 async function loadForecast() {
   if (!state.activity || !state.spot || !conditionsAllowed()) return;
@@ -406,7 +406,7 @@ function renderEntry() {
   host.replaceChildren();
   const config = spotConfig();
   const card = entryCard({
-    sportSlug: state.activity && state.activity.slug, sportName: state.activity && state.activity.name, level: state.level,
+    sportSlug: state.activity && state.activity.slug, sportName: state.activity && state.activity.name, level: state.level, levels: state.levels,
     lessonsHere: config && typeof config.lessons_here === "boolean" ? config.lessons_here : undefined,   // no fact means no change
   });
   if (!card) return;
@@ -429,8 +429,8 @@ function renderEntry() {
     onRegister: () => track("interest_card_clicked", { when: whenChoice || "none" }),
     onDetailsOpened: () => track("conditions_details_opened", { detail_type: "requirements" }),
     onSwitch: () => {
-      state.level = STARTER_LEVEL;
-      $("level").value = STARTER_LEVEL;
+      state.level = starterLevel(state.levels);
+      $("level").value = state.level;
       refreshAll();
     },
   });
@@ -455,6 +455,7 @@ function renderSelfLaunch() {
     spotName: state.spot && state.spot.name,
     config: spotConfig(),
     lessonSpots: lessonSpots(state.spots, state.spot && state.spot.slug),
+    levels: state.levels,
   });
   const box = el("div", "card");
   box.appendChild(el("h3", null, card.heading));
@@ -488,7 +489,7 @@ function renderSelfLaunch() {
 
 // One line under the heading for a spot that has something to say about itself, shown with the conditions.
 function showSpotNote() {
-  const rules = spotRules(spotConfig());
+  const rules = spotRules(spotConfig(), state.levels);
   if (!rules.note) return;
   showBanner(rules.note, "info");
   if (!rules.reviewed) $("banner").appendChild(el("p", null, "Provisional: not yet reviewed by an instructor."));
@@ -503,7 +504,7 @@ function setShown(id, shown) {
 }
 
 function applyLevelMode() {
-  const panes = panesFor(state.level, spotConfig());
+  const panes = panesFor(state.level, spotConfig(), state.levels);
   const entry = $("entry-panel");
   if (panes.entry || panes.selfLaunch) {
     if (inflight) { inflight.abort(); inflight = null; }   // a late reply must not draw conditions for a first-timer
@@ -583,6 +584,19 @@ async function loadSpots(wantedSpot) {
   return true;
 }
 
+// The skill levels belong to the activity (the catalog carries them). Keep the wanted level if the activity has it,
+// otherwise start on the activity's own default. Returns false if the activity has no usable levels.
+function applyActivityLevels(wantedLevel) {
+  state.levels = levelsFor(state.activity);
+  if (state.levels.length === 0) {
+    showFatal("Skill levels aren't set up for this sport yet.", false);
+    return false;
+  }
+  state.level = resolveLevel(wantedLevel, state.levels);
+  fillSelect($("level"), state.levels.map((l) => ({ slug: l.key, name: l.label })), state.level);
+  return true;
+}
+
 function refreshAll() {
   pendingView = true;
   applyLevelMode();
@@ -620,6 +634,7 @@ async function init() {
     showFatal("No sports are available yet.", false);
     return;
   }
+  if (!applyActivityLevels(new URLSearchParams(location.search).get("level"))) return;
   if (!(await loadSpots(wanted.spot))) return;
   setTab(wanted.tab);
   renderPlan();
@@ -630,6 +645,7 @@ async function init() {
 function setupControls() {
   $("sport").addEventListener("change", async () => {
     state.activity = pickOption(state.activities, $("sport").value);
+    if (!applyActivityLevels(state.level)) return;
     if (!(await loadSpots(null))) return;
     refreshAll();
   });

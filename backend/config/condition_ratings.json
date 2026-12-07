@@ -13,12 +13,20 @@
     "too_light": "Too light",
     "near_upper_limit": "Near the upper limit",
     "above_upper_limit": "Above the upper limit",
-    "offshore_wind": "Offshore wind"
+    "offshore_wind": "Offshore wind",
+    "moderate_wind": "Moderate wind",
+    "strong_wind": "Strong wind"
   },
   "weather": {
     "not_suitable_if_text_contains": [
-      { "match": "thunder", "reason": "Thunder" },
-      { "match": "heavy shower", "reason": "Heavy showers" }
+      {
+        "match": "thunder",
+        "reason": "Thunder"
+      },
+      {
+        "match": "heavy shower",
+        "reason": "Heavy showers"
+      }
     ],
     "cap_at_marginal_if_text_contains": []
   },
@@ -33,5 +41,17 @@
     "cap_at_marginal_when_guidance_advises_against": true,
     "reason": "The page already warns about offshore wind for beginners, so a slot with that warning cannot rate Good."
   },
-  "daylight": { "min_hours_to_rate": null }
+  "daylight": {
+    "min_hours_to_rate": null
+  },
+  "wind_bands": {
+    "kayak": {
+      "good_avg_below_kn": 7.0
+    }
+  },
+  "activity_notes": {
+    "kayak": [
+      "Waves and currents not included"
+    ]
+  }
 }

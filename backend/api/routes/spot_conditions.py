@@ -10,6 +10,7 @@ from services.conditions_rules import WIND_STALE_MIN
 from services.conditions_service import build_observation, build_payload
 from services.shore_direction import shore_direction
 from services.feed_cache import FeedCache
+from services.levels import KNOWN_KEYS
 from services.forecast import (
     build_days, build_forecast_payload, parse_24h, parse_four_day, rules_reviewed,
 )
@@ -22,7 +23,9 @@ from services.tide_payload import build_tide_block
 
 router = APIRouter()
 
-LEVELS = {"never_tried", "beginner", "intermediate", "advanced"}
+# A quick check that turns junk away before any database work. Which levels an activity really accepts is data
+# (activities.config.levels), checked when the spot's context is loaded.
+LEVELS = set(KNOWN_KEYS)
 cache = FeedCache(ttl_seconds=60)
 forecast_cache = FeedCache(ttl_seconds=900)   # the 4-day outlook updates every 12 hours
 tide_feed = TideFeed()                        # NEA lists whole months, so twice a day is plenty

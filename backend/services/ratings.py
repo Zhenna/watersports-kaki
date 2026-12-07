@@ -21,6 +21,12 @@ Steps for one slot, in order:
      Marginal, "Near the upper limit".
   7. Otherwise Good on average wind.
   Then caps: a weather word on the cap list, or a direction warning from the guidance, lowers Good to Marginal.
+
+Activities with wind_bands in the config (kayaking) use ceilings instead of steps 4 to 7. Light wind is fine for a
+paddler, so there is no "too light". The forecast high at or above the range maximum is Not suitable ("Strong wind"),
+because gusts and chop are not in the forecast. Otherwise an average at or above good_avg_below_kn is Marginal
+("Moderate wind"), and anything lower is Good on average wind. The range maximum is the one number for the ceiling,
+so the Right now pill and the rating cannot disagree. The same caps apply.
 """
 from __future__ import annotations
 
@@ -38,6 +44,7 @@ STATUSES = ("draft", "provisional", "reviewed")
 BANDS = ("good", "marginal", "not_suitable")
 _ORDER = {"good": 0, "marginal": 1, "not_suitable": 2}      # lower is better
 OFF = {"status": "draft"}                                   # what a broken config becomes: ratings off
+KMH_PER_KN = 1.852
 
 
 def _num(x) -> Optional[float]:
@@ -55,7 +62,7 @@ def validate_config(cfg) -> list:
     if not isinstance(labels, dict) or not all(isinstance(labels.get(b), str) and labels[b].strip() for b in BANDS):
         problems.append("labels must name all three bands")
     reasons = cfg.get("reasons")
-    need = ("too_light", "near_upper_limit", "above_upper_limit", "offshore_wind")
+    need = ("too_light", "near_upper_limit", "above_upper_limit", "offshore_wind", "moderate_wind", "strong_wind")
     if not isinstance(reasons, dict) or not all(isinstance(reasons.get(k), str) and reasons[k].strip() for k in need):
         problems.append("reasons must name too_light, near_upper_limit, above_upper_limit and offshore_wind")
     weather = cfg.get("weather")
@@ -77,6 +84,16 @@ def validate_config(cfg) -> list:
         frac = _num(gusts.get("peak_margin_fraction"))
         if not gusts["available"] and (frac is None or not 0 < frac <= 1):
             problems.append("gusts.peak_margin_fraction must be a number above 0 and up to 1 while gusts are missing")
+    bands = cfg.get("wind_bands", {})
+    if not isinstance(bands, dict) or not all(
+            isinstance(k, str) and isinstance(v, dict) and _num(v.get("good_avg_below_kn")) is not None
+            and v["good_avg_below_kn"] > 0 for k, v in bands.items()):
+        problems.append("wind_bands must map an activity to a good_avg_below_kn above 0")
+    notes = cfg.get("activity_notes", {})
+    if not isinstance(notes, dict) or not all(
+            isinstance(k, str) and isinstance(v, list) and len(v) <= 3
+            and all(isinstance(x, str) and x.strip() and len(x) <= 60 for x in v) for k, v in notes.items()):
+        problems.append("activity_notes must map an activity to up to three short lines")
     direction = cfg.get("direction")
     if not isinstance(direction, dict) or not isinstance(direction.get("cap_at_marginal_when_guidance_advises_against"), bool):
         problems.append("direction.cap_at_marginal_when_guidance_advises_against must be true or false")
@@ -114,8 +131,9 @@ def _match(text: str, items: list) -> Optional[str]:
     return None
 
 
-def rate_slot(*, kmh_low, kmh_high, text, rule, cfg, stale=False, advises_against=False) -> dict:
-    """One slot's band. rule is the wind reference range (min_value and max_value in km/h) or None."""
+def rate_slot(*, kmh_low, kmh_high, text, rule, cfg, stale=False, advises_against=False, bands=None) -> dict:
+    """One slot's band. rule is the wind reference range (min_value and max_value in km/h) or None. bands is the
+    activity's entry in the config's wind_bands (ceilings, for kayaking), or None for the range-and-margin steps."""
     if stale:
         return _not_rated("Forecast out of date")
     if not isinstance(text, str) or not text.strip():
@@ -130,21 +148,30 @@ def rate_slot(*, kmh_low, kmh_high, text, rule, cfg, stale=False, advises_agains
     hi_rule = _num(getattr(rule, "max_value", None))
     if low is None or high is None or low < 0 or high < low:
         return _not_rated("Wind forecast missing")
-    if lo_rule is None or hi_rule is None:
+    if hi_rule is None or (bands is None and lo_rule is None):
         return _not_rated("No reference range for this level")
 
     average = (low + high) / 2
-    gusts = cfg["gusts"]
-    peak_limit = hi_rule if gusts["available"] else hi_rule * gusts["peak_margin_fraction"]
     reasons = cfg["reasons"]
-    if average < lo_rule:
-        band, reason = "marginal", reasons["too_light"]
-    elif average > hi_rule:
-        band, reason = "marginal", reasons["above_upper_limit"]
-    elif high >= peak_limit:
-        band, reason = "marginal", reasons["near_upper_limit"]
+    if bands is not None:
+        # Ceilings: the high end decides Not suitable, the average decides Good. No "too light" for a paddler.
+        if high >= hi_rule:
+            return _slot(cfg, "not_suitable", reasons["strong_wind"])
+        if average / KMH_PER_KN >= bands["good_avg_below_kn"]:
+            band, reason = "marginal", reasons["moderate_wind"]
+        else:
+            band, reason = "good", None
     else:
-        band, reason = "good", None
+        gusts = cfg["gusts"]
+        peak_limit = hi_rule if gusts["available"] else hi_rule * gusts["peak_margin_fraction"]
+        if average < lo_rule:
+            band, reason = "marginal", reasons["too_light"]
+        elif average > hi_rule:
+            band, reason = "marginal", reasons["above_upper_limit"]
+        elif high >= peak_limit:
+            band, reason = "marginal", reasons["near_upper_limit"]
+        else:
+            band, reason = "good", None
 
     if band == "good":
         capped = _match(text, weather["cap_at_marginal_if_text_contains"])
@@ -193,6 +220,7 @@ def add_ratings_to_forecast(payload, rules, activity_slug, level, wind_dependent
         if not publish or not wind_dependent or not isinstance(payload, dict) or not isinstance(payload.get("days"), list):
             return
         rule = _wind_rule(rules, activity_slug, level)
+        bands = (cfg.get("wind_bands") or {}).get(activity_slug)
         for day in payload["days"]:
             if not isinstance(day, dict):
                 continue
@@ -204,7 +232,7 @@ def add_ratings_to_forecast(payload, rules, activity_slug, level, wind_dependent
                 rated[key] = rate_slot(
                     kmh_low=wind.get("kmh_low"), kmh_high=wind.get("kmh_high"), text=text or day.get("weather"),
                     rule=rule, cfg=cfg, stale=bool(day.get("stale")) or not day.get("source"),
-                    advises_against=_advises_against(day),
+                    advises_against=_advises_against(day), bands=bands,
                 )
             day["rating"] = {"slots": rated, "day": rate_day(rated["AM"], rated["PM"])}
         reviewed = cfg["status"] == "reviewed" and bool(getattr(rule, "reviewed_by", None))
@@ -214,7 +242,8 @@ def add_ratings_to_forecast(payload, rules, activity_slug, level, wind_dependent
             "last_reviewed": cfg.get("last_reviewed"),
             "set_by": cfg.get("set_by"),
             "labels": cfg["labels"],
-            "notes": [] if cfg["gusts"]["available"] else [cfg["gusts"]["show_text"]],
+            "notes": ([] if cfg["gusts"]["available"] else [cfg["gusts"]["show_text"]])
+                     + list((cfg.get("activity_notes") or {}).get(activity_slug, [])),
         }
     except Exception:       # a rating problem must never break the forecast, but it must not hide either
         log.warning("could not add ratings to the forecast", exc_info=True)

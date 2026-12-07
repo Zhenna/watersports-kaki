@@ -8,8 +8,13 @@ router = APIRouter()
 
 @router.get("/activities")
 async def activities():
-    """Activities that have a conditions view. Driven by data, so adding one needs no deploy."""
-    return {"activities": await run_in_threadpool(repo.list_conditions_activities)}
+    """Activities that have a conditions view. Driven by data, so adding one needs no deploy. Each carries its own
+    skill levels when it has any. Preview mode (private spots) also lists activities set to conditions_preview."""
+    if repo.preview_mode():
+        items = await run_in_threadpool(repo.list_conditions_activities, True)
+    else:
+        items = await run_in_threadpool(repo.list_conditions_activities)
+    return {"activities": items}
 
 
 @router.get("/spots")

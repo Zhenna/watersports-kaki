@@ -17,7 +17,20 @@ export const STARTER_LEVEL = "beginner";    // where "I've tried it before" take
 // WSK doesn't list a beginner course yet, which is true for every sport.
 // It says "here", so the card shows it only at a spot where lessons are run (the catalog's lessons_here). A spot that
 // says lessons_here is false gets the plain wording instead. A spot with no such fact keeps the line, as before.
+//
+// kayak, no_cert: written from the outlet's published rental rules (Nov 2026), not agreed with an instructor yet,
+// so it is marked provisional. Delete the entry and the card says nothing about requirements.
 export const ENTRY_REQUIREMENTS = {
+  kayak: {
+    no_cert: {
+      requirements: [
+        "Hold a Singapore Canoe Federation 1 Star Kayaking Award.",
+        "Rentals need at least 2 people, so you will need a buddy.",
+      ],
+      reviewed: false,
+      footerQuestion: "Already hold a 1 Star award?",
+    },
+  },
   windsurf: {
     never_tried: {
       requirements: ["Hold a recognised windsurfing proficiency certificate."],
@@ -102,17 +115,36 @@ export function interestLink(form, fallbackUrl, choice, fill = {}) {
 // and never "never tried". A bad value means an empty list, so conditions are shown to nobody, never to everybody.
 const LEVEL_NAMES = ["never_tried", "beginner", "intermediate", "advanced"];
 
-export function spotRules(config) {
+// The level lists below are the activity's own, from the catalog: [{ key, label, learner }]. With none given, an
+// activity has the original four and "never tried" is its only learner level, as it always was.
+function levelKeys(levels) {
+  return Array.isArray(levels) ? levels.filter((l) => l && typeof l.key === "string").map((l) => l.key) : LEVEL_NAMES;
+}
+
+export function isLearnerLevel(level, levels) {
+  if (!Array.isArray(levels)) return level === NEVER_TRIED;
+  return levels.some((l) => l && l.key === level && l.learner === true);
+}
+
+// Where "Already tried it?" takes you: the first level that is not the learner level.
+export function starterLevel(levels) {
+  if (!Array.isArray(levels)) return STARTER_LEVEL;
+  const first = levels.find((l) => l && typeof l.key === "string" && l.learner !== true);
+  return first ? first.key : STARTER_LEVEL;
+}
+
+export function spotRules(config, levels) {
   const c = config && typeof config === "object" ? config : {};
   const limited = Object.prototype.hasOwnProperty.call(c, "conditions_levels");
-  const levels = !limited ? null
-    : Array.isArray(c.conditions_levels) ? c.conditions_levels.filter((l) => LEVEL_NAMES.includes(l)) : [];
+  const known = levelKeys(levels);
+  const levelList = !limited ? null
+    : Array.isArray(c.conditions_levels) ? c.conditions_levels.filter((l) => known.includes(l)) : [];
   const note = typeof c.note === "string" ? c.note.replace(/\s+/g, " ").trim() : "";
   return {
     selfLaunch: c.self_launch === true,
     lessonsHere: c.lessons_here === true,
     equipmentRental: c.equipment_rental === true,
-    levels,
+    levels: levelList,
     note: note.length >= 1 && note.length <= 240 && !/[\u0000-\u001f]/.test(note) ? note : "",
     reviewed: c.review_status === "reviewed",
   };
@@ -121,13 +153,18 @@ export function spotRules(config) {
 // Which blocks of the page show at a level, and at a spot if its facts are given. With no spot facts, or none that
 // limit the levels, this is as it always was. At a spot that limits the levels, a level that is not listed gets the
 // self-launch card in place of conditions.
-export function panesFor(level, config) {
-  const rules = spotRules(config);
+export function panesFor(level, config, levels) {
+  const rules = spotRules(config, levels);
+  const learner = isLearnerLevel(level, levels);
   if (rules.levels) {
-    const shown = level !== NEVER_TRIED && rules.levels.includes(level);
-    return shown ? { conditions: true, entry: false } : { conditions: false, entry: false, selfLaunch: true };
+    if (!learner && rules.levels.includes(level)) return { conditions: true, entry: false };
+    // When the activity's own level list is given, a learner at a spot that is not self-launch gets the learner card.
+    // At a self-launch spot, and whenever no list is given, any level not shown conditions gets the self-launch card,
+    // as it always did.
+    if (learner && !rules.selfLaunch && Array.isArray(levels)) return { conditions: false, entry: true };
+    return { conditions: false, entry: false, selfLaunch: true };
   }
-  return level === NEVER_TRIED ? { conditions: false, entry: true } : { conditions: true, entry: false };
+  return learner ? { conditions: false, entry: true } : { conditions: true, entry: false };
 }
 
 // The other spots where lessons are run for this sport, from the catalog list. Never the spot you are on.
@@ -146,8 +183,8 @@ function joinOr(items) {
 
 // The card for a level that is not shown conditions at a self-launch spot. No place is named in the wording
 // except the spot itself, and the lessons button is built from the catalog, not from the text.
-export function selfLaunchCard({ spotName, config, lessonSpots: places }) {
-  const rules = spotRules(config);
+export function selfLaunchCard({ spotName, config, lessonSpots: places, levels }) {
+  const rules = spotRules(config, levels);
   const name = cleanText(spotName) || "This spot";
   const options = (Array.isArray(places) ? places : [])
     .filter((p) => p && typeof p.slug === "string" && cleanText(p.name))
@@ -156,7 +193,7 @@ export function selfLaunchCard({ spotName, config, lessonSpots: places }) {
   if (!rules.lessonsHere) missing.push("lessons");
   if (!rules.equipmentRental) missing.push("equipment rental");
   if (rules.selfLaunch) missing.push("staff");
-  const viewLevel = (rules.levels || []).find((l) => l !== NEVER_TRIED) || null;
+  const viewLevel = (rules.levels || []).find((l) => !isLearnerLevel(l, levels)) || null;
   return {
     heading: `${name} is a self-launch spot`,
     body: `${missing.length ? `There are no ${joinOr(missing)} at this launch. ` : ""}Conditions here are for windsurfers who bring their own equipment and a way to get it there.`,
@@ -210,11 +247,11 @@ export function countView(counts, sportSlug, nowMs) {
 }
 
 // The card for a sport and level, or null if the level is not "never tried".
-export function entryCard({ sportSlug, sportName, level, lessonsHere }) {
-  if (level !== NEVER_TRIED) return null;
+export function entryCard({ sportSlug, sportName, level, lessonsHere, levels }) {
+  if (!isLearnerLevel(level, levels)) return null;
   const name = inline(cleanName(sportName));
   const entry = typeof sportSlug === "string" && Object.prototype.hasOwnProperty.call(ENTRY_REQUIREMENTS, sportSlug)
-    ? ENTRY_REQUIREMENTS[sportSlug][level] : null;
+    ? (ENTRY_REQUIREMENTS[sportSlug][level] || null) : null;
   const requirements = entry ? entry.requirements.slice() : [];
   const lessons = entry && entry.lessons && lessonsHere !== false ? entry.lessons : null;
   const group = "If you'd rather learn in a small group with other first-timers, tell us when suits you and we'll let you know if we organise a session.";

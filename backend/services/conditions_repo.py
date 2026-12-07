@@ -5,7 +5,7 @@ through starlette's run_in_threadpool from async routes.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 from sqlalchemy import select
@@ -15,6 +15,7 @@ from core.db import get_session
 from models import Spot, Activity, ActivityConditionRule, FeedFetchLog
 from services.conditions_rules import Rule, WindSector
 from services.launch_points import select_launch_point
+from services.levels import DEFAULT_KEYS, is_custom, level_keys
 from services.ttl_cache import TtlCache
 
 
@@ -57,6 +58,7 @@ class SpotContext:
     forecast_region: Optional[str] = None
     launch_point: Optional[dict] = None
     sectors_reviewed: bool = False
+    levels: list = field(default_factory=lambda: list(DEFAULT_KEYS))   # the level keys this activity accepts
 
 
 def load_context(slug: str, activity_slug: str, level: str, include_private: bool = False,
@@ -87,6 +89,11 @@ def _load_context_uncached(slug: str, activity_slug: str, level: str, include_pr
             raise NotFound("Activity not found")
         if not any(a.id == act.id for a in spot.activities):
             raise NotSupported(f"{activity_slug} is not supported at this spot")
+        # Levels are data, per activity (activities.config.levels). A level the activity does not have is refused here,
+        # and NotSupported is never remembered, so a stray value cannot fill the cache.
+        keys = level_keys(act.config or {})
+        if level not in keys:
+            raise NotSupported(f"level must be one of {sorted(keys)}")
 
         rule_rows = db.execute(
             select(ActivityConditionRule).where(
@@ -130,6 +137,7 @@ def _load_context_uncached(slug: str, activity_slug: str, level: str, include_pr
             forecast_region=spot.forecast_region,
             launch_point=launch_point,
             sectors_reviewed=sectors_reviewed,
+            levels=keys,
         )
 
 
@@ -149,17 +157,28 @@ def log_fetches(entries: list) -> None:
         pass
 
 
-def list_conditions_activities() -> list:
-    """Remembered briefly."""
+def list_conditions_activities(include_private: bool = False) -> list:
+    """Remembered briefly. include_private is preview mode only. The public path is exactly as it was."""
+    if include_private:
+        return _catalog_cache.get(("activities", "preview"), lambda: _list_conditions_activities_uncached(True))
     return _catalog_cache.get(("activities",), _list_conditions_activities_uncached)
 
 
-def _list_conditions_activities_uncached() -> list:
-    """Activities that have a conditions view, driven by activities.config.conditions_enabled."""
+def _list_conditions_activities_uncached(include_private: bool = False) -> list:
+    """Activities that have a conditions view, driven by activities.config.conditions_enabled. An activity that sets
+    its own skill levels (activities.config.levels) carries them, so the page can build its picker from them."""
+    from services.levels import levels_for
+    from services.spot_config import activity_listed
     with get_session() as db:
         rows = db.execute(select(Activity).where(Activity.is_active.is_(True))).scalars().all()
-        out = [{"slug": a.slug, "name": a.name}
-               for a in rows if (a.config or {}).get("conditions_enabled") is True]
+        out = []
+        for a in rows:
+            if not activity_listed(a.config, include_private):
+                continue
+            item = {"slug": a.slug, "name": a.name}
+            if is_custom(a.config):
+                item["levels"] = levels_for(a.config)
+            out.append(item)
         return sorted(out, key=lambda r: r["name"])
 
 
@@ -174,12 +193,12 @@ def _list_spots_for_activity_uncached(activity_slug: str, include_private: bool 
     self-launch, which levels see conditions). include_private is preview mode only."""
     # Imported here, not at the top, so this module still loads when a test supplies its own stand-ins for models.
     from models.activity import spot_activities
-    from services.spot_config import catalog_item
+    from services.spot_config import activity_listed, catalog_item
     with get_session() as db:
         act = db.execute(
             select(Activity).where(Activity.slug == activity_slug, Activity.is_active.is_(True))
         ).scalar_one_or_none()
-        if act is None or (act.config or {}).get("conditions_enabled") is not True:
+        if act is None or not activity_listed(act.config, include_private):
             raise NotFound("Activity not found")
         spots = db.execute(select(Spot).options(selectinload(Spot.activities))).scalars().all()
         configs = {
@@ -190,7 +209,7 @@ def _list_spots_for_activity_uncached(activity_slug: str, include_private: bool 
             ).all()
         }
         out = [
-            catalog_item(sp.slug, sp.name, configs.get(sp.id))
+            catalog_item(sp.slug, sp.name, configs.get(sp.id), level_keys(act.config) if is_custom(act.config) else None)
             for sp in spots
             if sp.slug and (sp.is_public or include_private)
             and any(a.id == act.id for a in sp.activities)

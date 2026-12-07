@@ -31,7 +31,8 @@ LIGHTNING_STALE_MIN = 10
 DEFAULT_LIGHTNING_RADIUS_KM = 20.0
 DEFAULT_LIGHTNING_LOOKBACK_MIN = 30
 
-BEGINNER_LEVELS = {"never_tried", "beginner"}
+# Levels that get the strong offshore advice. Kayak's no_cert and star_1 are included (the keys are distinct per sport).
+BEGINNER_LEVELS = {"never_tried", "beginner", "no_cert", "star_1"}
 
 STATUS_UNAVAILABLE = "unavailable"
 STATUS_FLAGGED = "flagged"

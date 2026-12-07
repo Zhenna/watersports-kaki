@@ -12,7 +12,8 @@ the stored JSON is dropped, so a stray or malformed value cannot reach the page.
   review_status      "reviewed" once an instructor has signed the wording off; anything else is shown as provisional
 
 conditions_levels fails closed: if it is present but is not a list of known level names, it becomes an empty list,
-which shows conditions to nobody, and never "no limit".
+which shows conditions to nobody, and never "no limit". "Known" means the activity's own level keys when the caller
+passes them (activities.config.levels, see services/levels.py), and the four original names otherwise.
 """
 from __future__ import annotations
 
@@ -30,16 +31,17 @@ def _clean_note(value):
     return text
 
 
-def public_config(raw) -> dict:
+def public_config(raw, levels=None) -> dict:
     if not isinstance(raw, dict):
         return {}
+    allowed = tuple(levels) if levels is not None else LEVELS
     out = {}
     for key in ("lessons_here", "equipment_rental", "self_launch"):
         if isinstance(raw.get(key), bool):
             out[key] = raw[key]
     if "conditions_levels" in raw:
         levels = raw["conditions_levels"]
-        if isinstance(levels, list) and all(isinstance(x, str) and x in LEVELS for x in levels):
+        if isinstance(levels, list) and all(isinstance(x, str) and x in allowed for x in levels):
             out["conditions_levels"] = list(dict.fromkeys(levels))
         else:
             out["conditions_levels"] = []
@@ -51,6 +53,14 @@ def public_config(raw) -> dict:
     return out
 
 
-def catalog_item(slug, name, raw_config) -> dict:
-    """One entry of /api/catalog/spots."""
-    return {"slug": slug, "name": name, "config": public_config(raw_config)}
+def activity_listed(config, include_private: bool = False) -> bool:
+    """Whether an activity is in the catalog. Public once activities.config.conditions_enabled is true.
+    conditions_preview lists it in preview mode only, so it can be tried on private spots without appearing on the
+    public site. Anything but a real true is not listed."""
+    cfg = config if isinstance(config, dict) else {}
+    return cfg.get("conditions_enabled") is True or (bool(include_private) and cfg.get("conditions_preview") is True)
+
+
+def catalog_item(slug, name, raw_config, levels=None) -> dict:
+    """One entry of /api/catalog/spots. levels is the activity's own level keys, or None for the original four."""
+    return {"slug": slug, "name": name, "config": public_config(raw_config, levels)}
