@@ -71,7 +71,7 @@ Then check, and confirm the guidance is hidden:
 
 ```bash
 curl -s "$API/api/catalog/spots?activity=windsurf"
-curl -s "$API/api/spots/east-coast-parkway-carpark-e5/conditions?activity=windsurf&level=beginner" \
+curl -s "$API/api/spots/east-coast-carpark-f3/conditions?activity=windsurf&level=beginner" \
   | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['guidance']['status'])"
 ```
 
@@ -147,7 +147,7 @@ By default the public sees the facts only. Two separate switches change that. Bo
 3. **Turn on provisional guidance.** In Render, open `wsk-api`, then **Environment**, add `WSK_PROVISIONAL_GUIDANCE` with the value `1`, and choose **Save and deploy**.
 4. **Check it:**
    ```bash
-   curl -s "https://api.watersportskaki.sg/api/spots/east-coast-parkway-carpark-e5/conditions?activity=windsurf&level=beginner" \
+   curl -s "https://api.watersportskaki.sg/api/spots/east-coast-carpark-f3/conditions?activity=windsurf&level=beginner" \
      | python3 -c "import sys,json; d=json.load(sys.stdin)['guidance']; print(d['status'], d['wind_status'], d['review_status'])"
    ```
    The first word must **not** be `not_published`, and the last must be `unreviewed`. The page then says "provisional" wherever it shows a range.
