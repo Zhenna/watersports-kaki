@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import * as oc from "../outlook-card.js";
-import { WINDOW, NONE_GOOD, LIVE } from "./outlook-blocks.mjs";
+import { WINDOW, NONE_GOOD, LIVE, EVENING, MODEL_DOWN } from "./outlook-blocks.mjs";
 
 // A page that cannot take HTML: any attempt to set innerHTML, or to insert HTML, throws.
 class FakeEl {
@@ -168,6 +168,105 @@ test("the window length in the text follows the server's setting", () => {
   const o = block({ first: 16, reason: "none_left", now: 16.5 });
   o.provisional_choices = { window_hours: 2.5, last_start_hour: 14.5 };
   assert.match(oc.outlookModel(o).wind.text, /A 2.5-hour window has to start by 14:30 to finish by 17:00/);
+});
+
+// ---------- the evening, and a model that is down ----------
+test("after the last start the card says no window left, all evening, with no line and no hours", () => {
+  const m = oc.outlookModel(EVENING);
+  assert.equal(m.wind.kind, "left");
+  assert.equal(m.wind.title, "No window left today");
+  assert.equal(m.wind.geo, null);
+  assert.equal(m.wind.description, null);
+  assert.deepEqual(m.alerts, []);
+  const host = new FakeEl("div");
+  assert.equal(oc.fillWindOutlook(host, m), true);
+  assert.match(textOf(host), /No window left today/);
+  assert.equal(byClass(host, "ol-lw").length, 0);
+  assert.equal(byClass(host, "ol-pill").length, 0);
+});
+
+test("in the evening the morning and afternoon thunder are over, but the next 2 hours still show", () => {
+  const m = oc.outlookModel(EVENING);
+  assert.equal(m.thunder.lines, null, "both parts of the day have gone, so nothing is known about what is ahead");
+  assert.equal(m.thunder.noThunder, false, "and that is never described as no thunder");
+  assert.equal(m.thunder.next.area, "Pasir Ris");
+  const host = new FakeEl("div");
+  assert.equal(oc.fillThunderOutlook(host, m), true);
+  assert.match(textOf(host), /Next 2 hours/);
+  assert.doesNotMatch(textOf(host), /No thunder in today's forecast/);
+});
+
+test("with no next 2 hours either, the evening shows no thunder section at all", () => {
+  const o = clone(EVENING);
+  o.next_2_hours = null;
+  const m = oc.outlookModel(o);
+  assert.equal(m.thunder, null);
+  assert.ok(m.wind, "the wind card still says no window left");
+});
+
+test("the evening small print has no line to explain and does not invent times", () => {
+  const t = oc.outlookModel(EVENING).about.join(" ");
+  assert.doesNotMatch(t, /Knots at those hours/);
+  assert.doesNotMatch(t, /dashed/);
+  assert.match(t, /Weather data from MET Norway\.$/, "no fetch happened, so none is claimed");
+  assert.match(t, /Gusts are not included/);
+});
+
+test("a day with no hours can only mean none left", () => {
+  for (const reason of ["none_good", "not_rated", "not_published", "no_forecast", null, undefined]) {
+    const o = clone(EVENING);
+    o.window_reason = reason;
+    o.thunder = { known: false, slots: [] };
+    o.next_2_hours = null;
+    assert.equal(oc.outlookModel(o), null, String(reason));
+  }
+  const withWindow = clone(EVENING);
+  withWindow.window = goodWindow(10, 12);
+  withWindow.thunder = { known: false, slots: [] };
+  withWindow.next_2_hours = null;
+  assert.equal(oc.outlookModel(withWindow), null, "a window with no hours behind it is not trusted");
+});
+
+test("a day with no first hour but a value left in it is not trusted", () => {
+  const o = clone(EVENING);
+  o.day.hours[5].kn = 4.2;
+  o.thunder = { known: false, slots: [] };
+  o.next_2_hours = null;
+  assert.equal(oc.outlookModel(o), null);
+});
+
+test("a model that is down takes the wind outlook away and leaves the thunder", () => {
+  const m = oc.outlookModel(MODEL_DOWN);
+  assert.equal(m.wind, null);
+  assert.deepEqual(m.about, []);
+  assert.deepEqual(m.alerts, []);
+  assert.deepEqual(m.thunder.lines, [{ range: "12\u20136pm", text: "Thundery showers" }]);
+  assert.equal(m.thunder.next.area, "Pasir Ris");
+  const wind = new FakeEl("div");
+  const thunder = new FakeEl("div");
+  assert.equal(oc.fillWindOutlook(wind, m), false);
+  assert.equal(wind.children.length, 0);
+  assert.equal(oc.fillThunderOutlook(thunder, m), true);
+  assert.match(textOf(thunder), /Thunder outlook/);
+  assert.deepEqual(oc.aboutElements(m), []);
+});
+
+test("the time for thunder comes from the block, not from the day", () => {
+  const o = clone(MODEL_DOWN);
+  o.now_hour = 13;                                    // the morning slot is over, the afternoon is not
+  o.thunder.slots[0] = { ...o.thunder.slots[0], thundery: true, text: "Thundery Showers" };   // the morning would be thundery too, if it were still ahead
+  assert.deepEqual(oc.outlookModel(o).thunder.lines.map((l) => l.range), ["12\u20136pm"]);
+  o.now_hour = 8;
+  assert.deepEqual(oc.outlookModel(o).thunder.lines.map((l) => l.range), ["6am\u20136pm"]);
+});
+
+test("a block with nothing in it is still nothing", () => {
+  const o = clone(MODEL_DOWN);
+  o.thunder = { known: false, slots: [] };
+  o.next_2_hours = null;
+  assert.equal(oc.outlookModel(o), null);
+  o.day = 5;
+  assert.equal(oc.outlookModel(o), null);
 });
 
 // ---------- the line ----------

@@ -342,3 +342,178 @@ export const LIVE = {
   "thunder_overlap": "any overlap with a morning or afternoon NEA says is thundery"
  }
 };
+
+// Made by the backend's own code: after 7pm with the model not even asked, and a morning when the model is down.
+export const EVENING = {
+ "available": true,
+ "generated_at": "2026-12-08T19:10:00+08:00",
+ "now_hour": 19.17,
+ "source": {
+  "name": "MET Norway",
+  "credit": "Weather data from MET Norway",
+  "model_updated_at": null,
+  "fetched_at": null
+ },
+ "day": {
+  "date": "2026-12-08",
+  "start_hour": 9,
+  "end_hour": 17,
+  "first_hour": null,
+  "now_hour": 19.17,
+  "hours": [
+   {
+    "hour": 9,
+    "kn": null,
+    "from_deg": null
+   },
+   {
+    "hour": 10,
+    "kn": null,
+    "from_deg": null
+   },
+   {
+    "hour": 11,
+    "kn": null,
+    "from_deg": null
+   },
+   {
+    "hour": 12,
+    "kn": null,
+    "from_deg": null
+   },
+   {
+    "hour": 13,
+    "kn": null,
+    "from_deg": null
+   },
+   {
+    "hour": 14,
+    "kn": null,
+    "from_deg": null
+   },
+   {
+    "hour": 15,
+    "kn": null,
+    "from_deg": null
+   },
+   {
+    "hour": 16,
+    "kn": null,
+    "from_deg": null
+   },
+   {
+    "hour": 17,
+    "kn": null,
+    "from_deg": null
+   }
+  ]
+ },
+ "window": null,
+ "window_reason": "none_left",
+ "preference": "low",
+ "thunder": {
+  "known": true,
+  "slots": [
+   {
+    "slot": "AM",
+    "start_hour": 6,
+    "end_hour": 12,
+    "text": "Fair (Day)",
+    "thundery": false
+   },
+   {
+    "slot": "PM",
+    "start_hour": 12,
+    "end_hour": 18,
+    "text": "Thundery Showers",
+    "thundery": true
+   }
+  ],
+  "overlaps_window": false
+ },
+ "next_2_hours": {
+  "area": "Pasir Ris",
+  "area_km": 1.8,
+  "text": "Cloudy",
+  "thundery": false,
+  "valid_from": "2026-12-08T19:00:00+08:00",
+  "valid_to": "2026-12-08T21:00:00+08:00",
+  "valid_text": "4.30 pm to 6.30 pm",
+  "updated_at": "2026-12-08T19:02:00+08:00"
+ },
+ "model_vs_measured": null,
+ "provisional_choices": {
+  "window_hours": 2.0,
+  "step_hours": 0.5,
+  "first_hour": 9,
+  "last_hour": 17,
+  "last_start_hour": 15.0,
+  "model_measured_gap_kn": 3.0,
+  "preference_by_level": {
+   "advanced": "high",
+   "intermediate": "mid",
+   "default": "low"
+  },
+  "thunder_overlap": "any overlap with a morning or afternoon NEA says is thundery"
+ }
+};
+export const MODEL_DOWN = {
+ "available": true,
+ "generated_at": "2026-12-08T09:10:00+08:00",
+ "now_hour": 9.17,
+ "source": {
+  "name": "MET Norway",
+  "credit": "Weather data from MET Norway",
+  "model_updated_at": null,
+  "fetched_at": null
+ },
+ "day": null,
+ "window": null,
+ "window_reason": "no_forecast",
+ "preference": "low",
+ "thunder": {
+  "known": true,
+  "slots": [
+   {
+    "slot": "AM",
+    "start_hour": 6,
+    "end_hour": 12,
+    "text": "Fair (Day)",
+    "thundery": false
+   },
+   {
+    "slot": "PM",
+    "start_hour": 12,
+    "end_hour": 18,
+    "text": "Thundery Showers",
+    "thundery": true
+   }
+  ],
+  "overlaps_window": false
+ },
+ "next_2_hours": {
+  "area": "Pasir Ris",
+  "area_km": 1.8,
+  "text": "Cloudy",
+  "thundery": false,
+  "valid_from": "2026-12-08T09:00:00+08:00",
+  "valid_to": "2026-12-08T11:00:00+08:00",
+  "valid_text": "4.30 pm to 6.30 pm",
+  "updated_at": "2026-12-08T09:02:00+08:00"
+ },
+ "model_vs_measured": null,
+ "provisional_choices": {
+  "window_hours": 2.0,
+  "step_hours": 0.5,
+  "first_hour": 9,
+  "last_hour": 17,
+  "last_start_hour": 15.0,
+  "model_measured_gap_kn": 3.0,
+  "preference_by_level": {
+   "advanced": "high",
+   "intermediate": "mid",
+   "default": "low"
+  },
+  "thunder_overlap": "any overlap with a morning or afternoon NEA says is thundery"
+ }
+};

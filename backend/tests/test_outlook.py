@@ -271,11 +271,10 @@ class TestHonestyAboutWhatIsMissing(unittest.TestCase):
         del kn[12]
         self.assertEqual(build(kn), {"available": False, "reason": "gaps"})
 
-    def test_a_day_the_feed_does_not_cover_is_unavailable(self):
-        evening = met_from({18: 5.0, 19: 5.0, 20: 5.0}, updated=None)            # after 6pm there is nothing left of 9 to 5
-        self.assertEqual(build(FULL, now=at(18, 30), met=evening), {"available": False, "reason": "no_hours"})
+    def test_a_day_the_feed_does_not_cover_is_unavailable_while_there_is_still_time(self):
         elsewhere = met_from(FULL, updated=None)                                  # the feed is for another day than today
         self.assertEqual(build(FULL, now=at(8, 30, date(2026, 12, 12)), met=elsewhere), {"available": False, "reason": "no_hours"})
+        self.assertEqual(build(FULL, now=at(12, 0, date(2026, 12, 12)), met=elsewhere), {"available": False, "reason": "no_hours"})
 
     def test_no_forecast_at_all(self):
         self.assertEqual(build(FULL, met=None), {"available": False, "reason": "no_forecast"})
@@ -302,6 +301,111 @@ class TestHonestyAboutWhatIsMissing(unittest.TestCase):
         self.assertEqual(build(FULL, level="beginner", cfg=cfg)["window_reason"], "not_rated")
         self.assertEqual(build(FULL, level="beginner", rules=[])["window_reason"], "not_rated")
         self.assertEqual(build(FULL, level="advanced", rules=RULES[:2])["window_reason"], "not_rated")
+
+
+class TestAfterTheLastStart(unittest.TestCase):
+    """Once a 2-hour window can no longer finish by 5pm, "no window left today" is true whatever the model says, so it is
+    shown all evening, with no hours, even when the model has nothing left of 9 to 5 or cannot be reached at all."""
+
+    EVENING = met_from({18: 5.0, 19: 5.0, 20: 5.0}, updated=None)
+
+    def check(self, out, reason="none_left"):
+        self.assertTrue(out["available"], out)
+        self.assertIsNone(out["window"])
+        self.assertEqual(out["window_reason"], reason)
+        self.assertIsNone(out["day"]["first_hour"])
+        self.assertEqual([h["kn"] for h in out["day"]["hours"]], [None] * 9)
+        self.assertEqual([h["hour"] for h in out["day"]["hours"]], list(range(9, 18)))
+
+    def test_after_6pm_the_model_has_nothing_left_and_the_answer_is_still_none_left(self):
+        for h, m in ((18, 0), (18, 30), (21, 15), (23, 59)):
+            self.check(build(FULL, now=at(h, m), met=self.EVENING), "none_left")
+
+    def test_it_does_not_need_the_model_at_all(self):
+        self.check(build(FULL, now=at(19, 0), met=None))
+        self.check(build(FULL, now=at(19, 0), met={"points": [], "model_updated_at": None}))
+        self.check(build(FULL, now=at(19, 0), fetched_at=None))                                     # an old fetch is no reason to hide it
+        old = met_from(FULL, updated=(at(19, 0) - timedelta(hours=13)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        self.check(build(FULL, now=at(19, 0), met=old))
+
+    def test_from_3_01pm_a_down_model_does_not_hide_it(self):
+        self.check(build(FULL, now=at(15, 1), met=None))
+        self.assertFalse(build(FULL, now=at(14, 59), met=None)["available"], "at 14:59 a window could still start, so no model means no outlook")
+        self.check(build(FULL, now=at(16, 20), met=None))
+
+    def test_with_the_model_up_it_keeps_the_hours_left_and_the_line_data(self):
+        out = build(FULL, now=at(16, 30), met=met_from({16: 5.0, 17: 5.0}))        # a real feed starts at the current hour
+        self.assertEqual(out["window_reason"], "none_left")
+        self.assertEqual(out["day"]["first_hour"], 16)
+        self.assertEqual([h["kn"] for h in out["day"]["hours"] if h["hour"] >= 16], [5.0, 5.0])
+
+    def test_the_reasons_that_come_before_it_still_win(self):
+        self.check(build(FULL, now=at(19, 0), met=None, publish=False), "not_published")
+        self.check(build(FULL, now=at(19, 0), met=None, level="no_such_level"), "not_rated")
+        self.check(build(FULL, now=at(19, 0), met=None, slug="no_such_sport"), "not_rated")
+
+    def test_the_comparison_is_not_made_without_hours(self):
+        self.assertIsNone(build(FULL, now=at(19, 0), met=None, measured_kn=6.0)["model_vs_measured"])
+
+    def test_it_carries_the_time_so_the_page_need_not_ask_the_day(self):
+        self.assertEqual(build(FULL, now=at(19, 30), met=None)["now_hour"], 19.5)
+        self.assertEqual(build(FULL, now=at(9, 15))["now_hour"], 9.25)
+
+    def test_the_source_never_claims_a_fetch_that_did_not_happen(self):
+        out = build(FULL, now=at(19, 0), met=None)
+        self.assertIsNone(out["source"]["fetched_at"])
+        self.assertIsNone(out["source"]["model_updated_at"])
+
+
+class TestTheThunderPartStandsAlone(unittest.TestCase):
+    """The thunder outlook and the next 2 hours come from NEA. A missing or stale wind model must not take them away."""
+
+    NEXT = {"area": "Pasir Ris", "area_km": 1.8, "text": "Cloudy", "thundery": False, "valid_from": "x", "valid_to": "y", "updated_at": "z"}
+
+    def test_a_down_model_in_the_morning_keeps_the_thunder_and_drops_the_wind(self):
+        out = build(FULL, now=at(9, 10), met=None, thunder=PM_THUNDER, nowcast=self.NEXT)
+        self.assertTrue(out["available"])
+        self.assertIsNone(out["day"])
+        self.assertIsNone(out["window"])
+        self.assertEqual(out["window_reason"], "no_forecast")
+        self.assertTrue(out["thunder"]["known"])
+        self.assertEqual(out["next_2_hours"]["area"], "Pasir Ris")
+        self.assertFalse(out["thunder"]["overlaps_window"])
+        self.assertIsNone(out["model_vs_measured"])
+        self.assertEqual(out["now_hour"], 9.17)
+
+    def test_each_reason_the_model_cannot_be_used_keeps_the_thunder(self):
+        now = at(9, 10)
+        no_hours = build(FULL, now=now, met=met_from(FULL, date(2026, 12, 12), updated=None), thunder=PM_THUNDER)
+        stale = build(FULL, now=now, fetched_at=now - timedelta(hours=4), thunder=PM_THUNDER)
+        gaps = build({h: 5.0 for h in range(9, 18) if h != 12}, now=now, thunder=PM_THUNDER)
+        for out, why in ((no_hours, "no_hours"), (stale, "stale"), (gaps, "gaps")):
+            self.assertTrue(out["available"], why)
+            self.assertIsNone(out["day"], why)
+            self.assertEqual(out["window_reason"], why)
+            self.assertTrue(out["thunder"]["known"], why)
+
+    def test_the_next_2_hours_alone_is_enough(self):
+        out = build(FULL, now=at(9, 10), met=None, nowcast=self.NEXT)
+        self.assertTrue(out["available"])
+        self.assertFalse(out["thunder"]["known"])
+        self.assertIsNotNone(out["next_2_hours"])
+
+    def test_thunder_that_is_not_known_and_no_nowcast_and_no_model_is_unavailable(self):
+        self.assertEqual(build(FULL, now=at(9, 10), met=None, thunder={"known": False, "slots": []}), {"available": False, "reason": "no_forecast"})
+        self.assertEqual(build(FULL, now=at(9, 10), met=None, thunder="nonsense", nowcast="nonsense"), {"available": False, "reason": "no_forecast"})
+        self.assertEqual(build(FULL, now=at(9, 10), met=None, thunder=None, nowcast=[]), {"available": False, "reason": "no_forecast"})
+
+    def test_thunder_is_also_there_all_evening(self):
+        out = build(FULL, now=at(19, 0), met=None, thunder=PM_THUNDER, nowcast=self.NEXT)
+        self.assertEqual(out["window_reason"], "none_left")
+        self.assertTrue(out["thunder"]["known"])
+        self.assertEqual(out["next_2_hours"]["text"], "Cloudy")
+
+    def test_nothing_about_the_wind_leaks_when_the_model_is_down(self):
+        out = build(FULL, now=at(9, 10), met=None, thunder=PM_THUNDER)
+        self.assertIsNone(out["day"])
+        self.assertNotIn("hours", out)
 
 
 class TestThunderAndComparison(unittest.TestCase):

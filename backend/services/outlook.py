@@ -115,24 +115,34 @@ def _model_now(kn_by_hour: dict, now_h: float) -> Optional[float]:
 def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[datetime], thunder: Optional[dict],
                   nowcast: Optional[dict], rules, activity_slug: str, level: str, publish: bool,
                   measured_kn: Optional[float] = None, cfg: Optional[dict] = None) -> dict:
-    """The outlook block for the conditions payload. met is the output of met_hourly.parse_met. Always returns a dict:
-    {"available": False, "reason": ...} when there is nothing trustworthy to show."""
-    now = now.astimezone(timezone.utc)
-    if not met or not met.get("points"):
-        return {"available": False, "reason": "no_forecast"}
-    updated = met.get("model_updated_at")
-    if fetched_at is None or now - fetched_at > MAX_FETCH_AGE or (updated is not None and now - updated > MAX_MODEL_AGE):
-        return {"available": False, "reason": "stale"}
+    """The outlook block for the conditions payload. met is the output of met_hourly.parse_met.
 
+    The wind part and the thunder part stand on their own. The wind part needs a model we trust, except once the last
+    start time has passed, when "no window left today" is true whatever the model says. The thunder part comes from NEA,
+    never from the model. Always returns a dict; {"available": False, "reason": ...} only when nothing at all can be shown."""
+    now = now.astimezone(timezone.utc)
     local = now.astimezone(SGT)
     now_h = local.hour + local.minute / 60 + local.second / 3600
-    values = {h: v["kn"] for h, v in hourly_values(met["points"], local.date()).items() if DAY_START <= h <= DAY_END}
-    if not values:
-        return {"available": False, "reason": "no_hours"}
-    first_hour = min(values)
-    if any(h not in values for h in range(first_hour, DAY_END + 1)):
-        return {"available": False, "reason": "gaps"}
-    details = hourly_values(met["points"], local.date())
+    earliest = max(DAY_START, math.ceil(now_h / STEP_HOURS - 1e-9) * STEP_HOURS)
+    past_last = earliest > LAST_START + 1e-9
+
+    # What the model can tell us, and why not if it cannot.
+    problem, values, details, updated = None, {}, {}, None
+    if not met or not met.get("points"):
+        problem = "no_forecast"
+    else:
+        updated = met.get("model_updated_at")
+        if fetched_at is None or now - fetched_at > MAX_FETCH_AGE or (updated is not None and now - updated > MAX_MODEL_AGE):
+            problem = "stale"
+        else:
+            details = hourly_values(met["points"], local.date())
+            values = {h: v["kn"] for h, v in details.items() if DAY_START <= h <= DAY_END}
+            if not values:
+                problem = "no_hours"
+            elif any(h not in values for h in range(min(values), DAY_END + 1)):
+                problem = "gaps"
+    if problem:
+        values, details = {}, {}                       # nothing is taken from a model we do not trust
 
     cfg = cfg if cfg is not None else ratings.load_config()
     ratings_on = cfg.get("status") in ("provisional", "reviewed") and not ratings.validate_config(cfg)
@@ -141,40 +151,55 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
     pref = preference_for(level)
     k = ratings.KMH_PER_KN
 
-    window, reason = None, None
-    earliest = max(DAY_START, math.ceil(now_h / STEP_HOURS - 1e-9) * STEP_HOURS)
-    if not publish:
-        reason = "not_published"
-    elif not ratings_on or rule is None:
-        reason = "not_rated"
-    elif earliest > LAST_START + 1e-9:
-        reason = "none_left"
-    else:
-        span = _good_span_kn(rule, bands, cfg)
-        best = None
-        n = int(round((LAST_START - earliest) / STEP_HOURS))
-        for i in range(n + 1):
-            s = earliest + i * STEP_HOURS
-            st = window_stats(values, s)
-            if st is None:
-                continue
-            r = ratings.rate_slot(kmh_low=st["min"] * k, kmh_high=st["max"] * k, average_kmh=st["avg"] * k,
-                                  text=WIND_ONLY_TEXT, rule=rule, cfg=cfg, bands=bands)
-            if not r.get("rated") or r["band"] != "good":
-                continue
-            key = (_score(pref, st["avg"], span), s)
-            if best is None or key < best[0]:
-                best = (key, s, st, r)
-        if best is None:
-            reason = "none_good"
+    # The wind part. With no model and time still to go there is no wind outlook at all (day is None). Once the last start
+    # has passed there is one, with no hours, because "no window left today" does not depend on the model.
+    window, reason, day = None, None, None
+    if not problem or past_last:
+        first_hour = min(values) if values else None
+        day = {"date": local.date().isoformat(), "start_hour": DAY_START, "end_hour": DAY_END, "first_hour": first_hour,
+               "now_hour": round(now_h, 2),
+               "hours": [{"hour": h, "kn": round(values[h], 1) if h in values else None,
+                          "from_deg": (round(details[h]["from_deg"]) if h in details and details[h]["from_deg"] is not None else None)}
+                         for h in range(DAY_START, DAY_END + 1)]}
+        if not publish:
+            reason = "not_published"
+        elif not ratings_on or rule is None:
+            reason = "not_rated"
+        elif past_last:
+            reason = "none_left"
         else:
-            _, s, st, r = best
-            window = {"start_hour": s, "end_hour": s + WINDOW_HOURS, "start": _clock(s), "end": _clock(s + WINDOW_HOURS),
-                      "avg_kn": round(st["avg"], 1), "max_kn": round(st["max"], 1),
-                      "rating": {"band": r["band"], "label": r["label"], "reason": r["reason"]}}
+            span = _good_span_kn(rule, bands, cfg)
+            best = None
+            n = int(round((LAST_START - earliest) / STEP_HOURS))
+            for i in range(n + 1):
+                s = earliest + i * STEP_HOURS
+                st = window_stats(values, s)
+                if st is None:
+                    continue
+                r = ratings.rate_slot(kmh_low=st["min"] * k, kmh_high=st["max"] * k, average_kmh=st["avg"] * k,
+                                      text=WIND_ONLY_TEXT, rule=rule, cfg=cfg, bands=bands)
+                if not r.get("rated") or r["band"] != "good":
+                    continue
+                key = (_score(pref, st["avg"], span), s)
+                if best is None or key < best[0]:
+                    best = (key, s, st, r)
+            if best is None:
+                reason = "none_good"
+            else:
+                _, s, st, r = best
+                window = {"start_hour": s, "end_hour": s + WINDOW_HOURS, "start": _clock(s), "end": _clock(s + WINDOW_HOURS),
+                          "avg_kn": round(st["avg"], 1), "max_kn": round(st["max"], 1),
+                          "rating": {"band": r["band"], "label": r["label"], "reason": r["reason"]}}
+    else:
+        reason = problem
 
     thunder = thunder if isinstance(thunder, dict) else {"known": False, "slots": []}
     thunder = dict(thunder, overlaps_window=bool(window and _overlaps_thunder(window["start_hour"], window["end_hour"], thunder)))
+    nowcast = nowcast if isinstance(nowcast, dict) else None
+
+    # Nothing to show at all: say why, and let the page add nothing.
+    if day is None and not thunder.get("known") and nowcast is None:
+        return {"available": False, "reason": problem or "no_forecast"}
 
     compare = None
     model_now = _model_now(values, now_h)
@@ -186,13 +211,10 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
     return {
         "available": True,
         "generated_at": _iso(now),
+        "now_hour": round(now_h, 2),
         "source": {"name": "MET Norway", "credit": "Weather data from MET Norway",
-                   "model_updated_at": _iso(updated), "fetched_at": _iso(fetched_at)},
-        "day": {"date": local.date().isoformat(), "start_hour": DAY_START, "end_hour": DAY_END, "first_hour": first_hour,
-                "now_hour": round(now_h, 2),
-                "hours": [{"hour": h, "kn": round(values[h], 1) if h in values else None,
-                           "from_deg": (round(details[h]["from_deg"]) if h in details and details[h]["from_deg"] is not None else None)}
-                          for h in range(DAY_START, DAY_END + 1)]},
+                   "model_updated_at": _iso(updated), "fetched_at": _iso(fetched_at) if met else None},
+        "day": day,
         "window": window,
         "window_reason": reason,
         "preference": pref,

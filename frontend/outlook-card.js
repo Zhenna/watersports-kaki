@@ -92,6 +92,10 @@ function cleanDay(day) {
   }
   if (kn.size !== SPAN + 1) return null;
   const first = day.first_hour;
+  if (first === null) {                                    // the evening: nothing is left of 9 to 5, so no hour has a value
+    for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) if (kn.get(h) !== null) return null;
+    return { first: null, kn, nowHour: num(day.now_hour) ? day.now_hour : LAST_HOUR + 1, endHour: LAST_HOUR };
+  }
   if (!Number.isInteger(first) || first < FIRST_HOUR || first > LAST_HOUR) return null;
   for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) {
     if (h < first ? kn.get(h) !== null : kn.get(h) === null) return null;
@@ -113,7 +117,7 @@ function cleanWindow(w) {
 // Dashed and plain for the hours that have gone, coloured from the first hour the forecast has, the window drawn thicker.
 export function lineGeometry(day, window) {
   const first = day.first;
-  if (LAST_HOUR - first + 1 < MIN_POINTS) return null;
+  if (first === null || LAST_HOUR - first + 1 < MIN_POINTS) return null;
   const hours = [];
   for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) hours.push(h);
   const stops = hours.map((h) => ({ pct: pct(h), kn: day.kn.get(h) !== null ? day.kn.get(h) : day.kn.get(first) }));
@@ -146,6 +150,7 @@ function lineDescription(day, geo, window) {
 // ---------- the model ----------
 function windModel(o, day) {
   const window = cleanWindow(o.window);
+  if (day.first === null && (window || o.window_reason !== "none_left")) return null;   // with no hours, only "none left" can be true
   const pref = ["low", "mid", "high"].includes(o.preference) ? o.preference : "low";
   const choices = o.provisional_choices && typeof o.provisional_choices === "object" ? o.provisional_choices : {};
   const len = num(choices.window_hours) ? choices.window_hours : 2;
@@ -199,10 +204,10 @@ function thunderModel(o, nowHour) {
 // What the Right now cards need, or null when there is nothing to show (the switch is off, or the outlook is unavailable).
 export function outlookModel(o, opts = {}) {
   if (!o || typeof o !== "object" || o.available !== true) return null;
-  const day = cleanDay(o.day);
-  if (!day) return null;
-  const wind = windModel(o, day);
-  const thunder = thunderModel(o, day.nowHour);
+  const day = cleanDay(o.day);                              // null when the model is down: there is no wind outlook, but thunder can still show
+  const nowHour = num(o.now_hour) ? o.now_hour : day ? day.nowHour : 0;
+  const wind = day ? windModel(o, day) : null;
+  const thunder = thunderModel(o, nowHour);
   if (!wind && !thunder) return null;
   const alerts = [];
   if (wind && wind.kind === "window") {
@@ -215,7 +220,7 @@ export function outlookModel(o, opts = {}) {
   const src = o.source && typeof o.source === "object" ? o.source : {};
   return {
     wind, thunder, alerts, expedition: opts.expedition === true,
-    about: wind ? aboutLines(src, opts.expedition === true) : [],
+    about: wind ? aboutLines(src, opts.expedition === true, !!wind.geo) : [],
   };
 }
 
@@ -228,12 +233,12 @@ function times(updated, fetched) {
 }
 
 // The small print for "Sources and limits".
-function aboutLines(src, expedition) {
+function aboutLines(src, expedition, hasLine) {
   const updated = formatTimeSGT(src.model_updated_at);
   const fetched = formatTimeSGT(src.fetched_at);
   const lines = [
     "Today's wind outlook is a model forecast, for wind only. Gusts are not included. Provisional: the window length, how a window is chosen and the warning for a model that differs from the measured wind are settings not yet reviewed by an instructor.",
-    "Knots at those hours, from the model. Deeper blue is stronger wind. The thick part is the recommended window. The dashed part has no values: the forecast starts at the current hour.",
+    ...(hasLine ? ["Knots at those hours, from the model. Deeper blue is stronger wind. The thick part is the recommended window. The dashed part has no values: the forecast starts at the current hour."] : []),
     `${text(src.credit) || "Weather data from MET Norway"}.${times(updated, fetched)}`,
   ];
   if (expedition) lines.push("Wind for the area around the launch, not along the route.");

@@ -109,7 +109,11 @@ class TestFetch(unittest.TestCase):
         p = payload()
         svc.add_outlook(p, feeds, lat=SPOT[0], lng=SPOT[1], region="east", rules=RULES, activity_slug="kayak", level="star_1",
                         wind_dependent=True, publish=True, now=NOW)
-        self.assertEqual(p["outlook"], {"available": False, "reason": "no_forecast"})
+        o = p["outlook"]
+        self.assertTrue(o["available"])                                   # 16:46: no window is left, and NEA's next 2 hours still works
+        self.assertEqual(o["window_reason"], "none_left")
+        self.assertFalse(o["thunder"]["known"])                           # the 24-hour feed is down too, so thunder is not known
+        self.assertEqual(o["next_2_hours"]["area"], "Pasir Ris")
         self.assertEqual(p["guidance"], {"status": "x"})                  # the rest of the payload is untouched
 
     def test_a_whole_gather_failure_gives_none(self):
@@ -153,7 +157,16 @@ class TestAddOutlookWithTheRealSamples(unittest.TestCase):
         broken = dict(self.feeds, met={"raw": fixture("met_pasir_ris.json"), "fetched_at": "not a datetime"})
         self.assertEqual(self.add(payload(), broken), {"available": False, "reason": "error"})
         weird = dict(self.feeds, met={"raw": {"nonsense": 1}, "fetched_at": NOW})
-        self.assertEqual(self.add(payload(), weird), {"available": False, "reason": "no_forecast"})
+        out = self.add(payload(), weird)                               # 16:46: the last start has passed, whatever the model says
+        self.assertTrue(out["available"])
+        self.assertEqual(out["window_reason"], "none_left")
+        self.assertIsNone(out["day"]["first_hour"])
+        self.assertEqual(out["next_2_hours"]["area"], "Pasir Ris")     # the thunder part is unaffected
+        morning = datetime(2026, 12, 9, 9, 10, tzinfo=timezone(timedelta(hours=8)))
+        p = payload()
+        svc.add_outlook(p, dict(weird, h24=None), lat=SPOT[0], lng=SPOT[1], region="east", rules=RULES, activity_slug="kayak",
+                        level="star_1", wind_dependent=True, publish=True, now=morning)
+        self.assertEqual(p["outlook"], {"available": False, "reason": "no_forecast"})   # in the morning there is nothing to show
 
 
 class TestMeasured(unittest.TestCase):
