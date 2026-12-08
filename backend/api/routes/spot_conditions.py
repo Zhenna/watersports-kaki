@@ -5,7 +5,9 @@ import time
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
 
+from core.config import settings
 from services import conditions_repo as repo
+from services import outlook_service
 from services.conditions_rules import evaluate
 from services.conditions_rules import WIND_STALE_MIN
 from services.conditions_service import build_observation, build_payload
@@ -16,7 +18,8 @@ from services.forecast import (
     build_days, build_forecast_payload, parse_24h, parse_four_day, rules_reviewed,
 )
 from services.nea import get_wind_speed, get_wind_direction, get_lightning
-from services.nea_forecast import get_24h_forecast, get_four_day_outlook
+from services.met_hourly import MetFeed
+from services.nea_forecast import get_24h_forecast, get_four_day_outlook, get_two_hour_forecast
 from services.nea_tide import TideFeed
 from services.expedition import add_expedition_to_forecast, add_expedition_tide_to_forecast
 from services.ratings import add_ratings_to_forecast
@@ -32,6 +35,8 @@ LEVELS = set(KNOWN_KEYS)
 cache = FeedCache(ttl_seconds=60)
 forecast_cache = FeedCache(ttl_seconds=900)   # the 4-day outlook updates every 12 hours
 tide_feed = TideFeed()                        # NEA lists whole months, so twice a day is plenty
+met_cache = FeedCache(ttl_seconds=60)         # MET's own Expires rule is kept inside MetFeed, per spot
+met_feed = MetFeed(settings.MET_USER_AGENT, settings.MET_BASE_URL)
 
 
 @router.get("/{slug}/conditions")
@@ -58,11 +63,15 @@ async def spot_conditions(
         raise HTTPException(status_code=422, detail=str(e))
     t1 = time.perf_counter()
 
-    (wind, wind_info), (direction, dir_info), (lightning, li_info), (tide_table, tide_info) = await asyncio.gather(
+    (wind, wind_info), (direction, dir_info), (lightning, li_info), (tide_table, tide_info), outlook_feeds = await asyncio.gather(
         cache.get("wind", get_wind_speed),
         cache.get("wind-direction", get_wind_direction),
         cache.get("lightning", get_lightning),
         tide_feed.get(),
+        # Off by default (WSK_HOURLY_OUTLOOK). When off this returns None at once and nothing is fetched.
+        outlook_service.fetch_feeds(
+            outlook_service.enabled(settings), ctx.lat, ctx.lng, met_cache=met_cache, forecast_cache=forecast_cache,
+            met_feed=met_feed, get_24h=get_24h_forecast, get_two_hour=get_two_hour_forecast),
     )
     t2 = time.perf_counter()
 
@@ -82,6 +91,7 @@ async def spot_conditions(
         for feed, info in (("wind", wind_info), ("wind-direction", dir_info), ("lightning", li_info), ("tide-timings", tide_info))
         if not info["cached"]
     ]
+    log_entries += outlook_service.log_entries(outlook_feeds)
     background.add_task(repo.log_fetches, log_entries)
 
     spot = {"slug": ctx.slug, "name": ctx.name, "lat": ctx.lat, "lng": ctx.lng}
@@ -99,6 +109,10 @@ async def spot_conditions(
         block = shore_direction(obs.wind_from_deg, others, ctx.sectors, ctx.sectors_reviewed)
         if block:
             payload["guidance"]["direction"] = block   # same gate as the sectors it comes from
+    # The hourly wind outlook: only with the switch on, rated under the same gate as the guidance. Never raises.
+    outlook_service.add_outlook(
+        payload, outlook_feeds, lat=ctx.lat, lng=ctx.lng, region=ctx.forecast_region, rules=ctx.rules,
+        activity_slug=ctx.activity_slug, level=level, wind_dependent=ctx.wind_dependent, publish=publish)
 
     t3 = time.perf_counter()
     response.headers["Server-Timing"] = (

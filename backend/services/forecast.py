@@ -155,6 +155,31 @@ def _thundery(*texts) -> bool:
     return any(t and "thunder" in t.lower() for t in texts)
 
 
+def today_thunder(h24, region, now: Optional[datetime] = None) -> dict:
+    """Today's morning and afternoon weather text from the 24-hour forecast, for the spot's region when known.
+
+    {"known": bool, "slots": [{"slot": "AM" or "PM", "start_hour", "end_hour", "text", "thundery"}]}. Same slot rules as
+    build_days: AM is 06:00 to 12:00 and PM is 12:00 to 18:00, Singapore time. known is False when there is no forecast,
+    it is older than the 6-hour limit, or it holds no period for today. Absent is not the same as "no thunder", so the
+    caller must not read an empty answer as fair weather.
+    """
+    now = now or datetime.now(timezone.utc)
+    if not h24 or not _fresh(h24.get("issued_at"), now, H24_STALE_MIN):
+        return {"known": False, "slots": []}
+    today = now.astimezone(SGT).date().isoformat()
+    slots = []
+    for p in h24["periods"]:
+        key = _slot_of(p["start"])
+        if not key or key[0] != today:
+            continue
+        text = (p["regions"].get(region) if region else None) or h24.get("text")
+        am = key[1] == "AM"
+        slots.append({"slot": key[1], "start_hour": 6 if am else 12, "end_hour": 12 if am else 18,
+                      "text": text, "thundery": _thundery(text)})
+    slots.sort(key=lambda x: x["start_hour"])
+    return {"known": bool(slots), "slots": slots}
+
+
 def build_days(four_day, h24, region, rules, activity_slug, level, wind_dependent, sectors,
                publish, now: Optional[datetime] = None, max_days: int = MAX_HORIZON_DAYS) -> list:
     now = now or datetime.now(timezone.utc)

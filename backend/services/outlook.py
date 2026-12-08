@@ -1,0 +1,203 @@
+"""
+Today's wind outlook for the Right now page. Pure functions: no network, no database, no clock of its own.
+
+It turns MET Norway's hourly wind into the recommended 2-hour window, rated with the SAME rule as every other rating
+on the page (ratings.rate_slot, with the window's own average, which that function now accepts), and adds today's thunder
+outlook, NEA's next-2-hours word for the area, and a check against the wind measured right now.
+
+What it will not do:
+  - recommend a window that is not rated Good. If none is, it says why (none_good, none_left, not_rated, not_published).
+  - show a value for an hour the forecast does not cover. The response starts at the current hour, so hours already gone,
+    and any hour with a gap, simply have no value. A window needs every hour it touches.
+  - rate on weather. Thunder is reported beside the window, never mixed into its rating.
+  - go on when its inputs are old: a forecast fetched more than 3 hours ago, or a model run older than 12 hours, is "stale".
+
+PROVISIONAL CHOICES. These numbers are not in the site owner's rules. They are choices made while building this, they have
+not been reviewed by an instructor, and they are listed in the payload so that they are easy to find and change.
+"""
+from __future__ import annotations
+
+import math
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from services import ratings
+from services.conditions_service import SGT
+from services.met_hourly import hourly_values
+
+WINDOW_HOURS = 2.0                       # the length of the recommended window
+STEP_HOURS = 0.5                         # windows start on the hour and the half hour
+DAY_START = 9                            # the outlook covers 09:00 to 17:00
+DAY_END = 17
+LAST_START = DAY_END - WINDOW_HOURS      # so the last window starts at 15:00
+DIVERGE_KN = 3.0                         # model and measured wind this far apart is worth a warning
+MAX_FETCH_AGE = timedelta(hours=3)       # the forecast was last confirmed by MET longer ago than this: stale
+MAX_MODEL_AGE = timedelta(hours=12)      # the model run itself is older than this: stale
+WIND_ONLY_TEXT = "Wind only"             # a neutral weather word, so the rating looks at wind and nothing else
+# Which Good window to recommend: the calmest for kayaking and beginners, the one nearest the middle of the Good range
+# for intermediates, the windiest for advanced. Anything else (every kayaking level) prefers the calmest.
+PREFERENCE = {"advanced": "high", "intermediate": "mid"}
+
+PROVISIONAL_CHOICES = {
+    "window_hours": WINDOW_HOURS, "step_hours": STEP_HOURS, "first_hour": DAY_START, "last_hour": DAY_END,
+    "last_start_hour": LAST_START, "model_measured_gap_kn": DIVERGE_KN,
+    "preference_by_level": dict(PREFERENCE, default="low"),
+    "thunder_overlap": "any overlap with a morning or afternoon NEA says is thundery",
+}
+
+
+def preference_for(level: str) -> str:
+    return PREFERENCE.get(level, "low")
+
+
+def _clock(h: float) -> str:
+    m = int(round(h * 60))
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def window_stats(kn_by_hour: dict, start: float, length: float = WINDOW_HOURS) -> Optional[dict]:
+    """The time-weighted average, lowest and highest wind (knots) over [start, start + length], assuming the wind changes
+    in a straight line between the hourly values. None if any hour the window touches has no value."""
+    end = start + length
+    first, last = math.floor(start + 1e-9), math.ceil(end - 1e-9)
+    if any(h not in kn_by_hour for h in range(first, last + 1)):
+        return None
+
+    def at(t: float) -> float:
+        h = math.floor(t + 1e-9)
+        if abs(t - h) < 1e-9:
+            return kn_by_hour[h]
+        return kn_by_hour[h] + (kn_by_hour[h + 1] - kn_by_hour[h]) * (t - h)
+
+    cuts = sorted({start, end, *[float(h) for h in range(first, last + 1) if start < h < end]})
+    area = sum((cuts[i + 1] - cuts[i]) * (at(cuts[i]) + at(cuts[i + 1])) / 2 for i in range(len(cuts) - 1))
+    vals = [at(t) for t in cuts]
+    return {"avg": area / length, "min": min(vals), "max": max(vals)}
+
+
+def _good_span_kn(rule, bands, cfg) -> tuple:
+    """The wind (knots) a Good window sits in, for choosing the middle of it. Mirrors rate_slot's own limits."""
+    if bands is not None:
+        return 0.0, float(bands["good_avg_below_kn"])
+    k = ratings.KMH_PER_KN
+    gusts = cfg["gusts"]
+    fraction = 1.0 if gusts["available"] else float(gusts["peak_margin_fraction"])
+    return float(rule.min_value) / k, float(rule.max_value) * fraction / k
+
+
+def _score(pref: str, avg: float, span: tuple) -> float:
+    if pref == "high":
+        return -avg
+    if pref == "mid":
+        return abs(avg - (span[0] + span[1]) / 2)
+    return avg
+
+
+def _iso(dt: Optional[datetime]) -> Optional[str]:
+    return dt.astimezone(SGT).isoformat() if dt else None
+
+
+def _overlaps_thunder(start: float, end: float, thunder: dict) -> bool:
+    return any(s["thundery"] and start < s["end_hour"] and end > s["start_hour"] for s in thunder.get("slots", []))
+
+
+def _model_now(kn_by_hour: dict, now_h: float) -> Optional[float]:
+    h = math.floor(now_h + 1e-9)
+    if h not in kn_by_hour:
+        return None
+    if abs(now_h - h) < 1e-9:
+        return kn_by_hour[h]
+    if h + 1 not in kn_by_hour:
+        return None
+    return kn_by_hour[h] + (kn_by_hour[h + 1] - kn_by_hour[h]) * (now_h - h)
+
+
+def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[datetime], thunder: Optional[dict],
+                  nowcast: Optional[dict], rules, activity_slug: str, level: str, publish: bool,
+                  measured_kn: Optional[float] = None, cfg: Optional[dict] = None) -> dict:
+    """The outlook block for the conditions payload. met is the output of met_hourly.parse_met. Always returns a dict:
+    {"available": False, "reason": ...} when there is nothing trustworthy to show."""
+    now = now.astimezone(timezone.utc)
+    if not met or not met.get("points"):
+        return {"available": False, "reason": "no_forecast"}
+    updated = met.get("model_updated_at")
+    if fetched_at is None or now - fetched_at > MAX_FETCH_AGE or (updated is not None and now - updated > MAX_MODEL_AGE):
+        return {"available": False, "reason": "stale"}
+
+    local = now.astimezone(SGT)
+    now_h = local.hour + local.minute / 60 + local.second / 3600
+    values = {h: v["kn"] for h, v in hourly_values(met["points"], local.date()).items() if DAY_START <= h <= DAY_END}
+    if not values:
+        return {"available": False, "reason": "no_hours"}
+    first_hour = min(values)
+    if any(h not in values for h in range(first_hour, DAY_END + 1)):
+        return {"available": False, "reason": "gaps"}
+    details = hourly_values(met["points"], local.date())
+
+    cfg = cfg if cfg is not None else ratings.load_config()
+    ratings_on = cfg.get("status") in ("provisional", "reviewed") and not ratings.validate_config(cfg)
+    rule = ratings._wind_rule(rules, activity_slug, level)
+    bands = ratings.bands_for(cfg, activity_slug, level) if ratings_on else None
+    pref = preference_for(level)
+    k = ratings.KMH_PER_KN
+
+    window, reason = None, None
+    earliest = max(DAY_START, math.ceil(now_h / STEP_HOURS - 1e-9) * STEP_HOURS)
+    if not publish:
+        reason = "not_published"
+    elif not ratings_on or rule is None:
+        reason = "not_rated"
+    elif earliest > LAST_START + 1e-9:
+        reason = "none_left"
+    else:
+        span = _good_span_kn(rule, bands, cfg)
+        best = None
+        n = int(round((LAST_START - earliest) / STEP_HOURS))
+        for i in range(n + 1):
+            s = earliest + i * STEP_HOURS
+            st = window_stats(values, s)
+            if st is None:
+                continue
+            r = ratings.rate_slot(kmh_low=st["min"] * k, kmh_high=st["max"] * k, average_kmh=st["avg"] * k,
+                                  text=WIND_ONLY_TEXT, rule=rule, cfg=cfg, bands=bands)
+            if not r.get("rated") or r["band"] != "good":
+                continue
+            key = (_score(pref, st["avg"], span), s)
+            if best is None or key < best[0]:
+                best = (key, s, st, r)
+        if best is None:
+            reason = "none_good"
+        else:
+            _, s, st, r = best
+            window = {"start_hour": s, "end_hour": s + WINDOW_HOURS, "start": _clock(s), "end": _clock(s + WINDOW_HOURS),
+                      "avg_kn": round(st["avg"], 1), "max_kn": round(st["max"], 1),
+                      "rating": {"band": r["band"], "label": r["label"], "reason": r["reason"]}}
+
+    thunder = thunder if isinstance(thunder, dict) else {"known": False, "slots": []}
+    thunder = dict(thunder, overlaps_window=bool(window and _overlaps_thunder(window["start_hour"], window["end_hour"], thunder)))
+
+    compare = None
+    model_now = _model_now(values, now_h)
+    if model_now is not None and isinstance(measured_kn, (int, float)) and math.isfinite(measured_kn):
+        gap = abs(model_now - measured_kn)
+        compare = {"model_kn": round(model_now, 1), "measured_kn": round(measured_kn, 1), "gap_kn": round(gap, 1),
+                   "differs": gap >= DIVERGE_KN}
+
+    return {
+        "available": True,
+        "generated_at": _iso(now),
+        "source": {"name": "MET Norway", "credit": "Weather data from MET Norway",
+                   "model_updated_at": _iso(updated), "fetched_at": _iso(fetched_at)},
+        "day": {"date": local.date().isoformat(), "start_hour": DAY_START, "end_hour": DAY_END, "first_hour": first_hour,
+                "now_hour": round(now_h, 2),
+                "hours": [{"hour": h, "kn": round(values[h], 1) if h in values else None,
+                           "from_deg": (round(details[h]["from_deg"]) if h in details and details[h]["from_deg"] is not None else None)}
+                          for h in range(DAY_START, DAY_END + 1)]},
+        "window": window,
+        "window_reason": reason,
+        "preference": pref,
+        "thunder": thunder,
+        "next_2_hours": nowcast,
+        "model_vs_measured": compare,
+        "provisional_choices": PROVISIONAL_CHOICES,
+    }

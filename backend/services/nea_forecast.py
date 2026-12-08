@@ -20,3 +20,7 @@ async def get_four_day_outlook() -> dict:
 
 async def get_24h_forecast() -> dict:
     return await _get("twenty-four-hr-forecast")
+
+
+async def get_two_hour_forecast() -> dict:
+    return await _get("two-hr-forecast")

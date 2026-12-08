@@ -144,9 +144,11 @@ def _match(text: str, items: list) -> Optional[str]:
     return None
 
 
-def rate_slot(*, kmh_low, kmh_high, text, rule, cfg, stale=False, advises_against=False, bands=None) -> dict:
+def rate_slot(*, kmh_low, kmh_high, text, rule, cfg, stale=False, advises_against=False, bands=None, average_kmh=None) -> dict:
     """One slot's band. rule is the wind reference range (min_value and max_value in km/h) or None. bands is the
-    activity's entry in the config's wind_bands (ceilings, for kayaking), or None for the range-and-margin steps."""
+    activity's entry in the config's wind_bands (ceilings, for kayaking), or None for the range-and-margin steps.
+    average_kmh is optional. A forecast range has no better average than its midpoint, which is the default. A caller
+    that knows the true average over a period (the hourly outlook does) passes it, and the rules use that instead."""
     if stale:
         return _not_rated("Forecast out of date")
     if not isinstance(text, str) or not text.strip():
@@ -164,7 +166,8 @@ def rate_slot(*, kmh_low, kmh_high, text, rule, cfg, stale=False, advises_agains
     if hi_rule is None or (bands is None and lo_rule is None):
         return _not_rated("No reference range for this level")
 
-    average = (low + high) / 2
+    given = _num(average_kmh)
+    average = given if given is not None and given >= 0 else (low + high) / 2
     reasons = cfg["reasons"]
     if bands is not None:
         # Ceilings: the high end decides Not suitable, the average decides Good. No "too light" for a paddler.
