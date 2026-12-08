@@ -1,0 +1,368 @@
+// Today's wind outlook and thunder outlook, for the Right now cards. Decisions first (pure, so they can be tested), then
+// small builders that put them on the page.
+//
+// The page never works out a rating. It shows the window the server sent, with the server's own label, and only when the
+// server says that window is rated Good. Anything odd in the block (a missing piece, a band that is not Good, hours that
+// do not add up) means nothing is shown for that part, never a guess. Unknown thunder is never shown as fair weather.
+//
+// Everything from the server goes in through textContent, never innerHTML. Nothing here makes a network request.
+
+import { formatTimeSGT } from "./lib.js";
+
+export const FIRST_HOUR = 9;
+export const LAST_HOUR = 17;
+const SPAN = LAST_HOUR - FIRST_HOUR;
+const MIN_POINTS = 2;                   // a line needs at least two hourly values
+
+// Light wind is pale blue and strong wind is deep blue. The palest blue is kept dark enough to see on a white card.
+const SCALE = [[0, [176, 205, 240]], [4, [110, 168, 236]], [8, [42, 111, 219]], [12, [13, 44, 91]]];
+
+export const TEXT = {
+  windTag: "Today's wind outlook",
+  what: { low: "Calmest remaining 2h window", mid: "Closest to the middle of your range", high: "Windiest remaining 2h window" },
+  noneTitle: "None today",
+  noneText: "No remaining window is rated Good on average wind for your level. Check Plan ahead for another day.",
+  leftTitle: "No window left today",
+  thunderTag: "Thunder outlook",
+  noThunder: "No thunder in today's forecast",
+  area: "NEA \u00b7 Area forecast",
+  nextTitle: "Next 2 hours",
+  stillApplies: "No thunder is named for the next 2 hours. The outlook above still applies.",
+  overlapTitle: "Thunder forecast overlaps the wind window",
+  overlapText: "Monitor the nowcast closely. Do not launch if thunderstorms threaten.",
+  differTitle: "The model and the measured wind differ",
+};
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const text = (x) => (typeof x === "string" && x.trim() ? x.trim() : null);
+
+// ---------- words and numbers ----------
+export function hourLabel(h) {
+  const hh = Math.floor(h);
+  const mm = Math.round((h - hh) * 60);
+  return `${hh > 12 ? hh - 12 : hh}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${hh >= 12 ? "pm" : "am"}`;
+}
+
+// "3\u20135pm", "11am\u20131pm", "9:30\u201311:30am". The am or pm is written once when both ends share it.
+export function rangeLabel(a, b) {
+  const x = hourLabel(a);
+  const y = hourLabel(b);
+  return `${x.slice(-2) === y.slice(-2) ? x.slice(0, -2) : x}\u2013${y}`;
+}
+
+export function clock(h) {
+  const m = Math.round(h * 60);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+export function sentenceCase(t) {
+  const s = text(t);
+  return s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : null;
+}
+
+export function lineColour(kn) {
+  const v = Math.max(0, Math.min(12, kn));
+  for (let i = 0; i < SCALE.length - 1; i++) {
+    const [a, ca] = SCALE[i];
+    const [b, cb] = SCALE[i + 1];
+    if (v <= b) {
+      const t = (v - a) / (b - a);
+      return `rgb(${ca.map((c, j) => Math.round(c + (cb[j] - c) * t)).join(",")})`;
+    }
+  }
+  return `rgb(${SCALE[SCALE.length - 1][1].join(",")})`;
+}
+
+export function gradientCss(stops) {
+  return `linear-gradient(90deg,${stops.map((s) => `${lineColour(s.kn)} ${Math.round(s.pct * 100) / 100}%`).join(",")})`;
+}
+
+const pct = (h) => ((h - FIRST_HOUR) / SPAN) * 100;
+
+// ---------- checking what the server sent ----------
+// The nine hours, 09:00 to 17:00. Hours that have gone have no value; every hour from the first one on has one. Anything
+// else is not trusted.
+function cleanDay(day) {
+  if (!day || typeof day !== "object" || !Array.isArray(day.hours)) return null;
+  const kn = new Map();
+  for (const h of day.hours) {
+    if (!h || !Number.isInteger(h.hour) || h.hour < FIRST_HOUR || h.hour > LAST_HOUR) return null;
+    if (h.kn !== null && !(num(h.kn) && h.kn >= 0)) return null;
+    kn.set(h.hour, h.kn);
+  }
+  if (kn.size !== SPAN + 1) return null;
+  const first = day.first_hour;
+  if (!Number.isInteger(first) || first < FIRST_HOUR || first > LAST_HOUR) return null;
+  for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) {
+    if (h < first ? kn.get(h) !== null : kn.get(h) === null) return null;
+  }
+  return { first, kn, nowHour: num(day.now_hour) ? day.now_hour : first, endHour: LAST_HOUR };
+}
+
+function cleanWindow(w) {
+  if (!w || typeof w !== "object") return null;
+  const r = w.rating;
+  if (!num(w.start_hour) || !num(w.end_hour) || w.end_hour <= w.start_hour || w.start_hour < FIRST_HOUR || w.end_hour > LAST_HOUR) return null;
+  if (!num(w.avg_kn) || !num(w.max_kn)) return null;
+  // Only a window the server rates Good is ever shown. A different band, or no label, means no window.
+  if (!r || r.band !== "good" || !text(r.label)) return null;
+  return { start: w.start_hour, end: w.end_hour, avg: w.avg_kn, max: w.max_kn, label: text(r.label), reason: text(r.reason) };
+}
+
+// ---------- the line ----------
+// Dashed and plain for the hours that have gone, coloured from the first hour the forecast has, the window drawn thicker.
+export function lineGeometry(day, window) {
+  const first = day.first;
+  if (LAST_HOUR - first + 1 < MIN_POINTS) return null;
+  const hours = [];
+  for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) hours.push(h);
+  const stops = hours.map((h) => ({ pct: pct(h), kn: day.kn.get(h) !== null ? day.kn.get(h) : day.kn.get(first) }));
+  let peak = first;
+  for (let h = first; h <= LAST_HOUR; h++) if (day.kn.get(h) > day.kn.get(peak)) peak = h;
+  const marks = [];
+  if (first <= LAST_HOUR - 2) marks.push({ hour: first, kind: "first" });
+  if (peak > first + 1 && peak < LAST_HOUR - 1) marks.push({ hour: peak, kind: "mid" });
+  marks.push({ hour: LAST_HOUR, kind: "last" });
+  const geo = {
+    stops, gradient: gradientCss(stops),
+    pastPct: pct(first), nowPct: Math.max(0, Math.min(100, pct(day.nowHour))),
+    marks: marks.map((m) => ({ ...m, pct: pct(m.hour), kn: day.kn.get(m.hour), colour: lineColour(day.kn.get(m.hour)), label: hourLabel(m.hour) })),
+    window: null,
+  };
+  if (window) {
+    const w = (window.end - window.start) / SPAN;
+    const left = (window.start - FIRST_HOUR) / SPAN;
+    geo.window = { leftPct: left * 100, widthPct: w * 100, bgSize: `${100 / w}% 100%`, bgPos: `${(left / (1 - w)) * 100}% 0` };
+  }
+  return geo;
+}
+
+function lineDescription(day, geo, window) {
+  const parts = geo.marks.map((m) => `${m.kn.toFixed(1)} knots at ${m.label}`);
+  const base = `Forecast wind, ${parts.join(", ")}.`;
+  return window ? `${base} Recommended window ${rangeLabel(window.start, window.end)}.` : base;
+}
+
+// ---------- the model ----------
+function windModel(o, day) {
+  const window = cleanWindow(o.window);
+  const pref = ["low", "mid", "high"].includes(o.preference) ? o.preference : "low";
+  const choices = o.provisional_choices && typeof o.provisional_choices === "object" ? o.provisional_choices : {};
+  const len = num(choices.window_hours) ? choices.window_hours : 2;
+  if (o.window && !window) return null;                    // a window we cannot trust: show nothing about wind
+  if (window) {
+    const geo = lineGeometry(day, window);
+    return { kind: "window", window, what: TEXT.what[pref], geo, description: geo ? lineDescription(day, geo, window) : null };
+  }
+  if (o.window_reason !== "none_good" && o.window_reason !== "none_left") return null;   // not rated, not published, or unknown
+  const geo = lineGeometry(day, null);
+  const kind = o.window_reason === "none_good" ? "none" : "left";
+  const last = LAST_HOUR - len;
+  return {
+    kind, window: null, geo, description: geo ? lineDescription(day, geo, null) : null,
+    title: kind === "none" ? TEXT.noneTitle : TEXT.leftTitle,
+    text: kind === "none" ? TEXT.noneText : `A ${len}-hour window has to start by ${clock(last)} to finish by ${clock(LAST_HOUR)}. Check Plan ahead for tomorrow.`,
+  };
+}
+
+function cleanNext2(n) {
+  if (!n || typeof n !== "object" || !text(n.text)) return null;
+  return {
+    area: text(n.area), text: text(n.text), thundery: typeof n.thundery === "boolean" ? n.thundery : /thunder/i.test(n.text),
+    updated: formatTimeSGT(n.updated_at), from: formatTimeSGT(n.valid_from), to: formatTimeSGT(n.valid_to),
+  };
+}
+
+function thunderModel(o, nowHour) {
+  const t = o.thunder && typeof o.thunder === "object" ? o.thunder : null;
+  const next = cleanNext2(o.next_2_hours);
+  let lines = null;                                         // null means "not known", never "none"
+  if (t && t.known === true && Array.isArray(t.slots)) {
+    const slots = t.slots.filter((s) => s && num(s.start_hour) && num(s.end_hour) && s.end_hour > nowHour && typeof s.thundery === "boolean");
+    if (slots.length) {
+      // Neighbouring slots with the same words are one stretch: the morning and the afternoon both thundery read "6am\u20136pm".
+      const merged = [];
+      for (const s of slots.filter((x) => x.thundery).sort((a, b) => a.start_hour - b.start_hour)) {
+        const words = sentenceCase(s.text) || "Thundery showers";
+        const prev = merged[merged.length - 1];
+        if (prev && prev.end === s.start_hour && prev.text === words) prev.end = s.end_hour;
+        else merged.push({ start: s.start_hour, end: s.end_hour, text: words });
+      }
+      lines = merged.map((l) => ({ range: rangeLabel(l.start, l.end), text: l.text }));
+    }
+  }
+  if (lines === null && !next) return null;
+  const caution = !!(next && !next.thundery && lines && lines.length);
+  return { lines, noThunder: lines !== null && lines.length === 0, next, caution };
+}
+
+// What the Right now cards need, or null when there is nothing to show (the switch is off, or the outlook is unavailable).
+export function outlookModel(o, opts = {}) {
+  if (!o || typeof o !== "object" || o.available !== true) return null;
+  const day = cleanDay(o.day);
+  if (!day) return null;
+  const wind = windModel(o, day);
+  const thunder = thunderModel(o, day.nowHour);
+  if (!wind && !thunder) return null;
+  const alerts = [];
+  if (wind && wind.kind === "window") {
+    if (o.thunder && o.thunder.overlaps_window === true) alerts.push({ kind: "thunder", title: TEXT.overlapTitle, text: TEXT.overlapText });
+    const c = o.model_vs_measured;
+    if (c && c.differs === true && num(c.gap_kn)) {
+      alerts.push({ kind: "differs", title: TEXT.differTitle, text: `They are ${c.gap_kn.toFixed(1)} kn apart right now. Treat the wind window with caution.` });
+    }
+  }
+  const src = o.source && typeof o.source === "object" ? o.source : {};
+  return {
+    wind, thunder, alerts, expedition: opts.expedition === true,
+    about: wind ? aboutLines(src, opts.expedition === true) : [],
+  };
+}
+
+// "Model updated 08:20, fetched 09:25 SGT." Only what is known is said, and nothing is made up for what is not.
+function times(updated, fetched) {
+  const parts = [];
+  if (updated) parts.push(`Model updated ${updated}`);
+  if (fetched) parts.push(`${updated ? "fetched" : "Fetched"} ${fetched}`);
+  return parts.length ? ` ${parts.join(", ")} SGT.` : "";
+}
+
+// The small print for "Sources and limits".
+function aboutLines(src, expedition) {
+  const updated = formatTimeSGT(src.model_updated_at);
+  const fetched = formatTimeSGT(src.fetched_at);
+  const lines = [
+    "Today's wind outlook is a model forecast, for wind only. Gusts are not included. Provisional: the window length, how a window is chosen and the warning for a model that differs from the measured wind are settings not yet reviewed by an instructor.",
+    "Knots at those hours, from the model. Deeper blue is stronger wind. The thick part is the recommended window. The dashed part has no values: the forecast starts at the current hour.",
+    `${text(src.credit) || "Weather data from MET Norway"}.${times(updated, fetched)}`,
+  ];
+  if (expedition) lines.push("Wind for the area around the launch, not along the route.");
+  return lines;
+}
+
+// ---------- building the page ----------
+function el(tag, cls, t) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (t != null) e.textContent = t;
+  return e;
+}
+
+function pctStyle(n) {
+  return `${Math.round(n * 100) / 100}%`;
+}
+
+function buildLine(geo, description) {
+  const wrap = el("div", "ol-line");
+  const lw = el("div", "ol-lw");
+  lw.setAttribute("role", "img");
+  lw.setAttribute("aria-label", description);
+  const ln = el("div", "ol-ln");
+  ln.style.background = geo.gradient;
+  lw.appendChild(ln);
+  if (geo.pastPct > 0) {
+    const past = el("div", "ol-past");
+    past.style.width = pctStyle(geo.pastPct);
+    lw.appendChild(past);
+  }
+  if (geo.window) {
+    const seg = el("div", "ol-wseg");
+    seg.style.left = pctStyle(geo.window.leftPct);
+    seg.style.width = pctStyle(geo.window.widthPct);
+    seg.style.background = geo.gradient;
+    seg.style.backgroundSize = geo.window.bgSize;
+    seg.style.backgroundPosition = geo.window.bgPos;
+    lw.appendChild(seg);
+  }
+  for (const m of geo.marks) {
+    const dot = el("i", "ol-dot");
+    dot.style.left = pctStyle(m.pct);
+    dot.style.background = m.colour;
+    lw.appendChild(dot);
+  }
+  const tick = el("div", "ol-now");
+  tick.style.left = pctStyle(geo.nowPct);
+  lw.appendChild(tick);
+  wrap.appendChild(lw);
+  const axis = el("div", "ol-axis");
+  axis.setAttribute("aria-hidden", "true");
+  for (const m of geo.marks) {
+    const s = el("span", `ol-k-${m.kind}`);
+    s.style.left = pctStyle(m.pct);
+    s.appendChild(el("b", null, m.kn.toFixed(1)));
+    s.appendChild(el("span", "ol-hr", ` ${m.label}`));
+    axis.appendChild(s);
+  }
+  wrap.appendChild(axis);
+  return wrap;
+}
+
+// Fills the middle block of the Wind card. Returns false (and adds nothing) when there is nothing to show.
+export function fillWindOutlook(host, model) {
+  const m = model && model.wind;
+  if (!m) return false;
+  host.appendChild(el("p", "ol-tag", TEXT.windTag));
+  if (m.kind === "window") {
+    const w = m.window;
+    host.appendChild(el("p", "ol-big", rangeLabel(w.start, w.end)));
+    host.appendChild(el("p", "ol-what", m.what));
+    const row = el("div", "ol-row");
+    row.appendChild(el("span", "ol-pill", w.label));
+    row.appendChild(el("span", "ol-avg", `Avg. ${w.avg.toFixed(1)} kn${w.reason ? ` \u00b7 ${w.reason}` : ""}`));
+    host.appendChild(row);
+  } else {
+    host.appendChild(el("p", "ol-big ol-small", m.title));
+    host.appendChild(el("p", "ol-what", m.text));
+  }
+  if (m.geo) host.appendChild(buildLine(m.geo, m.description));
+  return true;
+}
+
+// Fills the middle block of the Lightning card.
+export function fillThunderOutlook(host, model) {
+  const t = model && model.thunder;
+  if (!t) return false;
+  host.appendChild(el("p", "ol-tag ol-warn", TEXT.thunderTag));
+  if (t.lines && t.lines.length) {
+    for (const l of t.lines) {
+      host.appendChild(el("p", "ol-big", l.range));
+      host.appendChild(el("p", "ol-th", `\u2601 ${l.text}`));
+    }
+  } else if (t.noThunder) {
+    host.appendChild(el("p", "ol-th", TEXT.noThunder));
+  }
+  if (t.next) {
+    const box = el("div", t.next.thundery ? "ol-next ol-next-warn" : "ol-next");
+    const head = el("div", "ol-next-head");
+    head.appendChild(el("b", null, TEXT.nextTitle));
+    if (t.next.area) head.appendChild(el("span", "ol-next-area", `${t.next.area} area`));
+    box.appendChild(head);
+    box.appendChild(el("p", null, t.next.thundery ? `${sentenceCase(t.next.text)} forecast.` : `Forecast: ${sentenceCase(t.next.text)}.`));
+    if (t.caution) box.appendChild(el("p", "ol-next-note", TEXT.stillApplies));
+    const when = t.next.from && t.next.to ? `${t.next.from} to ${t.next.to}` : null;
+    const upd = t.next.updated ? `updated ${t.next.updated}` : null;
+    if (when || upd) box.appendChild(el("p", "ol-next-note", `NEA 2-hour forecast${when ? `, ${when}` : ""}${upd ? `, ${upd}` : ""}.`));
+    host.appendChild(box);
+  }
+  host.appendChild(el("p", "ol-src", TEXT.area));
+  return true;
+}
+
+// The small print, as paragraphs for the "Sources and limits" tab.
+export function aboutElements(model) {
+  return model && model.about ? model.about.map((l) => el("p", "small", l)) : [];
+}
+
+// The full-width alerts under the two cards. Clears the host first, so a refresh never stacks them.
+export function renderOutlookAlerts(host, model) {
+  if (!host) return;
+  host.replaceChildren();
+  if (!model) return;
+  for (const a of model.alerts) {
+    const box = el("div", `ol-alert ol-alert-${a.kind}`);
+    box.setAttribute("role", "note");
+    box.appendChild(el("p", "ol-alert-title", a.title));
+    box.appendChild(el("p", "small", a.text));
+    host.appendChild(box);
+  }
+}

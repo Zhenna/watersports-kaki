@@ -105,3 +105,50 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{
   .grid{grid-template-columns:1fr 1fr}
   #lightning-panel.alert,#lightning-panel.unavailable{order:0}
 }
+
+/* ---- Today's outlook on the Right now cards. Every class here starts with ol- ---- */
+.ol-top,.ol-mid,.ol-foot{min-width:0}
+.ol-mid:empty{display:block;margin:0;padding:0;border:0;height:0}
+.ol-mid:not(:empty){margin-top:.9rem;padding-top:.8rem;border-top:1px solid #e6eefa}
+.ol-tag{font-size:.6875rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--blue)}
+.ol-tag.ol-warn{color:#8A5A00}
+.ol-big{font-family:'Nunito',sans-serif;font-weight:800;font-size:1.45rem;line-height:1.2;color:var(--navy);margin-top:.35rem}
+.ol-big.ol-small{font-size:1.2rem}
+.ol-what{font-size:.82rem;color:var(--mist);margin-top:.25rem}
+.ol-row{display:flex;align-items:center;gap:.5rem;margin-top:.4rem;flex-wrap:wrap}
+.ol-pill{display:inline-block;padding:2px 9px;border-radius:7px;background:#dff3e4;color:#17622b;font-weight:700;font-size:.76rem}
+.ol-avg{font-size:.82rem;color:var(--mist)}
+.ol-line{margin-top:.7rem}
+.ol-lw{position:relative;height:22px}
+.ol-ln{position:absolute;left:0;right:0;top:50%;height:3px;border-radius:3px;transform:translateY(-50%)}
+.ol-past{position:absolute;left:0;top:50%;height:3px;transform:translateY(-50%);background-color:#fff;background-image:repeating-linear-gradient(90deg,rgba(90,107,133,.85) 0 4px,transparent 4px 8px)}
+.ol-wseg{position:absolute;top:50%;height:10px;transform:translateY(-50%);border-radius:6px;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(13,44,91,.75);box-sizing:border-box}
+.ol-dot{position:absolute;top:50%;width:8px;height:8px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid #fff;box-shadow:0 0 0 1px rgba(13,44,91,.45);box-sizing:content-box}
+.ol-now{position:absolute;top:2px;bottom:2px;width:0;border-left:2px solid var(--navy);border-radius:1px;pointer-events:none}
+.ol-axis{position:relative;height:16px;margin-top:2px;font-size:.72rem;color:var(--mist)}
+.ol-axis span{position:absolute;white-space:nowrap}
+.ol-axis .ol-k-mid{transform:translateX(-50%)}
+.ol-axis .ol-k-last{transform:translateX(-100%)}
+.ol-axis b{color:var(--navy)}
+.ol-th{margin-top:.3rem;font-weight:600;font-size:.95rem;color:#8A5A00}
+.ol-next{margin-top:.8rem;padding:.6rem .75rem;border-radius:10px;background:var(--sky-light);color:var(--navy);font-size:.88rem}
+.ol-next.ol-next-warn{background:#FFF4DB;color:#4A3000}
+.ol-next-head{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:baseline}
+.ol-next-area,.ol-next-note{font-size:.76rem;opacity:.85}
+.ol-next p+p{margin-top:.2rem}
+.ol-src{margin-top:.6rem;font-size:.74rem;color:var(--mist)}
+.ol-alerts{display:flex;flex-direction:column;gap:.7rem;margin-top:.9rem}
+.ol-alerts:empty{display:none}
+.ol-alert{padding:.8rem 1rem;border-radius:14px;background:#FFF4DB;border:1px solid #E0A100;border-left:6px solid #D98E04;color:#4A3000}
+.ol-alert .small{color:#6B4A00}
+.ol-alert-title{font-weight:700;font-size:.92rem}
+/* Side by side from 720px: when both cards carry an outlook (class ol-aligned) they share three rows, so their top parts,
+   their outlooks and their feet line up. Without an outlook the cards are as they always were.
+   Browsers without subgrid keep the layout they had. */
+@supports (grid-template-rows:subgrid){
+  @media (min-width:720px){
+    .grid{grid-template-rows:auto auto auto;row-gap:0}
+    .grid>.card.ol-aligned{grid-row:span 3;display:grid;grid-template-rows:subgrid;row-gap:0}
+    .ol-foot{align-self:end}
+  }
+}

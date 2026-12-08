@@ -1,0 +1,492 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import * as oc from "../outlook-card.js";
+import { WINDOW, NONE_GOOD, LIVE } from "./outlook-blocks.mjs";
+
+// A page that cannot take HTML: any attempt to set innerHTML, or to insert HTML, throws.
+class FakeEl {
+  constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.className = ""; this.textContent = ""; this.style = {}; }
+  appendChild(c) { this.children.push(c); return c; }
+  replaceChildren(...c) { this.children = c; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener() {}
+  set innerHTML(v) { throw new Error(`innerHTML used: ${String(v).slice(0, 40)}`); }
+  insertAdjacentHTML() { throw new Error("insertAdjacentHTML used"); }
+}
+globalThis.document = { createElement: (t) => new FakeEl(t) };
+const walk = (n, fn) => { fn(n); for (const c of n.children) walk(c, fn); };
+const textOf = (n) => { const t = []; walk(n, (x) => { if (x.textContent) t.push(x.textContent); }); return t.join(" | "); };
+const has = (n, c) => n.className.split(" ").includes(c);
+const byClass = (n, c) => { const out = []; walk(n, (x) => { if (has(x, c)) out.push(x); }); return out; };
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+function hours(first, values) {
+  return Array.from({ length: 9 }, (_, i) => ({ hour: 9 + i, kn: 9 + i >= first ? values[9 + i - first] : null, from_deg: 90 }));
+}
+// A block in the shape the server sends, for a chosen first hour and wind, with a window or a reason.
+function block({ first = 9, now = first + 0.5, kn, window = null, reason = null, pref = "low", thunder, next, compare, over = false } = {}) {
+  const vals = kn || Array.from({ length: 18 - first }, () => 5);
+  return {
+    available: true, generated_at: "2026-12-09T09:30:00+08:00",
+    source: { name: "MET Norway", credit: "Weather data from MET Norway", model_updated_at: "2026-12-09T08:20:00+08:00", fetched_at: "2026-12-09T09:25:00+08:00" },
+    day: { date: "2026-12-09", start_hour: 9, end_hour: 17, first_hour: first, now_hour: now, hours: hours(first, vals) },
+    window, window_reason: reason, preference: pref,
+    thunder: thunder || { known: false, slots: [], overlaps_window: over },
+    next_2_hours: next || null, model_vs_measured: compare || null,
+    provisional_choices: { window_hours: 2.0, last_start_hour: 15.0 },
+  };
+}
+const goodWindow = (s = 10, e = 12, avg = 4.7, max = 7.2) => ({ start_hour: s, end_hour: e, start: "x", end: "y", avg_kn: avg, max_kn: max, rating: { band: "good", label: "Good on average wind", reason: null } });
+
+// ---------- words and numbers ----------
+test("hour labels write minutes only when there are some", () => {
+  assert.deepEqual([9, 12, 13, 17, 10.5, 15.5].map(oc.hourLabel), ["9am", "12pm", "1pm", "5pm", "10:30am", "3:30pm"]);
+});
+
+test("a range writes am or pm once when both ends share it", () => {
+  assert.equal(oc.rangeLabel(15, 17), "3\u20135pm");
+  assert.equal(oc.rangeLabel(11, 13), "11am\u20131pm");
+  assert.equal(oc.rangeLabel(9.5, 11.5), "9:30\u201311:30am");
+  assert.equal(oc.rangeLabel(10.5, 12.5), "10:30am\u201312:30pm");
+  assert.equal(oc.rangeLabel(12, 18), "12\u20136pm");
+});
+
+test("clock and sentence case", () => {
+  assert.equal(oc.clock(15), "15:00");
+  assert.equal(oc.clock(9.5), "09:30");
+  assert.equal(oc.sentenceCase("Thundery Showers"), "Thundery showers");
+  assert.equal(oc.sentenceCase("  "), null);
+  assert.equal(oc.sentenceCase(5), null);
+});
+
+test("the colour deepens with the wind and never fails", () => {
+  const c = (kn) => oc.lineColour(kn).match(/\d+/g).map(Number);
+  assert.deepEqual(c(0), [176, 205, 240]);
+  assert.deepEqual(c(12), [13, 44, 91]);
+  assert.deepEqual(c(40), [13, 44, 91]);
+  assert.deepEqual(c(-5), [176, 205, 240]);
+  assert.ok(c(2)[0] < c(0)[0] && c(8)[0] < c(4)[0], "red falls as wind rises");
+});
+
+// ---------- what is shown, and what is not ----------
+test("nothing is shown when the switch is off or the outlook is unavailable", () => {
+  for (const o of [undefined, null, {}, [], "x", { available: false, reason: "stale" }, { available: "true" }, 5]) assert.equal(oc.outlookModel(o), null, JSON.stringify(o));
+});
+
+test("a recommended window", () => {
+  const m = oc.outlookModel(WINDOW);
+  assert.equal(m.wind.kind, "window");
+  assert.equal(oc.rangeLabel(m.wind.window.start, m.wind.window.end), "9:30\u201311:30am");
+  assert.equal(m.wind.window.label, "Good on average wind");
+  assert.equal(m.wind.what, "Calmest remaining 2h window");
+  assert.equal(m.wind.window.avg, 2.9);
+  assert.ok(m.wind.geo, "there is a line");
+});
+
+test("None today, when no window is rated Good", () => {
+  const m = oc.outlookModel(NONE_GOOD);
+  assert.equal(m.wind.kind, "none");
+  assert.equal(m.wind.title, "None today");
+  assert.match(m.wind.text, /rated Good on average wind/);
+  assert.ok(m.wind.geo, "the day's line is still drawn");
+});
+
+test("the real block from your server at 17:28: no window left, thunder known, Pasir Ris cloudy", () => {
+  const m = oc.outlookModel(LIVE);
+  assert.equal(m.wind.kind, "left");
+  assert.equal(m.wind.title, "No window left today");
+  assert.equal(m.wind.text, "A 2-hour window has to start by 15:00 to finish by 17:00. Check Plan ahead for tomorrow.");
+  assert.equal(m.wind.geo, null, "one hour left is not a line");
+  assert.deepEqual(m.thunder.lines, [{ range: "12\u20136pm", text: "Thundery showers" }]);
+  assert.equal(m.thunder.next.area, "Pasir Ris");
+  assert.equal(m.thunder.next.thundery, false);
+  assert.equal(m.thunder.caution, true, "the afternoon is thundery and the next two hours are not named, so the outlook still applies");
+  assert.deepEqual(m.alerts, []);
+});
+
+test("only a window the server rates Good is ever shown", () => {
+  for (const band of ["marginal", "not_suitable", "unknown", undefined, null, "GOOD"]) {
+    const o = block({ first: 9, window: { ...goodWindow(), rating: { band, label: "Marginal", reason: "x" } } });
+    assert.equal(oc.outlookModel(o), null, String(band));
+  }
+  const noLabel = block({ first: 9, window: { ...goodWindow(), rating: { band: "good", label: "  " } } });
+  assert.equal(oc.outlookModel(noLabel), null);
+  assert.equal(oc.outlookModel(block({ first: 9, window: { ...goodWindow(), rating: null } })), null);
+});
+
+test("a window that cannot be right is not shown", () => {
+  for (const w of [goodWindow(8, 10), goodWindow(16, 18), goodWindow(12, 12), goodWindow(12, 11), { ...goodWindow(), avg_kn: "x" }, { ...goodWindow(), max_kn: null }, { ...goodWindow(), start_hour: NaN }, "window", 7]) {
+    assert.equal(oc.outlookModel(block({ first: 9, window: w })), null, JSON.stringify(w));
+  }
+});
+
+test("a window it cannot trust is not turned into None today", () => {
+  for (const reason of ["none_good", "none_left"]) {
+    const o = block({ first: 9, reason, window: { ...goodWindow(), rating: { band: "marginal", label: "Marginal" } } });
+    assert.equal(oc.outlookModel(o), null, reason);
+  }
+});
+
+test("a reason the page does not know shows nothing about wind", () => {
+  for (const reason of ["not_rated", "not_published", "something_new", null, undefined]) {
+    assert.equal(oc.outlookModel(block({ first: 9, reason })), null, String(reason));
+  }
+});
+
+test("hours that do not add up are not trusted", () => {
+  const good = block({ first: 11, window: null, reason: "none_good" });
+  assert.ok(oc.outlookModel(good));
+  const mutate = (fn) => { const o = clone(good); fn(o); return o; };
+  const bad = [
+    mutate((o) => { o.day.hours.pop(); }),                                         // eight hours
+    mutate((o) => { o.day.hours[0].kn = 5; }),                                     // a value before the first hour
+    mutate((o) => { o.day.hours[5].kn = null; }),                                  // a hole after it
+    mutate((o) => { o.day.hours[4].kn = -1; }),
+    mutate((o) => { o.day.hours[4].kn = "4"; }),
+    mutate((o) => { o.day.hours[0].hour = 8; }),
+    mutate((o) => { o.day.hours[1].hour = 9; }),                                   // a hour twice
+    mutate((o) => { o.day.first_hour = 10; }),
+    mutate((o) => { o.day.first_hour = 18; }),
+    mutate((o) => { o.day.first_hour = 11.5; }),
+    mutate((o) => { delete o.day.hours; }),
+    mutate((o) => { o.day = null; }),
+  ];
+  bad.forEach((o, i) => assert.equal(oc.outlookModel(o), null, `case ${i}`));
+});
+
+test("the preference sets the words, and an odd one means the calmest", () => {
+  const w = (pref) => oc.outlookModel(block({ first: 9, window: goodWindow(), pref })).wind.what;
+  assert.equal(w("low"), "Calmest remaining 2h window");
+  assert.equal(w("mid"), "Closest to the middle of your range");
+  assert.equal(w("high"), "Windiest remaining 2h window");
+  assert.equal(w("whatever"), "Calmest remaining 2h window");
+  assert.equal(w(undefined), "Calmest remaining 2h window");
+});
+
+test("the window length in the text follows the server's setting", () => {
+  const o = block({ first: 16, reason: "none_left", now: 16.5 });
+  o.provisional_choices = { window_hours: 2.5, last_start_hour: 14.5 };
+  assert.match(oc.outlookModel(o).wind.text, /A 2.5-hour window has to start by 14:30 to finish by 17:00/);
+});
+
+// ---------- the line ----------
+test("the line runs from 9am to 5pm and the dashed part is the hours that have gone", () => {
+  const m = oc.outlookModel(block({ first: 13, now: 13.17, window: goodWindow(14, 16), kn: [7.2, 6.6, 4.9, 4.9, 4.7] }));
+  const g = m.wind.geo;
+  assert.equal(g.pastPct, 50);                         // 9 to 13 is half the axis
+  assert.ok(Math.abs(g.nowPct - 52.1) < 0.1);
+  assert.equal(g.stops.length, 9);
+  assert.equal(g.stops[0].pct, 0);
+  assert.equal(g.stops[8].pct, 100);
+  assert.deepEqual(g.stops.slice(0, 5).map((s) => s.kn), [7.2, 7.2, 7.2, 7.2, 7.2], "hours gone take the first value, and are covered by the dashes");
+  assert.deepEqual(g.stops.slice(4).map((s) => s.kn), [7.2, 6.6, 4.9, 4.9, 4.7]);
+});
+
+test("the numbers under the line: the first hour, the highest, and 5pm", () => {
+  const g = oc.outlookModel(block({ first: 9, window: goodWindow(), kn: [3.7, 3.1, 2.3, 4.7, 7.2, 6.6, 4.9, 4.9, 4.7] })).wind.geo;
+  assert.deepEqual(g.marks.map((m) => [m.kind, m.hour, m.kn, m.label]), [["first", 9, 3.7, "9am"], ["mid", 13, 7.2, "1pm"], ["last", 17, 4.7, "5pm"]]);
+  assert.equal(g.marks[1].pct, 50);
+});
+
+test("the highest is not marked when it is the first or last hour, or next to them", () => {
+  const marks = (kn, first = 9) => oc.outlookModel(block({ first, window: goodWindow(first === 9 ? 10 : 12, first === 9 ? 12 : 14), kn })).wind.geo.marks.map((m) => m.kind);
+  assert.deepEqual(marks([9, 5, 5, 5, 5, 5, 5, 5, 5]), ["first", "last"]);
+  assert.deepEqual(marks([5, 5, 5, 5, 5, 5, 5, 5, 9]), ["first", "last"]);
+  assert.deepEqual(marks([5, 9, 5, 5, 5, 5, 5, 5, 5]), ["first", "last"], "second hour is too close to the first");
+  assert.deepEqual(marks([5, 5, 5, 5, 5, 5, 5, 9, 5]), ["first", "last"], "16:00 is too close to 5pm");
+  assert.deepEqual(marks([5, 5, 5, 5, 5, 5, 9, 5, 5]), ["first", "mid", "last"]);
+});
+
+test("late in the day the first number is dropped, and one hour is not a line", () => {
+  const late = (first) => oc.outlookModel(block({ first, reason: "none_left", now: first + 0.2, kn: Array.from({ length: 18 - first }, () => 4) })).wind;
+  assert.deepEqual(late(15).geo.marks.map((m) => m.kind), ["first", "last"]);
+  assert.deepEqual(late(16).geo.marks.map((m) => m.kind), ["last"], "16:00 would crowd 5pm");
+  assert.equal(late(17).geo, null);
+});
+
+test("the window segment lines up with the line beside it", () => {
+  // CSS: a background of size S% of the element and position p% puts image x at (1 - 1/w... ) - checked numerically here.
+  for (const [s, e] of [[9, 11], [10.5, 12.5], [13, 15], [15, 17]]) {
+    const g = oc.outlookModel(block({ first: 9, window: goodWindow(s, e) })).wind.geo.window;
+    const P = 1000;                                        // the whole axis in pixels
+    const wEl = (g.widthPct / 100) * P;
+    const imgW = (parseFloat(g.bgSize) / 100) * wEl;       // the gradient is as wide as the axis
+    const posFrac = parseFloat(g.bgPos) / 100;
+    const imageXAtElementLeft = -((wEl - imgW) * posFrac);
+    assert.ok(Math.abs(imgW - P) < 1e-6, `image is the axis wide for ${s}-${e}`);
+    assert.ok(Math.abs(imageXAtElementLeft - (g.leftPct / 100) * P) < 1e-6, `window ${s}-${e} shows the colours that belong under it`);
+  }
+});
+
+test("the line is described for a screen reader", () => {
+  const m = oc.outlookModel(WINDOW).wind;
+  assert.match(m.description, /^Forecast wind, 3\.7 knots at 9am, 7\.2 knots at 1pm, 4\.7 knots at 5pm\. Recommended window 9:30[\u2013-]11:30am\.$/);
+});
+
+// ---------- thunder ----------
+test("thunder that is not known is never shown as none", () => {
+  for (const t of [{ known: false, slots: [] }, undefined, null, { known: true, slots: [] }, { known: true }, { known: "yes", slots: [] }]) {
+    const o = block({ first: 9, reason: "none_good" });
+    o.thunder = t;
+    assert.equal(oc.outlookModel(o).thunder, null, JSON.stringify(t));
+  }
+});
+
+test("known fair weather says so", () => {
+  const t = oc.outlookModel(NONE_GOOD).thunder;
+  assert.equal(t.noThunder, true);
+  assert.deepEqual(t.lines, []);
+});
+
+test("morning and afternoon, only those still ahead", () => {
+  const slots = [{ slot: "AM", start_hour: 6, end_hour: 12, text: "Thundery Showers", thundery: true }, { slot: "PM", start_hour: 12, end_hour: 18, text: "Thundery Showers", thundery: true }];
+  const at = (now) => oc.outlookModel(block({ first: 9, now, reason: "none_good", thunder: { known: true, slots, overlaps_window: false } })).thunder;
+  assert.deepEqual(at(9.5).lines.map((l) => l.range), ["6am\u20136pm"], "the same words in both are one stretch");
+  assert.deepEqual(at(12.5).lines.map((l) => l.range), ["12\u20136pm"], "the morning is over");
+  const different = [{ ...slots[0], text: "Thundery Showers" }, { ...slots[1], text: "Heavy Thundery Showers" }];
+  const split = oc.outlookModel(block({ first: 9, now: 9.5, reason: "none_good", thunder: { known: true, slots: different, overlaps_window: false } })).thunder;
+  assert.deepEqual(split.lines.map((l) => [l.range, l.text]), [["6am\u201312pm", "Thundery showers"], ["12\u20136pm", "Heavy thundery showers"]], "different words stay apart");
+  const gap = [{ ...slots[0], end_hour: 11 }, slots[1]];
+  assert.equal(oc.outlookModel(block({ first: 9, now: 9.5, reason: "none_good", thunder: { known: true, slots: gap, overlaps_window: false } })).thunder.lines.length, 2, "slots that do not touch are not joined");
+  const onlyPm = [{ ...slots[0], thundery: false }, slots[1]];
+  assert.deepEqual(oc.outlookModel(block({ first: 9, now: 9.5, reason: "none_good", thunder: { known: true, slots: onlyPm, overlaps_window: false } })).thunder.lines.map((l) => l.range), ["12\u20136pm"]);
+  assert.equal(at(18.5), null, "both are over, so nothing is known about what is ahead");
+});
+
+test("a slot that is not clearly thundery or not is ignored", () => {
+  const o = block({ first: 9, reason: "none_good", thunder: { known: true, slots: [{ slot: "PM", start_hour: 12, end_hour: 18, text: "Thundery Showers" }], overlaps_window: false } });
+  assert.equal(oc.outlookModel(o).thunder, null);
+});
+
+test("the next two hours", () => {
+  const next = { area: "Pasir Ris", text: "Thundery Showers", thundery: true, valid_from: "2026-12-09T09:00:00+08:00", valid_to: "2026-12-09T11:00:00+08:00", updated_at: "2026-12-09T09:05:00+08:00" };
+  const m = oc.outlookModel(block({ first: 9, reason: "none_good", next, thunder: { known: false, slots: [] } }));
+  assert.equal(m.thunder.lines, null, "the afternoon is not known, but the next two hours are");
+  assert.equal(m.thunder.next.thundery, true);
+  assert.equal(m.thunder.next.from, "09:00");
+  assert.equal(m.thunder.next.to, "11:00");
+});
+
+test("an unknown afternoon is never described as no thunder, even beside a known next two hours", () => {
+  const next = { area: "Pasir Ris", text: "Cloudy", thundery: false };
+  const m = oc.outlookModel(block({ first: 9, reason: "none_good", next, thunder: { known: false, slots: [] } }));
+  assert.equal(m.thunder.noThunder, false);
+  const host = new FakeEl("div");
+  oc.fillThunderOutlook(host, m);
+  assert.doesNotMatch(textOf(host), /No thunder in today's forecast/);
+  assert.match(textOf(host), /Forecast: Cloudy\./);
+  assert.equal(m.thunder.caution, false, "there is nothing known to caution against");
+});
+
+test("thundery is worked out from the words when the server does not say", () => {
+  const n = (text, extra = {}) => oc.outlookModel(block({ first: 9, reason: "none_good", thunder: { known: false, slots: [] }, next: { area: "x", text, ...extra } })).thunder.next.thundery;
+  assert.equal(n("Thundery Showers"), true);
+  assert.equal(n("Cloudy"), false);
+  assert.equal(n("Cloudy", { thundery: true }), true);
+  assert.equal(oc.outlookModel(block({ first: 9, reason: "none_good", thunder: { known: false, slots: [] }, next: { area: "x", text: "" } })).thunder, null);
+});
+
+// ---------- the alerts ----------
+test("thunder over the window raises the alert, and only with a window", () => {
+  const m = oc.outlookModel(WINDOW);
+  assert.deepEqual(m.alerts.map((a) => a.kind), ["thunder", "differs"]);
+  assert.equal(m.alerts[0].title, "Thunder forecast overlaps the wind window");
+  assert.equal(m.alerts[0].text, "Monitor the nowcast closely. Do not launch if thunderstorms threaten.");
+  assert.equal(m.alerts[1].text, "They are 3.4 kn apart right now. Treat the wind window with caution.");
+  const none = block({ first: 9, reason: "none_good", over: true, compare: { differs: true, gap_kn: 5 } });
+  assert.deepEqual(oc.outlookModel(none).alerts, []);
+});
+
+test("a gap that is not a number gives no alert", () => {
+  const o = block({ first: 9, window: goodWindow(), compare: { differs: true, gap_kn: "lots" } });
+  assert.deepEqual(oc.outlookModel(o).alerts, []);
+  const o2 = block({ first: 9, window: goodWindow(), compare: { differs: false, gap_kn: 1 } });
+  assert.deepEqual(oc.outlookModel(o2).alerts, []);
+});
+
+// ---------- the small print ----------
+test("the small print says wind only, no gusts, provisional, the source and the times", () => {
+  const t = oc.outlookModel(block({ first: 9, window: goodWindow() })).about.join(" ");
+  assert.match(t, /model forecast, for wind only/);
+  assert.match(t, /Gusts are not included/);
+  assert.match(t, /Provisional/);
+  assert.match(t, /The dashed part has no values/);
+  assert.match(t, /Weather data from MET Norway\. Model updated \d\d:\d\d, fetched \d\d:\d\d SGT\./);
+  assert.doesNotMatch(t, /along the route/);
+});
+
+test("an expedition says the wind is for the area round the launch", () => {
+  assert.match(oc.outlookModel(WINDOW, { expedition: true }).about.join(" "), /Wind for the area around the launch, not along the route\./);
+});
+
+test("with no wind section there is no small print", () => {
+  const o = block({ first: 9, reason: "not_rated", thunder: { known: true, slots: [{ slot: "PM", start_hour: 12, end_hour: 18, text: "Fair", thundery: false }] } });
+  const m = oc.outlookModel(o);
+  assert.equal(m.wind, null);
+  assert.deepEqual(m.about, []);
+  assert.deepEqual(oc.aboutElements(m), []);
+});
+
+// ---------- the page ----------
+test("the window section", () => {
+  const host = new FakeEl("div");
+  assert.equal(oc.fillWindOutlook(host, oc.outlookModel(WINDOW)), true);
+  const t = textOf(host);
+  assert.match(t, /Today's wind outlook/);
+  assert.match(t, /9:30\u201311:30am/);
+  assert.match(t, /Calmest remaining 2h window/);
+  assert.match(t, /Good on average wind/);
+  assert.match(t, /Avg\. 2\.9 kn/);
+  assert.doesNotMatch(t, /Provisional/, "the caveat is in Sources and limits, not on the card");
+  assert.equal(byClass(host, "ol-dot").length, 3);
+  assert.equal(byClass(host, "ol-wseg").length, 1);
+  assert.equal(byClass(host, "ol-past").length, 0, "nothing has gone at 9am");
+  assert.equal(byClass(host, "ol-lw")[0].attrs.role, "img");
+  assert.match(byClass(host, "ol-lw")[0].attrs["aria-label"], /Recommended window/);
+});
+
+test("the dashed part appears once hours have gone", () => {
+  const host = new FakeEl("div");
+  oc.fillWindOutlook(host, oc.outlookModel(block({ first: 13, now: 13.2, window: goodWindow(14, 16), kn: [7.2, 6.6, 4.9, 4.9, 4.7] })));
+  assert.equal(byClass(host, "ol-past")[0].style.width, "50%");
+  assert.equal(byClass(host, "ol-wseg")[0].style.left, "62.5%");
+  assert.equal(byClass(host, "ol-wseg")[0].style.width, "25%");
+});
+
+test("none today and no window left", () => {
+  const a = new FakeEl("div");
+  oc.fillWindOutlook(a, oc.outlookModel(NONE_GOOD));
+  assert.match(textOf(a), /None today/);
+  assert.equal(byClass(a, "ol-lw").length, 1);
+  assert.equal(byClass(a, "ol-pill").length, 0);
+  const b = new FakeEl("div");
+  oc.fillWindOutlook(b, oc.outlookModel(LIVE));
+  assert.match(textOf(b), /No window left today/);
+  assert.equal(byClass(b, "ol-lw").length, 0, "one hour is not a line");
+});
+
+test("nothing is added when there is nothing to show", () => {
+  const host = new FakeEl("div");
+  assert.equal(oc.fillWindOutlook(host, null), false);
+  assert.equal(oc.fillWindOutlook(host, oc.outlookModel(block({ first: 9, reason: "not_published", thunder: { known: true, slots: [{ slot: "PM", start_hour: 12, end_hour: 18, text: "Fair", thundery: false }] } }))), false);
+  assert.equal(oc.fillThunderOutlook(host, null), false);
+  assert.equal(oc.fillThunderOutlook(host, { thunder: null }), false);
+  assert.equal(host.children.length, 0);
+});
+
+test("the thunder section: the afternoon and the next two hours", () => {
+  const host = new FakeEl("div");
+  assert.equal(oc.fillThunderOutlook(host, oc.outlookModel(LIVE)), true);
+  const t = textOf(host);
+  assert.match(t, /Thunder outlook/);
+  assert.match(t, /12\u20136pm/);
+  assert.match(t, /\u2601 Thundery showers/);
+  assert.match(t, /Next 2 hours/);
+  assert.match(t, /Pasir Ris area/);
+  assert.match(t, /Forecast: Cloudy\./);
+  assert.match(t, /No thunder is named for the next 2 hours\. The outlook above still applies\./);
+  assert.match(t, /NEA 2-hour forecast, 17:00 to 19:00, updated 17:21\./);
+  assert.match(t, /NEA \u00b7 Area forecast/);
+  assert.equal(has(byClass(host, "ol-next")[0], "ol-next-warn"), false);
+});
+
+test("the small print only says the times it knows", () => {
+  const only = (src) => oc.outlookModel({ ...block({ first: 9, window: goodWindow() }), source: src }).about.join(" ");
+  assert.match(only({ credit: "Weather data from MET Norway", fetched_at: "2026-12-09T09:25:00+08:00" }), /Weather data from MET Norway\. Fetched 09:25 SGT\./);
+  assert.match(only({ credit: "Weather data from MET Norway" }), /Weather data from MET Norway\.$/);
+  assert.doesNotMatch(only({}), /unknown|undefined|null/);
+  assert.match(only({}), /Weather data from MET Norway\./, "the credit is there even if the server forgot it");
+});
+
+test("a thundery next two hours is the amber box", () => {
+  const host = new FakeEl("div");
+  const o = clone(WINDOW);
+  o.next_2_hours = { ...o.next_2_hours, text: "Thundery Showers", thundery: true };
+  oc.fillThunderOutlook(host, oc.outlookModel(o));
+  assert.equal(has(byClass(host, "ol-next")[0], "ol-next-warn"), true);
+  assert.match(textOf(host), /Thundery showers forecast\./);
+});
+
+test("known fair weather", () => {
+  const host = new FakeEl("div");
+  oc.fillThunderOutlook(host, oc.outlookModel(NONE_GOOD));
+  assert.match(textOf(host), /No thunder in today's forecast/);
+  assert.equal(byClass(host, "ol-next").length, 0);
+});
+
+test("alerts are rebuilt every time, never stacked", () => {
+  const host = new FakeEl("div");
+  oc.renderOutlookAlerts(host, oc.outlookModel(WINDOW));
+  oc.renderOutlookAlerts(host, oc.outlookModel(WINDOW));
+  assert.equal(host.children.length, 2);
+  assert.match(textOf(host), /Thunder forecast overlaps the wind window/);
+  assert.match(textOf(host), /The model and the measured wind differ/);
+  oc.renderOutlookAlerts(host, null);
+  assert.equal(host.children.length, 0);
+  assert.doesNotThrow(() => oc.renderOutlookAlerts(null, oc.outlookModel(WINDOW)), "an older index.html has no such element");
+});
+
+test("text from the server goes in as text, never as HTML", () => {
+  const evil = "<img src=x onerror=alert(1)>";
+  const o = clone(WINDOW);
+  o.window.rating.label = evil;
+  o.thunder.slots[0].text = evil;
+  o.next_2_hours.text = evil;
+  o.next_2_hours.area = evil;
+  o.source.credit = evil;
+  const m = oc.outlookModel(o);
+  const wind = new FakeEl("div");
+  const thunder = new FakeEl("div");
+  const alerts = new FakeEl("div");
+  oc.fillWindOutlook(wind, m);                      // any use of innerHTML throws, and fails this test
+  oc.fillThunderOutlook(thunder, m);
+  oc.renderOutlookAlerts(alerts, m);
+  for (const p of oc.aboutElements(m)) wind.appendChild(p);
+  assert.match(textOf(wind), /<img src=x onerror=alert\(1\)>/, "shown as plain words");
+  assert.match(textOf(thunder), /<img/);
+});
+
+test("the numbers set as styles are numbers with a percent sign, nothing else", () => {
+  const host = new FakeEl("div");
+  oc.fillWindOutlook(host, oc.outlookModel(WINDOW));
+  walk(host, (n) => {
+    for (const k of ["left", "width"]) if (n.style[k] !== undefined) assert.match(n.style[k], /^\d+(\.\d+)?%$/, `${n.className} ${k}`);
+  });
+});
+
+// ---------- the pieces that sit outside the JavaScript ----------
+import fs from "node:fs";
+const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+
+test("index.html has the alerts element and preloads the new file", () => {
+  const html = read("../index.html");
+  assert.match(html, /<div id="outlook-alerts" class="ol-alerts"><\/div>/);
+  assert.match(html, /<link rel="modulepreload" href="outlook-card\.js">/);
+  assert.ok(html.indexOf('id="lightning-panel"') < html.indexOf('id="outlook-alerts"') && html.indexOf('id="outlook-alerts"') < html.indexOf('id="wind-diagram-panel"'), "the alerts sit under the two cards");
+});
+
+test("every class the outlook code creates is styled, and nothing it styles clashes with the old names", () => {
+  const css = read("../styles.css");
+  const code = read("../outlook-card.js") + read("../app.js");
+  const used = new Set();
+  for (const m of code.matchAll(/["`](ol-[a-z0-9-]+(?: ol-[a-z0-9-]+)*)["`]/g)) for (const c of m[1].split(" ")) used.add(c);
+  for (const k of ["first", "mid", "last"]) used.add(`ol-k-${k}`);
+  used.add("ol-aligned");                                    // set by app.js on a grouped card, inside a longer class string
+  const hooks = new Set(["ol-hr", "ol-k-first", "ol-alert-thunder", "ol-alert-differs", "ol-th-note"]);   // named for tests and later use, no style needed
+  for (const c of used) if (!hooks.has(c)) assert.ok(new RegExp(`\\.${c}(?![A-Za-z0-9_-])`).test(css), `${c} has no style`);
+  const ol = [...css.matchAll(/\.(ol-[a-z0-9-]+)/g)].map((m) => m[1]);
+  assert.ok(ol.length > 20);
+  assert.ok(!/\.ol-mid\b[^{]*\bol-mid\b/.test(css), "the middle block and the axis label never share a class");
+});
+
+test("the two cards share three rows from 720px, only where the browser supports subgrid", () => {
+  const css = read("../styles.css");
+  assert.match(css, /@supports \(grid-template-rows:subgrid\)\{\s*@media \(min-width:720px\)\{[^}]*\.grid\{grid-template-rows:auto auto auto/);
+  assert.match(css, /\.grid>\.card\.ol-aligned\{grid-row:span 3;display:grid;grid-template-rows:subgrid/);
+  assert.doesNotMatch(css, /\.grid>\.card\{[^}]*subgrid/, "a card with no outlook keeps the layout it always had");
+});
+
+test("the publish script copies the new file", () => {
+  assert.match(read("../../scripts/sync_app.sh"), /\bplan-card\.js outlook-card\.js expedition\.js\b/);
+});

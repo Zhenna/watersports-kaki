@@ -10,6 +10,7 @@ import { NEVER_TRIED, STARTER_LEVEL, starterLevel, WHEN_OPTIONS, panesFor, entry
   spotRules, selfLaunchCard, lessonSpots } from "./entry-requirements.js";
 import { renderEntryCard } from "./entry-card.js";
 import { renderPlanCard } from "./plan-card.js";
+import { aboutElements, fillThunderOutlook, fillWindOutlook, outlookModel, renderOutlookAlerts } from "./outlook-card.js";
 import {
   createExpeditionNowView, createExpeditionView, inviteLinkFor, inviteText, launchTagFor, nowWindModel, routeFacts, routesForLevel, snapStart,
   thunderCounted, windowKey,
@@ -89,6 +90,7 @@ function updateUrl() {
 function clearNow() {
   for (const id of ["wind-panel", "lightning-panel"]) $(id).replaceChildren();
   $("lightning-panel").className = "card";
+  renderOutlookAlerts($("outlook-alerts"), null);
   windDiagram.clear();
   tideCard.clear();
   state.nowWind = null;
@@ -167,18 +169,28 @@ function advisoryLink(v) {
   return p;
 }
 
-function renderWindPanel(v, ctx) {
+function renderWindPanel(v, ctx, om) {
   const s = $("wind-panel");
   s.replaceChildren();
+  // With an outlook the card is grouped (top, outlook, foot), so the two cards can line up. Without one it is built
+  // exactly as it always was, with the same parts directly inside the card.
+  const grouped = !!om;
+  // The card's own class is only touched when it becomes grouped, or stops being grouped. Otherwise it is left alone.
+  if (grouped || (s.className || "").split(" ").includes("ol-aligned")) s.className = grouped ? "card ol-aligned" : "card";
+  const top = grouped ? el("div", "ol-top") : s;
+  const mid = grouped ? el("div", "ol-mid") : null;
+  const foot = grouped ? el("div", "ol-foot") : s;
+  if (grouped) { s.appendChild(top); s.appendChild(mid); s.appendChild(foot); }
   const tagrow = el("div", "tagrow");
   tagrow.appendChild(el("span", "chip-tag", "Wind"));
   tagrow.appendChild(el("span", "small", `${v.levelLabel} ${ctx.activityName.toLowerCase()}`));
-  s.appendChild(tagrow);
-  s.appendChild(el("p", "headline", v.headline || "Wind data unavailable"));
-  s.appendChild(el("span", "pill", v.guidance.statusLabel));
-  if (v.windLine) s.appendChild(el("p", "windline", v.windLine));
-  if (v.guidance.summary) s.appendChild(el("p", "summary", v.guidance.summary));
-  if (!v.wind && v.windMessage) s.appendChild(el("p", "muted", v.windMessage));
+  top.appendChild(tagrow);
+  top.appendChild(el("p", "headline", v.headline || "Wind data unavailable"));
+  top.appendChild(el("span", "pill", v.guidance.statusLabel));
+  if (v.windLine) top.appendChild(el("p", "windline", v.windLine));
+  if (v.guidance.summary) top.appendChild(el("p", "summary", v.guidance.summary));
+  if (!v.wind && v.windMessage) top.appendChild(el("p", "muted", v.windMessage));
+  if (mid) fillWindOutlook(mid, om);
 
   const summaryBox = el("div");
   if (v.guidance.detail) summaryBox.appendChild(el("p", null, v.guidance.detail));
@@ -212,9 +224,10 @@ function renderWindPanel(v, ctx) {
   if (v.guidance.limitations) sourceBox.appendChild(el("p", "small", v.guidance.limitations));
   if (v.sources.length) sourceBox.appendChild(el("p", "small", `Source: ${v.sources.join(", ")}.`));
   sourceBox.appendChild(el("p", "small", v.disclaimer));
+  for (const p of aboutElements(om)) sourceBox.appendChild(p);   // the outlook's small print lives here, with the other limits
 
   const wrap = el("div", "subtabs-wrap");
-  s.appendChild(wrap);
+  foot.appendChild(wrap);
   fillWindTabs(wrap, [["Conditions summary", summaryBox], ["Sources and limits", sourceBox]]);
 }
 
@@ -246,23 +259,29 @@ function fillWindTabs(wrap, tabs) {
 }
 
 // Lightning is real time only, so it has its own panel and never appears in the forecast.
-function renderLightningPanel(v) {
+function renderLightningPanel(v, om) {
   const s = $("lightning-panel");
   const c = v.lightningCard;
   s.replaceChildren();
-  s.className = c.kind === "alert" ? "card alert" : c.kind === "unavailable" ? "card unavailable" : "card";
+  const grouped = !!om;                // grouped only with an outlook, as the Wind card is
+  s.className = (c.kind === "alert" ? "card alert" : c.kind === "unavailable" ? "card unavailable" : "card") + (grouped ? " ol-aligned" : "");
+  const top = grouped ? el("div", "ol-top") : s;
+  const mid = grouped ? el("div", "ol-mid") : null;
+  const foot = grouped ? el("div", "ol-foot") : s;
+  if (grouped) { s.appendChild(top); s.appendChild(mid); s.appendChild(foot); }
 
   const tagrow = el("div", "tagrow");
   tagrow.appendChild(el("span", "chip-tag", "Lightning"));
   tagrow.appendChild(el("span", "small", "Live"));
-  s.appendChild(tagrow);
-  s.appendChild(el("p", "headline", c.headline));
-  s.appendChild(el("span", "pill", c.pill));
-  if (c.line) s.appendChild(el("p", "windline", c.line));
+  top.appendChild(tagrow);
+  top.appendChild(el("p", "headline", c.headline));
+  top.appendChild(el("span", "pill", c.pill));
+  if (c.line) top.appendChild(el("p", "windline", c.line));
   if (c.kind !== "quiet") {
     const link = advisoryLink(v);
-    if (link) s.appendChild(link);
+    if (link) top.appendChild(link);
   }
+  if (mid) fillThunderOutlook(mid, om);
 
   const d = el("details");
   d.appendChild(el("summary", null, "Details"));
@@ -270,7 +289,7 @@ function renderLightningPanel(v) {
   for (const line of c.detail) b.appendChild(el("p", "small", line));
   d.appendChild(b);
   d.addEventListener("toggle", () => { if (d.open) track("conditions_details_opened", { detail_type: "lightning" }); });
-  s.appendChild(d);
+  foot.appendChild(d);
 }
 
 function renderAboutShort() {
@@ -289,8 +308,10 @@ function renderNow(v, ctx) {
   hideBanner();
   $("context").textContent = isExpedition() ? "Conditions along your route" : `Conditions at ${ctx.spotName}`;
   $("updated").textContent = v.updated ? `Updated ${v.updated} SGT` : "";
-  renderWindPanel(v, ctx);
-  renderLightningPanel(v);
+  const om = outlookModel(ctx.outlook, { expedition: isExpedition() });   // null when the switch is off or the outlook is unavailable
+  renderWindPanel(v, ctx, om);
+  renderLightningPanel(v, om);
+  renderOutlookAlerts($("outlook-alerts"), om);
   renderAboutShort();
 }
 
@@ -673,7 +694,7 @@ async function loadConditions() {
       return;
     }
     const payload = await res.json();
-    renderNow(buildView(payload), { activityName: state.activity.name, spotName: state.spot.name });
+    renderNow(buildView(payload), { activityName: state.activity.name, spotName: state.spot.name, outlook: payload.outlook });
     showSpotNote();
     // For an expedition, A on the route map is the launch, so the launch's own wind card is hidden.
     if (isExpedition()) windDiagram.clear();
