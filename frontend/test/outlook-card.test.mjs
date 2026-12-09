@@ -171,18 +171,29 @@ test("the window length in the text follows the server's setting", () => {
 });
 
 // ---------- the evening, and a model that is down ----------
-test("after the last start the card says no window left, all evening, with no line and no hours", () => {
+test("after 6pm the wind card is just the dashed line: no words, no numbers, no window", () => {
   const m = oc.outlookModel(EVENING);
   assert.equal(m.wind.kind, "left");
-  assert.equal(m.wind.title, "No window left today");
-  assert.equal(m.wind.geo, null);
-  assert.equal(m.wind.description, null);
+  assert.equal(m.wind.geo.evening, true);
   assert.deepEqual(m.alerts, []);
   const host = new FakeEl("div");
   assert.equal(oc.fillWindOutlook(host, m), true);
+  assert.equal(textOf(host), "Today's wind outlook", "the heading and nothing else");
+  assert.equal(byClass(host, "ol-lw").length, 1);
+  assert.equal(byClass(host, "ol-past")[0].style.width, "100%", "dashed all the way across");
+  for (const gone of ["ol-ln", "ol-dot", "ol-wseg", "ol-now", "ol-axis", "ol-pill", "ol-big", "ol-what"]) assert.equal(byClass(host, gone).length, 0, gone);
+  assert.match(byClass(host, "ol-lw")[0].attrs["aria-label"], /has finished for today/);
+});
+
+test("between 3pm and 6pm it still says no window left today", () => {
+  const host = new FakeEl("div");
+  oc.fillWindOutlook(host, oc.outlookModel(LIVE));                 // 17:28, one hour left
   assert.match(textOf(host), /No window left today/);
-  assert.equal(byClass(host, "ol-lw").length, 0);
-  assert.equal(byClass(host, "ol-pill").length, 0);
+  const afternoon = oc.outlookModel(block({ first: 15, now: 15.5, reason: "none_left", kn: [5, 5, 5] }));
+  const h2 = new FakeEl("div");
+  oc.fillWindOutlook(h2, afternoon);
+  assert.match(textOf(h2), /No window left today/);
+  assert.equal(byClass(h2, "ol-past").length, 1, "and the line shows the hours that have gone");
 });
 
 test("in the evening the morning and afternoon thunder are over, but the next 2 hours still show", () => {
@@ -204,12 +215,21 @@ test("with no next 2 hours either, the evening shows no thunder section at all",
   assert.ok(m.wind, "the wind card still says no window left");
 });
 
-test("the evening small print has no line to explain and does not invent times", () => {
+test("the evening small print explains the dashes and does not invent times", () => {
   const t = oc.outlookModel(EVENING).about.join(" ");
-  assert.doesNotMatch(t, /Knots at those hours/);
-  assert.doesNotMatch(t, /dashed/);
+  assert.doesNotMatch(t, /Knots at those hours/, "there are no numbers to explain");
+  assert.match(t, /The dashed line has no values: the hours from 9am to 5pm have gone\./);
   assert.match(t, /Weather data from MET Norway\.$/, "no fetch happened, so none is claimed");
   assert.match(t, /Gusts are not included/);
+});
+
+test("the line caption is only given when there is a line with numbers", () => {
+  const about = (o) => oc.outlookModel(o).about.join(" ");
+  assert.match(about(WINDOW), /Knots at those hours/);
+  assert.doesNotMatch(about(LIVE), /Knots at those hours|dashed/, "17:28: one hour left, no line");
+  assert.doesNotMatch(about(EVENING), /Knots at those hours/, "after 6pm: dashes only");
+  assert.match(about(EVENING), /The dashed line has no values/);
+  assert.doesNotMatch(about(LIVE), /The dashed line has no values/);
 });
 
 test("a day with no hours can only mean none left", () => {
@@ -484,8 +504,8 @@ test("the thunder section: the afternoon and the next two hours", () => {
   assert.match(t, /Next 2 hours/);
   assert.match(t, /Pasir Ris area/);
   assert.match(t, /Forecast: Cloudy\./);
-  assert.match(t, /No thunder is named for the next 2 hours\. The outlook above still applies\./);
-  assert.match(t, /NEA 2-hour forecast, 17:00 to 19:00, updated 17:21\./);
+  assert.doesNotMatch(t, /No thunder is named/, "tucked into Details");
+  assert.doesNotMatch(t, /NEA 2-hour forecast/, "tucked into Details");
   assert.match(t, /NEA \u00b7 Area forecast/);
   assert.equal(has(byClass(host, "ol-next")[0], "ol-next-warn"), false);
 });
@@ -496,6 +516,35 @@ test("the small print only says the times it knows", () => {
   assert.match(only({ credit: "Weather data from MET Norway" }), /Weather data from MET Norway\.$/);
   assert.doesNotMatch(only({}), /unknown|undefined|null/);
   assert.match(only({}), /Weather data from MET Norway\./, "the credit is there even if the server forgot it");
+});
+
+test("the two notes about the next 2 hours go to the Details fold", () => {
+  const notes = (o) => oc.thunderDetailElements(oc.outlookModel(o)).map((p) => textOf(p));
+  assert.deepEqual(notes(LIVE), ["No thunder is named for the next 2 hours. The outlook above still applies.", "NEA 2-hour forecast, 17:00 to 19:00, updated 17:21."]);
+  const thundery = clone(LIVE);
+  thundery.next_2_hours = { ...thundery.next_2_hours, text: "Thundery Showers", thundery: true };
+  assert.deepEqual(notes(thundery), ["NEA 2-hour forecast, 17:00 to 19:00, updated 17:21."], "the reminder is only for a quiet next 2 hours beside a thundery day");
+  assert.ok(oc.thunderDetailElements(oc.outlookModel(LIVE)).every((p) => p.className === "small"));
+  const bare = clone(LIVE);
+  bare.next_2_hours = { area: "Pasir Ris", text: "Cloudy", thundery: false };
+  assert.deepEqual(notes(bare), ["No thunder is named for the next 2 hours. The outlook above still applies."], "no times, so no times are made up");
+  assert.deepEqual(oc.thunderDetailElements(oc.outlookModel(NONE_GOOD)), [], "no next 2 hours, no notes");
+  assert.deepEqual(oc.thunderDetailElements(null), []);
+});
+
+test("the number and the hour under the line are two parts with a space between, and are not positioned apart", () => {
+  const host = new FakeEl("div");
+  oc.fillWindOutlook(host, oc.outlookModel(WINDOW));
+  const labels = byClass(host, "ol-axis")[0].children;
+  assert.equal(labels.length, 3);
+  for (const l of labels) {
+    assert.equal(l.children[0].tag, "b");
+    assert.match(l.children[1].textContent, /^ \d+(:\d\d)?(am|pm)$/, "a space, then the hour");
+    assert.equal(l.children[1].className, "ol-hr");
+  }
+  const css = fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.ol-axis>span\{position:absolute/, "only the label boxes are positioned");
+  assert.doesNotMatch(css, /\.ol-axis span\{/, "a rule on every span inside would also pull the hour out of its label");
 });
 
 test("a thundery next two hours is the amber box", () => {
@@ -584,6 +633,14 @@ test("the two cards share three rows from 720px, only where the browser supports
   assert.match(css, /@supports \(grid-template-rows:subgrid\)\{\s*@media \(min-width:720px\)\{[^}]*\.grid\{grid-template-rows:auto auto auto/);
   assert.match(css, /\.grid>\.card\.ol-aligned\{grid-row:span 3;display:grid;grid-template-rows:subgrid/);
   assert.doesNotMatch(css, /\.grid>\.card\{[^}]*subgrid/, "a card with no outlook keeps the layout it always had");
+});
+
+test("the labels under the line stack, number over hour, when the line has little room", () => {
+  const css = read("../styles.css");
+  assert.match(css, /\.ol-line\{[^}]*container-type:inline-size/, "the line is the container");
+  assert.match(css, /@container \(max-width:310px\)\{[\s\S]*?\.ol-axis>span\{display:flex;flex-direction:column/, "narrow lines stack their labels");
+  assert.match(css, /\.ol-axis>\.ol-k-first\{align-items:flex-start\}/);
+  assert.match(css, /\.ol-axis>\.ol-k-last\{align-items:flex-end\}/, "the last label stays inside the card's right edge");
 });
 
 test("the publish script copies the new file", () => {

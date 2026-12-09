@@ -117,7 +117,8 @@ function cleanWindow(w) {
 // Dashed and plain for the hours that have gone, coloured from the first hour the forecast has, the window drawn thicker.
 export function lineGeometry(day, window) {
   const first = day.first;
-  if (first === null || LAST_HOUR - first + 1 < MIN_POINTS) return null;
+  if (first === null) return { evening: true, stops: [], gradient: null, pastPct: 100, nowPct: 100, marks: [], window: null };   // nothing is left of 9 to 5: all dashes
+  if (LAST_HOUR - first + 1 < MIN_POINTS) return null;
   const hours = [];
   for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) hours.push(h);
   const stops = hours.map((h) => ({ pct: pct(h), kn: day.kn.get(h) !== null ? day.kn.get(h) : day.kn.get(first) }));
@@ -142,6 +143,7 @@ export function lineGeometry(day, window) {
 }
 
 function lineDescription(day, geo, window) {
+  if (geo.evening) return "The wind forecast for 9am to 5pm has finished for today.";
   const parts = geo.marks.map((m) => `${m.kn.toFixed(1)} knots at ${m.label}`);
   const base = `Forecast wind, ${parts.join(", ")}.`;
   return window ? `${base} Recommended window ${rangeLabel(window.start, window.end)}.` : base;
@@ -220,7 +222,7 @@ export function outlookModel(o, opts = {}) {
   const src = o.source && typeof o.source === "object" ? o.source : {};
   return {
     wind, thunder, alerts, expedition: opts.expedition === true,
-    about: wind ? aboutLines(src, opts.expedition === true, !!wind.geo) : [],
+    about: wind ? aboutLines(src, opts.expedition === true, wind.geo ? (wind.geo.evening ? "evening" : "line") : null) : [],
   };
 }
 
@@ -233,12 +235,13 @@ function times(updated, fetched) {
 }
 
 // The small print for "Sources and limits".
-function aboutLines(src, expedition, hasLine) {
+function aboutLines(src, expedition, line) {
   const updated = formatTimeSGT(src.model_updated_at);
   const fetched = formatTimeSGT(src.fetched_at);
   const lines = [
     "Today's wind outlook is a model forecast, for wind only. Gusts are not included. Provisional: the window length, how a window is chosen and the warning for a model that differs from the measured wind are settings not yet reviewed by an instructor.",
-    ...(hasLine ? ["Knots at those hours, from the model. Deeper blue is stronger wind. The thick part is the recommended window. The dashed part has no values: the forecast starts at the current hour."] : []),
+    ...(line === "line" ? ["Knots at those hours, from the model. Deeper blue is stronger wind. The thick part is the recommended window. The dashed part has no values: the forecast starts at the current hour."] : []),
+    ...(line === "evening" ? ["The dashed line has no values: the hours from 9am to 5pm have gone."] : []),
     `${text(src.credit) || "Weather data from MET Norway"}.${times(updated, fetched)}`,
   ];
   if (expedition) lines.push("Wind for the area around the launch, not along the route.");
@@ -262,9 +265,11 @@ function buildLine(geo, description) {
   const lw = el("div", "ol-lw");
   lw.setAttribute("role", "img");
   lw.setAttribute("aria-label", description);
-  const ln = el("div", "ol-ln");
-  ln.style.background = geo.gradient;
-  lw.appendChild(ln);
+  if (!geo.evening) {
+    const ln = el("div", "ol-ln");
+    ln.style.background = geo.gradient;
+    lw.appendChild(ln);
+  }
   if (geo.pastPct > 0) {
     const past = el("div", "ol-past");
     past.style.width = pctStyle(geo.pastPct);
@@ -285,10 +290,13 @@ function buildLine(geo, description) {
     dot.style.background = m.colour;
     lw.appendChild(dot);
   }
-  const tick = el("div", "ol-now");
-  tick.style.left = pctStyle(geo.nowPct);
-  lw.appendChild(tick);
+  if (!geo.evening) {
+    const tick = el("div", "ol-now");
+    tick.style.left = pctStyle(geo.nowPct);
+    lw.appendChild(tick);
+  }
   wrap.appendChild(lw);
+  if (geo.evening) return wrap;                    // no numbers under a line with no values
   const axis = el("div", "ol-axis");
   axis.setAttribute("aria-hidden", "true");
   for (const m of geo.marks) {
@@ -307,6 +315,10 @@ export function fillWindOutlook(host, model) {
   const m = model && model.wind;
   if (!m) return false;
   host.appendChild(el("p", "ol-tag", TEXT.windTag));
+  if (m.geo && m.geo.evening) {                    // after 6pm: just the dashed line, no words
+    host.appendChild(buildLine(m.geo, m.description));
+    return true;
+  }
   if (m.kind === "window") {
     const w = m.window;
     host.appendChild(el("p", "ol-big", rangeLabel(w.start, w.end)));
@@ -343,14 +355,23 @@ export function fillThunderOutlook(host, model) {
     if (t.next.area) head.appendChild(el("span", "ol-next-area", `${t.next.area} area`));
     box.appendChild(head);
     box.appendChild(el("p", null, t.next.thundery ? `${sentenceCase(t.next.text)} forecast.` : `Forecast: ${sentenceCase(t.next.text)}.`));
-    if (t.caution) box.appendChild(el("p", "ol-next-note", TEXT.stillApplies));
-    const when = t.next.from && t.next.to ? `${t.next.from} to ${t.next.to}` : null;
-    const upd = t.next.updated ? `updated ${t.next.updated}` : null;
-    if (when || upd) box.appendChild(el("p", "ol-next-note", `NEA 2-hour forecast${when ? `, ${when}` : ""}${upd ? `, ${upd}` : ""}.`));
     host.appendChild(box);
   }
   host.appendChild(el("p", "ol-src", TEXT.area));
   return true;
+}
+
+// The two notes that belong with the next 2 hours, as paragraphs for the Lightning card's Details fold: the reminder that
+// the outlook above still applies, and which NEA forecast this is.
+export function thunderDetailElements(model) {
+  const t = model && model.thunder;
+  if (!t || !t.next) return [];
+  const out = [];
+  if (t.caution) out.push(el("p", "small", TEXT.stillApplies));
+  const when = t.next.from && t.next.to ? `${t.next.from} to ${t.next.to}` : null;
+  const upd = t.next.updated ? `updated ${t.next.updated}` : null;
+  if (when || upd) out.push(el("p", "small", `NEA 2-hour forecast${when ? `, ${when}` : ""}${upd ? `, ${upd}` : ""}.`));
+  return out;
 }
 
 // The small print, as paragraphs for the "Sources and limits" tab.

@@ -10,7 +10,7 @@ import { NEVER_TRIED, STARTER_LEVEL, starterLevel, WHEN_OPTIONS, panesFor, entry
   spotRules, selfLaunchCard, lessonSpots } from "./entry-requirements.js";
 import { renderEntryCard } from "./entry-card.js";
 import { renderPlanCard } from "./plan-card.js";
-import { aboutElements, fillThunderOutlook, fillWindOutlook, outlookModel, renderOutlookAlerts } from "./outlook-card.js";
+import { aboutElements, fillThunderOutlook, fillWindOutlook, outlookModel, renderOutlookAlerts, thunderDetailElements } from "./outlook-card.js";
 import {
   createExpeditionNowView, createExpeditionView, inviteLinkFor, inviteText, launchTagFor, nowWindModel, routeFacts, routesForLevel, snapStart,
   thunderCounted, windowKey,
@@ -287,6 +287,7 @@ function renderLightningPanel(v, om) {
   d.appendChild(el("summary", null, "Details"));
   const b = el("div", "block");
   for (const line of c.detail) b.appendChild(el("p", "small", line));
+  for (const p of thunderDetailElements(om)) b.appendChild(p);   // the next 2 hours' small print lives here, not on the card
   d.appendChild(b);
   d.addEventListener("toggle", () => { if (d.open) track("conditions_details_opened", { detail_type: "lightning" }); });
   foot.appendChild(d);
