@@ -5,6 +5,7 @@
 // and the coast along the bottom, in a 547 x 360 frame:
 //   land    the islands and the coast, as lists of [x, y] corners
 //   points  A, B and C, the launch and the two sectors
+//           (a name that starts with an underscore is a hidden waypoint: it shapes the route but has no circle or letter)
 //   legs    which point to which, with the two control points of the curve where it bends
 //   labels  the names, as [text, x, y, size]
 // The page then turns the whole picture by the route's sea_bearing_deg (the sea's compass bearing at the launch), so the
@@ -42,6 +43,79 @@ export const ROUTE_MAPS = {
     legs: [{ from: "A", to: "B" }, { from: "B", to: "C", c1: [140, 252], c2: [172, 228] }, { from: "C", to: "A", c1: [270, 190], c2: [306, 236] }],
     labels: [["Pulau Ubin", 268, 136, 15], ["Pulau Ketam", 70, 292, 14], ["Pasir Ris", 180, 346, 15]],
     alt: "Conceptual route map, not to scale: a loop from the Pasir Ris coast to Pulau Ketam, to the south coast of Pulau Ubin and back, with the wind shown by moving arrows",
+  },
+  "pasir-ris-to-changi-beach": {
+    viewBox: [547, 360],
+    land: [
+      { kind: "island", points: [[84, 228], [92, 179], [125, 134], [210, 57], [282, -16], [331, -41], [379, -19], [375, 18], [317, 60], [267, 120], [225, 169], [166, 197], [122, 222]] },
+      { kind: "island", points: [[140, 258], [148, 241], [168, 237], [174, 249], [159, 264]] },
+      // the coast reaches far past the frame on every side, so turning it never leaves a gap in a corner
+      { kind: "coast", points: [[-229, 454], [-162, 360], [-147, 334], [-131, 333], [-93, 407], [-44, 438], [2, 415], [62, 366], [134, 362], [208, 364], [257, 362], [312, 338], [371, 299], [417, 244], [430, 185], [423, 117], [438, 89], [475, 93], [521, 136], [567, 188], [2441, 2269], [-225, 4670], [-2323, 2339]] },
+    ],
+    points: { A: [208, 364], B: [423, 117], _o1: [240, 342], _o2: [292, 316], _o3: [349, 274], _o4: [395, 220], _o5: [409, 157], _r1: [249, 346], _r2: [301, 320], _r3: [358, 278], _r4: [404, 224], _r5: [418, 161] },
+    legs: [
+      { from: "A", to: "_o1", c1: [213, 361], c2: [226, 350] },
+      { from: "_o1", to: "_o2", c1: [254, 334], c2: [274, 327] },
+      { from: "_o2", to: "_o3", c1: [310, 305], c2: [332, 290] },
+      { from: "_o3", to: "_o4", c1: [366, 258], c2: [385, 239] },
+      { from: "_o4", to: "_o5", c1: [405, 200], c2: [404, 174] },
+      { from: "_o5", to: "B", c1: [414, 140], c2: [420, 123] },
+      { from: "B", to: "_r5", c1: [422, 124], c2: [421, 143] },
+      { from: "_r5", to: "_r4", c1: [415, 179], c2: [414, 204] },
+      { from: "_r4", to: "_r3", c1: [394, 243], c2: [375, 262] },
+      { from: "_r3", to: "_r2", c1: [341, 294], c2: [319, 309] },
+      { from: "_r2", to: "_r1", c1: [283, 331], c2: [264, 339] },
+      { from: "_r1", to: "A", c1: [233, 354], c2: [215, 361] },
+    ],
+    labels: [["Pulau Ubin", 223, 103, 15], ["Pulau Ketam", 140, 300, 13], ["Serangoon Harbour", 281, 188, 13], ["Pasir Ris", 210, 425, 15], ["Changi", 477, 185, 15]],
+    alt: "Conceptual route map, not to scale: out and back along the coast from Pasir Ris to Changi Beach, with Pulau Ubin to the north and the wind shown by moving arrows",
+  },
+  "pasir-ris-to-punggol-jetty": {
+    viewBox: [547, 360],
+    land: [
+      { kind: "island", points: [[180, 184], [189, 154], [224, 118], [269, 108], [289, 113], [287, 128], [235, 166], [202, 184]] },
+      // the coast reaches far past the frame on every side, so turning it never leaves a gap in a corner
+      { kind: "coast", points: [[28, 240], [92, 152], [106, 127], [121, 126], [157, 196], [204, 225], [247, 204], [304, 157], [373, 154], [443, 156], [490, 154], [542, 131], [598, 94], [641, 42], [654, -14], [647, -79], [661, -106], [696, -102], [740, -61], [784, -11], [2563, 1964], [32, 4243], [-1960, 2030]] },
+    ],
+    points: { A: [443, 156], B: [287, 121], C: [118, 132], _o1: [388, 145], _r1: [408, 144], _p1: [252, 174], _p2: [210, 207], _p3: [159, 181], _q1: [150, 180], _q2: [212, 216], _q3: [257, 179] },
+    legs: [
+      { from: "A", to: "_o1", c1: [434, 154], c2: [414, 151] },
+      { from: "_o1", to: "B", c1: [362, 139], c2: [310, 116] },
+      { from: "B", to: "_p1", c1: [264, 126], c2: [264, 159] },
+      { from: "_p1", to: "_p2", c1: [239, 188], c2: [225, 206] },
+      { from: "_p2", to: "_p3", c1: [194, 208], c2: [174, 193] },
+      { from: "_p3", to: "C", c1: [144, 168], c2: [125, 140] },
+      { from: "C", to: "_q1", c1: [123, 140], c2: [135, 166] },
+      { from: "_q1", to: "_q2", c1: [166, 194], c2: [194, 217] },
+      { from: "_q2", to: "_q3", c1: [230, 216], c2: [244, 195] },
+      { from: "_q3", to: "B", c1: [269, 164], c2: [262, 127] },
+      { from: "B", to: "_r1", c1: [312, 115], c2: [382, 139] },
+      { from: "_r1", to: "A", c1: [434, 150], c2: [437, 154] },
+    ],
+    labels: [["Coney Island", 229, 138, 15], ["Pasir Ris", 445, 214, 15], ["Punggol", 106, 207, 14]],
+    alt: "Conceptual route map, not to scale: out and back from Pasir Ris past Coney Island to Punggol Jetty, with the wind shown by moving arrows",
+  },
+  "pasir-ris-round-pulau-ubin": {
+    viewBox: [547, 360],
+    land: [
+      { kind: "island", points: [[109, 249], [116, 206], [145, 169], [217, 102], [280, 39], [321, 18], [363, 37], [359, 69], [310, 105], [266, 156], [231, 198], [179, 222], [142, 244]] },
+      { kind: "island", points: [[157, 275], [164, 260], [182, 257], [187, 267], [174, 280]] },
+      // the coast reaches far past the frame on every side, so turning it never leaves a gap in a corner
+      { kind: "coast", points: [[-160, 443], [-102, 363], [-90, 340], [-76, 339], [-43, 403], [-1, 430], [38, 410], [90, 368], [152, 364], [216, 366], [258, 364], [305, 344], [356, 310], [395, 263], [406, 212], [400, 153], [413, 129], [445, 133], [485, 170], [525, 215], [2136, 2005], [-157, 4070], [-1962, 2065]] },
+    ],
+    points: { A: [216, 366], _w1: [193, 238], _w2: [72, 258], _w3: [109, 144], _w4: [255, 8], _w5: [386, 4], _w6: [380, 119], _w7: [283, 210] },
+    legs: [
+      { from: "A", to: "_w1", c1: [201, 371], c2: [217, 256] },
+      { from: "_w1", to: "_w2", c1: [169, 220], c2: [86, 273] },
+      { from: "_w2", to: "_w3", c1: [58, 242], c2: [78, 186] },
+      { from: "_w3", to: "_w4", c1: [139, 102], c2: [209, 31] },
+      { from: "_w4", to: "_w5", c1: [301, -15], c2: [365, -15] },
+      { from: "_w5", to: "_w6", c1: [407, 22], c2: [397, 84] },
+      { from: "_w6", to: "_w7", c1: [362, 153], c2: [310, 169] },
+      { from: "_w7", to: "A", c1: [255, 252], c2: [230, 362] },
+    ],
+    labels: [["Pulau Ubin", 227, 139, 16], ["Pulau Ketam", 155, 305, 13], ["Pasir Ris", 217, 419, 15], ["Serangoon Harbour", 348, 192, 13]],
+    alt: "Conceptual route map, not to scale: a loop from Pasir Ris round Pulau Ubin and back, with the wind shown by moving arrows",
   },
 };
 
@@ -158,6 +232,7 @@ export function routeMapSvg(slug, opts) {
     const flow = make("g", {}, null, frame);
     for (const d of routePaths(o)) make("path", { d, fill: "none", stroke: ROUTE, "stroke-width": 4.5, "stroke-linecap": "round" }, null, frame);
     for (const [label, p] of Object.entries(o.points)) {
+      if (label.startsWith("_")) continue;                 // a waypoint the route passes through: it bends the line and is not drawn
       make("circle", { cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: 14, fill: ROUTE, stroke: "#ffffff", "stroke-width": 3 }, null, frame);
       make("text", { x: p[0].toFixed(1), y: (p[1] + 5).toFixed(1), "text-anchor": "middle", "font-size": 14, "font-weight": 600, fill: "#ffffff" }, label, frame);
     }
