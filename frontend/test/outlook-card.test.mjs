@@ -159,7 +159,7 @@ test("the preference sets the words, and an odd one means the calmest", () => {
   const w = (pref) => oc.outlookModel(block({ first: 9, window: goodWindow(), pref })).wind.what;
   assert.equal(w("low"), "Calmest remaining 2h window");
   assert.equal(w("mid"), "Closest to the middle of your range");
-  assert.equal(w("high"), "Strongest remaining 2h window");
+  assert.equal(w("high"), "Windiest remaining 2h window");
   assert.equal(w("whatever"), "Calmest remaining 2h window");
   assert.equal(w(undefined), "Calmest remaining 2h window");
 });
@@ -181,7 +181,7 @@ test("after 6pm the wind card is just the dashed line: no words, no numbers, no 
   assert.equal(textOf(host), "Today's wind outlook", "the heading and nothing else");
   assert.equal(byClass(host, "ol-lw").length, 1);
   assert.equal(byClass(host, "ol-past")[0].style.width, "100%", "dashed all the way across");
-  for (const gone of ["ol-ln", "ol-dot", "ol-wseg", "ol-now", "ol-vals", "ol-axis", "ol-pill", "ol-big", "ol-what"]) assert.equal(byClass(host, gone).length, 0, gone);
+  for (const gone of ["ol-ln", "ol-dot", "ol-wseg", "ol-now", "ol-axis", "ol-pill", "ol-big", "ol-what"]) assert.equal(byClass(host, gone).length, 0, gone);
   assert.match(byClass(host, "ol-lw")[0].attrs["aria-label"], /has finished for today/);
 });
 
@@ -217,7 +217,7 @@ test("with no next 2 hours either, the evening shows no thunder section at all",
 
 test("the evening small print explains the dashes and does not invent times", () => {
   const t = oc.outlookModel(EVENING).about.join(" ");
-  assert.doesNotMatch(t, /Knots are above the line/, "there are no numbers to explain");
+  assert.doesNotMatch(t, /Knots at those hours/, "there are no numbers to explain");
   assert.match(t, /The dashed line has no values: the hours from 9am to 5pm have gone\./);
   assert.match(t, /Weather data from MET Norway\.$/, "no fetch happened, so none is claimed");
   assert.match(t, /Gusts are not included/);
@@ -225,9 +225,9 @@ test("the evening small print explains the dashes and does not invent times", ()
 
 test("the line caption is only given when there is a line with numbers", () => {
   const about = (o) => oc.outlookModel(o).about.join(" ");
-  assert.match(about(WINDOW), /Knots are above the line and hours below it/);
-  assert.doesNotMatch(about(LIVE), /Knots are above the line|dashed/, "17:28: one hour left, no line");
-  assert.doesNotMatch(about(EVENING), /Knots are above the line/, "after 6pm: dashes only");
+  assert.match(about(WINDOW), /Knots at those hours/);
+  assert.doesNotMatch(about(LIVE), /Knots at those hours|dashed/, "17:28: one hour left, no line");
+  assert.doesNotMatch(about(EVENING), /Knots at those hours/, "after 6pm: dashes only");
   assert.match(about(EVENING), /The dashed line has no values/);
   assert.doesNotMatch(about(LIVE), /The dashed line has no values/);
 });
@@ -302,35 +302,25 @@ test("the line runs from 9am to 5pm and the dashed part is the hours that have g
   assert.deepEqual(g.stops.slice(4).map((s) => s.kn), [7.2, 6.6, 4.9, 4.9, 4.7]);
 });
 
-test("knots over the line and hours under it: the first hour, every 2 hours after it, and 5pm", () => {
-  const kn = [3.7, 3.1, 2.3, 4.7, 7.2, 6.6, 4.9, 4.9, 4.7];
-  const g = oc.outlookModel(block({ first: 9, window: goodWindow(), kn })).wind.geo;
-  assert.deepEqual(g.marks.map((m) => [m.kind, m.hour, m.kn, m.label, m.pct]),
-    [["first", 9, 3.7, "9am", 0], ["mid", 11, 2.3, "11am", 25], ["mid", 13, 7.2, "1pm", 50], ["mid", 15, 4.9, "3pm", 75], ["last", 17, 4.7, "5pm", 100]]);
+test("the numbers under the line: the first hour, the highest, and 5pm", () => {
+  const g = oc.outlookModel(block({ first: 9, window: goodWindow(), kn: [3.7, 3.1, 2.3, 4.7, 7.2, 6.6, 4.9, 4.9, 4.7] })).wind.geo;
+  assert.deepEqual(g.marks.map((m) => [m.kind, m.hour, m.kn, m.label]), [["first", 9, 3.7, "9am"], ["mid", 13, 7.2, "1pm"], ["last", 17, 4.7, "5pm"]]);
+  assert.equal(g.marks[1].pct, 50);
 });
 
-test("the steps start at the first hour the forecast has, so they follow the clock", () => {
-  const hoursFor = (first) => oc.outlookModel(block({ first, window: goodWindow(first === 9 ? 10 : 12, first === 9 ? 12 : 14) })).wind.geo.marks.map((m) => m.hour);
-  assert.deepEqual(hoursFor(9), [9, 11, 13, 15, 17]);
-  assert.deepEqual(hoursFor(10), [10, 12, 14, 16, 17], "the last step is an hour, so 4pm and 5pm are both there");
-  assert.deepEqual(hoursFor(13), [13, 15, 17]);
-  assert.deepEqual(hoursFor(14), [14, 16, 17]);
-  const kinds = oc.outlookModel(block({ first: 10, window: goodWindow(12, 14) })).wind.geo.marks.map((m) => m.kind);
-  assert.deepEqual(kinds, ["mid", "mid", "mid", "mid", "last"], "a first label that is not at the left end is centred, not left-aligned");
+test("the highest is not marked when it is the first or last hour, or next to them", () => {
+  const marks = (kn, first = 9) => oc.outlookModel(block({ first, window: goodWindow(first === 9 ? 10 : 12, first === 9 ? 12 : 14), kn })).wind.geo.marks.map((m) => m.kind);
+  assert.deepEqual(marks([9, 5, 5, 5, 5, 5, 5, 5, 5]), ["first", "last"]);
+  assert.deepEqual(marks([5, 5, 5, 5, 5, 5, 5, 5, 9]), ["first", "last"]);
+  assert.deepEqual(marks([5, 9, 5, 5, 5, 5, 5, 5, 5]), ["first", "last"], "second hour is too close to the first");
+  assert.deepEqual(marks([5, 5, 5, 5, 5, 5, 5, 9, 5]), ["first", "last"], "16:00 is too close to 5pm");
+  assert.deepEqual(marks([5, 5, 5, 5, 5, 5, 9, 5, 5]), ["first", "mid", "last"]);
 });
 
-test("the windiest hour does not change which hours are labelled", () => {
-  const at = (kn) => oc.outlookModel(block({ first: 9, window: goodWindow(10, 12), kn })).wind.geo.marks.map((m) => m.hour);
-  const flat = at([5, 5, 5, 5, 5, 5, 5, 5, 5]);
-  assert.deepEqual(at([5, 5, 5, 9, 5, 5, 5, 5, 5]), flat);
-  assert.deepEqual(at([9, 5, 5, 5, 5, 5, 5, 5, 5]), flat);
-  assert.deepEqual(at([5, 5, 5, 5, 5, 5, 5, 5, 9]), flat);
-});
-
-test("late in the day the labels thin out, and one hour is not a line", () => {
+test("late in the day the first number is dropped, and one hour is not a line", () => {
   const late = (first) => oc.outlookModel(block({ first, reason: "none_left", now: first + 0.2, kn: Array.from({ length: 18 - first }, () => 4) })).wind;
-  assert.deepEqual(late(15).geo.marks.map((m) => [m.hour, m.kind]), [[15, "mid"], [17, "last"]]);
-  assert.deepEqual(late(16).geo.marks.map((m) => [m.hour, m.kind]), [[16, "mid"], [17, "last"]]);
+  assert.deepEqual(late(15).geo.marks.map((m) => m.kind), ["first", "last"]);
+  assert.deepEqual(late(16).geo.marks.map((m) => m.kind), ["last"], "16:00 would crowd 5pm");
   assert.equal(late(17).geo, null);
 });
 
@@ -348,13 +338,9 @@ test("the window segment lines up with the line beside it", () => {
   }
 });
 
-test("the line is described for a screen reader, in the preference's own words", () => {
+test("the line is described for a screen reader", () => {
   const m = oc.outlookModel(WINDOW).wind;
-  assert.equal(m.description, "Forecast wind, 3.7 knots at 9am, 2.3 knots at 11am, 7.2 knots at 1pm, 4.9 knots at 3pm, 4.7 knots at 5pm. Calmest remaining 2h window: 9:30\u201311:30am.");
-  const strong = clone(WINDOW);
-  strong.preference = "high";
-  assert.match(oc.outlookModel(strong).wind.description, /Strongest remaining 2h window: 9:30\u201311:30am\.$/);
-  assert.doesNotMatch(m.description, /Recommended/, "the line does not say recommended: the card says which window it is");
+  assert.match(m.description, /^Forecast wind, 3\.7 knots at 9am, 7\.2 knots at 1pm, 4\.7 knots at 5pm\. Recommended window 9:30[\u2013-]11:30am\.$/);
 });
 
 // ---------- thunder ----------
@@ -472,11 +458,11 @@ test("the window section", () => {
   assert.match(t, /Good on average wind/);
   assert.match(t, /Avg\. 2\.9 kn/);
   assert.doesNotMatch(t, /Provisional/, "the caveat is in Sources and limits, not on the card");
-  assert.equal(byClass(host, "ol-dot").length, 5, "a dot at each labelled hour");
+  assert.equal(byClass(host, "ol-dot").length, 3);
   assert.equal(byClass(host, "ol-wseg").length, 1);
   assert.equal(byClass(host, "ol-past").length, 0, "nothing has gone at 9am");
   assert.equal(byClass(host, "ol-lw")[0].attrs.role, "img");
-  assert.match(byClass(host, "ol-lw")[0].attrs["aria-label"], /Calmest remaining 2h window: 9:30/);
+  assert.match(byClass(host, "ol-lw")[0].attrs["aria-label"], /Recommended window/);
 });
 
 test("the dashed part appears once hours have gone", () => {
@@ -546,23 +532,19 @@ test("the two notes about the next 2 hours go to the Details fold", () => {
   assert.deepEqual(oc.thunderDetailElements(null), []);
 });
 
-test("the knots are over the line and the hours under it, one label each, at the same places", () => {
+test("the number and the hour under the line are two parts with a space between, and are not positioned apart", () => {
   const host = new FakeEl("div");
   oc.fillWindOutlook(host, oc.outlookModel(WINDOW));
-  const line = byClass(host, "ol-line")[0];
-  assert.deepEqual(line.children.map((c) => c.className), ["ol-vals", "ol-lw", "ol-axis"], "knots, then the line, then the hours");
-  const vals = byClass(host, "ol-vals")[0], axis = byClass(host, "ol-axis")[0];
-  assert.deepEqual(vals.children.map((c) => c.textContent), ["3.7", "2.3", "7.2", "4.9", "4.7"]);
-  assert.deepEqual(axis.children.map((c) => c.textContent), ["9am", "11am", "1pm", "3pm", "5pm"]);
-  assert.deepEqual(vals.children.map((c) => c.style.left), axis.children.map((c) => c.style.left), "each knot sits over its hour");
-  assert.deepEqual(vals.children.map((c) => c.className), axis.children.map((c) => c.className));
-  assert.equal(vals.attrs["aria-hidden"], "true");
-  assert.equal(axis.attrs["aria-hidden"], "true");
-  assert.ok(vals.children.every((c) => c.children.length === 0), "a label is one piece of text");
+  const labels = byClass(host, "ol-axis")[0].children;
+  assert.equal(labels.length, 3);
+  for (const l of labels) {
+    assert.equal(l.children[0].tag, "b");
+    assert.match(l.children[1].textContent, /^ \d+(:\d\d)?(am|pm)$/, "a space, then the hour");
+    assert.equal(l.children[1].className, "ol-hr");
+  }
   const css = fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  assert.match(css, /\.ol-vals>span,\.ol-axis>span\{position:absolute/, "only the label boxes are positioned");
-  assert.match(css, /\.ol-vals,\.ol-axis\{position:relative/, "both rows are the box their labels are placed in");
-  assert.doesNotMatch(css, /\.ol-(vals|axis) span\{/, "a rule on every span inside is not needed");
+  assert.match(css, /\.ol-axis>span\{position:absolute/, "only the label boxes are positioned");
+  assert.doesNotMatch(css, /\.ol-axis span\{/, "a rule on every span inside would also pull the hour out of its label");
 });
 
 test("a thundery next two hours is the amber box", () => {
@@ -653,12 +635,12 @@ test("the two cards share three rows from 720px, only where the browser supports
   assert.doesNotMatch(css, /\.grid>\.card\{[^}]*subgrid/, "a card with no outlook keeps the layout it always had");
 });
 
-test("labels are centred on their hour, except the first and last, which stay inside the line", () => {
+test("the labels under the line stack, number over hour, when the line has little room", () => {
   const css = read("../styles.css");
-  assert.match(css, /\.ol-vals>\.ol-k-mid,\.ol-axis>\.ol-k-mid\{transform:translateX\(-50%\)\}/);
-  assert.match(css, /\.ol-vals>\.ol-k-last,\.ol-axis>\.ol-k-last\{transform:translateX\(-100%\)\}/, "the last label stays inside the card's right edge");
-  assert.doesNotMatch(css, /\.ol-(vals|axis)>\.ol-k-first\{[^}]*transform/, "the first label starts at the line's left end");
-  assert.doesNotMatch(css, /@container/, "one row of knots and one of hours at every width: nothing stacks any more");
+  assert.match(css, /\.ol-line\{[^}]*container-type:inline-size/, "the line is the container");
+  assert.match(css, /@container \(max-width:310px\)\{[\s\S]*?\.ol-axis>span\{display:flex;flex-direction:column/, "narrow lines stack their labels");
+  assert.match(css, /\.ol-axis>\.ol-k-first\{align-items:flex-start\}/);
+  assert.match(css, /\.ol-axis>\.ol-k-last\{align-items:flex-end\}/, "the last label stays inside the card's right edge");
 });
 
 test("the publish script copies the new file", () => {
