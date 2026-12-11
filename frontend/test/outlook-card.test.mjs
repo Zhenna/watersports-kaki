@@ -84,7 +84,7 @@ test("a recommended window", () => {
   assert.ok(m.wind.geo, "there is a line");
 });
 
-test("None today, when no window is rated Good", () => {
+test("None today: what an older server sends when no window is rated Good", () => {
   const m = oc.outlookModel(NONE_GOOD);
   assert.equal(m.wind.kind, "none");
   assert.equal(m.wind.title, "None today");
@@ -105,13 +105,25 @@ test("the real block from your server at 17:28: no window left, thunder known, P
   assert.deepEqual(m.alerts, []);
 });
 
-test("only a window the server rates Good is ever shown", () => {
-  for (const band of ["marginal", "not_suitable", "unknown", undefined, null, "GOOD"]) {
-    const o = block({ first: 9, window: { ...goodWindow(), rating: { band, label: "Marginal", reason: "x" } } });
-    assert.equal(oc.outlookModel(o), null, String(band));
+const rated = (band, label) => ({ ...goodWindow(), rating: { band, label, reason: null } });
+
+test("the strongest window is shown with the band and label the server gave it, whatever the band is", () => {
+  for (const [band, label] of [["good", "Good on average wind"], ["marginal", "Marginal on average wind"], ["not_suitable", "Not suitable on average wind"]]) {
+    const m = oc.outlookModel(block({ first: 9, window: rated(band, label) }));
+    assert.equal(m.wind.kind, "window", band);
+    assert.equal(m.wind.window.band, band);
+    assert.equal(m.wind.window.label, label, "the server's words, not ours");
   }
-  const noLabel = block({ first: 9, window: { ...goodWindow(), rating: { band: "good", label: "  " } } });
-  assert.equal(oc.outlookModel(noLabel), null);
+});
+
+test("a window with a band the page does not know, or no label, is not shown", () => {
+  for (const band of ["unknown", undefined, null, "GOOD", "", "constructor", "toString", "__proto__", 7]) {
+    assert.equal(oc.outlookModel(block({ first: 9, window: rated(band, "Marginal") })), null, String(band));
+  }
+  for (const band of ["good", "marginal", "not_suitable"]) {
+    assert.equal(oc.outlookModel(block({ first: 9, window: rated(band, "  ") })), null, `${band} with no label`);
+    assert.equal(oc.outlookModel(block({ first: 9, window: rated(band, null) })), null);
+  }
   assert.equal(oc.outlookModel(block({ first: 9, window: { ...goodWindow(), rating: null } })), null);
 });
 
@@ -123,7 +135,7 @@ test("a window that cannot be right is not shown", () => {
 
 test("a window it cannot trust is not turned into None today", () => {
   for (const reason of ["none_good", "none_left"]) {
-    const o = block({ first: 9, reason, window: { ...goodWindow(), rating: { band: "marginal", label: "Marginal" } } });
+    const o = block({ first: 9, reason, window: rated("mystery", "Mystery") });
     assert.equal(oc.outlookModel(o), null, reason);
   }
 });
@@ -477,6 +489,43 @@ test("the window section", () => {
   assert.equal(byClass(host, "ol-past").length, 0, "nothing has gone at 9am");
   assert.equal(byClass(host, "ol-lw")[0].attrs.role, "img");
   assert.match(byClass(host, "ol-lw")[0].attrs["aria-label"], /Calmest remaining 2h window: 9:30/);
+});
+
+test("the pill follows the band: green for Good, amber for Marginal, red for Not suitable", () => {
+  const pill = (band, label) => {
+    const host = new FakeEl("div");
+    oc.fillWindOutlook(host, oc.outlookModel(block({ first: 9, window: rated(band, label) })));
+    const p = byClass(host, "ol-pill");
+    assert.equal(p.length, 1, band);
+    return p[0];
+  };
+  const good = pill("good", "Good on average wind");
+  assert.equal(good.textContent, "Good on average wind");
+  assert.ok(!has(good, "ol-pill-marginal") && !has(good, "ol-pill-avoid"));
+  const marginal = pill("marginal", "Marginal on average wind");
+  assert.equal(marginal.textContent, "Marginal on average wind");
+  assert.ok(has(marginal, "ol-pill-marginal") && !has(marginal, "ol-pill-avoid"));
+  const avoid = pill("not_suitable", "Not suitable on average wind");
+  assert.equal(avoid.textContent, "Not suitable on average wind");
+  assert.ok(has(avoid, "ol-pill-avoid") && !has(avoid, "ol-pill-marginal"));
+  const css = fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.ol-pill-marginal\{background:#FFF4DB;color:#7A4A00\}/);
+  assert.match(css, /\.ol-pill-avoid\{background:#FDECEA;color:#8C1D18\}/);
+});
+
+test("a window outside the Good range still raises the thunder and the model alerts", () => {
+  for (const band of ["marginal", "not_suitable"]) {
+    const o = block({ first: 9, window: rated(band, "Not Good"), over: true, compare: { differs: true, gap_kn: 4 } });
+    assert.deepEqual(oc.outlookModel(o).alerts.map((a) => a.kind), ["thunder", "differs"], band);
+  }
+});
+
+test("the small print says the strongest window is shown whatever its rating, only when a window is shown", () => {
+  const about = (o) => oc.outlookModel(o).about.join(" ");
+  assert.match(about(WINDOW), /The strongest window is shown whatever its rating\. Marginal or Not suitable means that stretch is outside the Good range/);
+  assert.doesNotMatch(about(LIVE), /whatever its rating/, "no window left");
+  assert.doesNotMatch(about(EVENING), /whatever its rating/, "after 6pm");
+  assert.doesNotMatch(about(NONE_GOOD), /whatever its rating/, "an older server's none today");
 });
 
 test("the dashed part appears once hours have gone", () => {

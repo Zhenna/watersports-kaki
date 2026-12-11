@@ -1,12 +1,14 @@
 """
 Today's wind outlook for the Right now page. Pure functions: no network, no database, no clock of its own.
 
-It turns MET Norway's hourly wind into the recommended 2-hour window, rated with the SAME rule as every other rating
-on the page (ratings.rate_slot, with the window's own average, which that function now accepts), and adds today's thunder
-outlook, NEA's next-2-hours word for the area, and a check against the wind measured right now.
+It turns MET Norway's hourly wind into the strongest remaining 2-hour window, rated with the SAME rule as every other
+rating on the page (ratings.rate_slot, with the window's own average, which that function now accepts), and adds today's
+thunder outlook, NEA's next-2-hours word for the area, and a check against the wind measured right now.
 
 What it will not do:
-  - recommend a window that is not rated Good. If none is, it says why (none_good, none_left, not_rated, not_published).
+  - hide a window's rating. The strongest window is shown whatever its band, with that band's own label, so a stretch outside
+    the Good range reads Marginal or Not suitable and never Good. With no window it says why (no_window, none_left,
+    not_rated, not_published).
   - show a value for an hour the forecast does not cover. The response starts at the current hour, so hours already gone,
     and any hour with a gap, simply have no value. A window needs every hour it touches.
   - rate on weather. Thunder is reported beside the window, never mixed into its rating.
@@ -34,22 +36,22 @@ DIVERGE_KN = 3.0                         # model and measured wind this far apar
 MAX_FETCH_AGE = timedelta(hours=3)       # the forecast was last confirmed by MET longer ago than this: stale
 MAX_MODEL_AGE = timedelta(hours=12)      # the model run itself is older than this: stale
 WIND_ONLY_TEXT = "Wind only"             # a neutral weather word, so the rating looks at wind and nothing else
-# Which Good window to show: the strongest for kayaking (every kayaking level) and for advanced windsurfers, the one nearest
-# the middle of the Good range for intermediates. Anything else (the windsurfing beginner levels) prefers the calmest.
-# It is always a window rated Good: "strongest" means the windiest of those, never one outside the range.
-PREFERENCE = {"advanced": "high", "intermediate": "mid",
-              "no_cert": "high", "star_1": "high", "star_2": "high", "star_3_plus": "high"}
+# Which window to show: the strongest remaining one, for every sport and level, whatever its rating. A kayaker sees when to
+# avoid, a windsurfer sees when to catch the wind, and the label on the window says how the provisional rules rate it.
+# A level can still be given its own choice here ("low" for the calmest, "mid" for the one nearest the middle of the Good range).
+PREFERENCE: dict = {}
+DEFAULT_PREFERENCE = "high"
 
 PROVISIONAL_CHOICES = {
     "window_hours": WINDOW_HOURS, "step_hours": STEP_HOURS, "first_hour": DAY_START, "last_hour": DAY_END,
     "last_start_hour": LAST_START, "model_measured_gap_kn": DIVERGE_KN,
-    "preference_by_level": dict(PREFERENCE, default="low"),
+    "preference_by_level": dict(PREFERENCE, default=DEFAULT_PREFERENCE),
     "thunder_overlap": "any overlap with a morning or afternoon NEA says is thundery",
 }
 
 
 def preference_for(level: str) -> str:
-    return PREFERENCE.get(level, "low")
+    return PREFERENCE.get(level, DEFAULT_PREFERENCE)
 
 
 def _clock(h: float) -> str:
@@ -180,13 +182,13 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
                     continue
                 r = ratings.rate_slot(kmh_low=st["min"] * k, kmh_high=st["max"] * k, average_kmh=st["avg"] * k,
                                       text=WIND_ONLY_TEXT, rule=rule, cfg=cfg, bands=bands)
-                if not r.get("rated") or r["band"] != "good":
+                if not r.get("rated"):
                     continue
                 key = (_score(pref, st["avg"], span), s)
                 if best is None or key < best[0]:
                     best = (key, s, st, r)
             if best is None:
-                reason = "none_good"
+                reason = "no_window"
             else:
                 _, s, st, r = best
                 window = {"start_hour": s, "end_hour": s + WINDOW_HOURS, "start": _clock(s), "end": _clock(s + WINDOW_HOURS),

@@ -117,6 +117,8 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{
 .ol-what{font-size:.82rem;color:var(--mist);margin-top:.25rem}
 .ol-row{display:flex;align-items:center;gap:.5rem;margin-top:.4rem;flex-wrap:wrap}
 .ol-pill{display:inline-block;padding:2px 9px;border-radius:7px;background:#dff3e4;color:#17622b;font-weight:700;font-size:.76rem}
+.ol-pill-marginal{background:#FFF4DB;color:#7A4A00}
+.ol-pill-avoid{background:#FDECEA;color:#8C1D18}
 .ol-avg{font-size:.82rem;color:var(--mist)}
 .ol-line{margin-top:.7rem}
 .ol-lw{position:relative;height:22px}

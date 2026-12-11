@@ -56,7 +56,8 @@ FULL = {h: 5.0 for h in range(9, 18)}
 
 
 def oracle(kn_by_hour, level, slug, earliest):
-    """Every window by brute force: fine-grained numerical integration and the real rate_slot. Returns the good ones."""
+    """Every window by brute force: fine-grained numerical integration and the real rate_slot. Returns every rated window
+    as (start, average, highest, band), whatever its band."""
     cfg = ratings.load_config()
     rule = ratings._wind_rule(RULES, slug, level)
     bands = ratings.bands_for(cfg, slug, level)
@@ -71,8 +72,8 @@ def oracle(kn_by_hour, level, slug, earliest):
         xs = [wind(s + 2.0 * i / n) for i in range(n + 1)]
         avg = (sum(xs) - (xs[0] + xs[-1]) / 2) / n               # trapezoid rule on a fine grid
         r = ratings.rate_slot(kmh_low=min(xs) * K, kmh_high=max(xs) * K, average_kmh=avg * K, text="Wind only", rule=rule, cfg=cfg, bands=bands)
-        if r["rated"] and r["band"] == "good":
-            out.append((s, avg, max(xs)))
+        if r["rated"]:
+            out.append((s, avg, max(xs), r["band"]))
         s += 0.5
     return out
 
@@ -139,29 +140,26 @@ class TestTheRealForecastForTomorrow(unittest.TestCase):
         self.assertEqual([h["kn"] for h in out["day"]["hours"]], [3.7, 3.1, 2.3, 4.7, 7.2, 6.6, 4.9, 4.9, 4.7])
         self.assertEqual(out["day"]["first_hour"], 9)
 
-    def test_kayaking_gets_its_strongest_good_window(self):
-        out = self.run_for("kayak", "star_1")
-        w = out["window"]
-        self.assertEqual(out["preference"], "high")
-        self.assertEqual((w["rating"]["band"], w["rating"]["label"]), ("good", "Good on average wind"))
-        # the windiest Good window by brute force, with the real rule: this one has the highest average of them all
-        good = oracle({h["hour"]: h["kn"] for h in out["day"]["hours"]}, "star_1", "kayak", 9.0)
-        want = max(good, key=lambda g: (round(g[1], 6), -g[0]))
-        self.assertEqual(w["start_hour"], want[0])
-        self.assertAlmostEqual(w["avg_kn"], want[1], delta=0.06)
-        # and it is stronger than the calmest Good window, which this forecast used to give (09:30 to 11:30, 2.9 kn)
-        self.assertGreater(w["avg_kn"], 2.9)
-        self.assertGreater(w["start_hour"], 9.5)
+    def test_every_sport_and_level_gets_the_same_strongest_window_with_its_own_rating(self):
+        hours = dict(zip(range(9, 18), [3.7, 3.1, 2.3, 4.7, 7.2, 6.6, 4.9, 4.9, 4.7]))
+        for slug, level in (("kayak", "star_1"), ("windsurf", "beginner"), ("windsurf", "intermediate"), ("windsurf", "advanced")):
+            out = self.run_for(slug, level)
+            w = out["window"]
+            self.assertEqual(out["preference"], "high", (slug, level))
+            self.assertIsNone(out["window_reason"], (slug, level))
+            self.assertEqual((w["start"], w["end"], w["avg_kn"], w["max_kn"]), ("12:30", "14:30", 6.6, 7.2), (slug, level))
+            want = [g for g in oracle(hours, level, slug, 9.0) if g[0] == 12.5][0]
+            self.assertEqual(w["rating"]["band"], want[3], (slug, level))      # whatever the rule says about it, said as it is
+            self.assertTrue(w["rating"]["label"])
 
-    def test_a_windsurf_beginner_gets_a_good_window_that_is_not_too_light(self):
-        w = self.run_for("windsurf", "beginner")["window"]
-        self.assertEqual((w["start"], w["avg_kn"], w["max_kn"]), ("11:00", 4.7, 7.2))
 
-    def test_intermediate_and_advanced_get_none_because_every_window_is_too_light(self):
+
+    def test_intermediate_and_advanced_get_the_strongest_window_rated_below_their_range(self):
         for level in ("intermediate", "advanced"):
             out = self.run_for("windsurf", level)
-            self.assertIsNone(out["window"], level)
-            self.assertEqual(out["window_reason"], "none_good")
+            self.assertEqual(out["window"]["start"], "12:30", level)
+            self.assertNotEqual(out["window"]["rating"]["band"], "good", level)       # every window is too light for them
+            self.assertIsNone(out["window_reason"], level)
 
     def test_today_in_the_sample_has_no_hours_before_the_current_one(self):
         now = at(16, 46, date(2026, 12, 8))
@@ -193,7 +191,7 @@ class TestChoosingTheWindow(unittest.TestCase):
                 good = [w for w in oracle(avail, level, slug, earliest) if all(h in avail for h in range(math.floor(w[0]), math.ceil(w[0] + 2) + 1))]
                 if not good:
                     self.assertIsNone(got["window"], (level, kn))
-                    self.assertIn(got["window_reason"], ("none_good", "none_left"))
+                    self.assertIn(got["window_reason"], ("no_window", "none_left"))
                     continue
                 pref = o.preference_for(level)
                 cfg = ratings.load_config()
@@ -201,7 +199,7 @@ class TestChoosingTheWindow(unittest.TestCase):
                 want = min(good, key=lambda w: (o._score(pref, w[1], span), w[0]))
                 self.assertEqual(got["window"]["start_hour"], want[0], (slug, level, pref, kn))
                 self.assertAlmostEqual(got["window"]["avg_kn"], want[1], delta=0.06)
-                self.assertEqual(got["window"]["rating"]["band"], "good")
+                self.assertEqual(got["window"]["rating"]["band"], want[3], (slug, level, kn))     # its own band, whatever it is
                 checked += 1
         self.assertGreater(checked, 100)
 
@@ -218,54 +216,43 @@ class TestChoosingTheWindow(unittest.TestCase):
         self.assertNotEqual(out["window"]["start"], "09:00")
         self.assertGreaterEqual(out["window"]["avg_kn"], 4.3)
 
-    def test_the_preference_follows_the_level(self):
+    def test_every_level_gets_the_strongest_window(self):
         kn = {9: 5, 10: 6, 11: 7, 12: 8, 13: 9, 14: 10, 15: 11, 16: 12, 17: 13}
-        beginner = build(kn, level="beginner")["window"]
-        intermediate = build(kn, level="intermediate")["window"]
-        advanced = build(kn, level="advanced")["window"]
-        self.assertEqual(beginner["start"], "09:00")                                  # calmest Good window
-        self.assertLess(beginner["avg_kn"], intermediate["avg_kn"])
-        self.assertLess(intermediate["avg_kn"], advanced["avg_kn"])                   # advanced takes the windiest Good window
-        self.assertEqual(advanced["start"], "15:00")
+        starts = {level: build(kn, level=level)["window"]["start"] for level in ("beginner", "intermediate", "advanced")}
+        self.assertEqual(set(starts.values()), {"15:00"}, starts)                      # the windiest two hours of the day
+        self.assertEqual(build(kn, level="star_1", slug="kayak")["window"]["start"], "15:00")
 
-    def test_the_preference_by_level(self):
-        self.assertEqual([o.preference_for(x) for x in ("beginner", "never_tried", "intermediate", "advanced")],
-                         ["low", "low", "mid", "high"])
-        self.assertEqual([o.preference_for(x) for x in ("no_cert", "star_1", "star_2", "star_3_plus")], ["high"] * 4,
-                         "every kayaking level gets the strongest Good window")
-        self.assertEqual(o.preference_for("something_new"), "low", "an unknown level still prefers the calmest")
+    def test_the_preference_is_the_strongest_for_every_level(self):
+        for level in ("beginner", "never_tried", "intermediate", "advanced", "no_cert", "star_1", "star_2", "star_3_plus", "something_new"):
+            self.assertEqual(o.preference_for(level), "high", level)
+        self.assertEqual(o.PROVISIONAL_CHOICES["preference_by_level"], {"default": "high"})
 
-    def test_the_provisional_choices_list_the_kayaking_levels_too(self):
-        by_level = o.PROVISIONAL_CHOICES["preference_by_level"]
-        self.assertEqual(by_level["star_2"], "high")
-        self.assertEqual(by_level["default"], "low")
 
-    def test_on_a_rising_day_kayaking_takes_the_windiest_good_window_and_a_windsurf_beginner_the_calmest(self):
-        kn = {9: 2.0, 10: 2.5, 11: 3.0, 12: 3.5, 13: 4.0, 14: 4.5, 15: 5.0, 16: 5.5, 17: 6.0}      # no two windows tie
-        key = lambda g: (round(g[1], 6), -g[0])
-        good = oracle(kn, "star_1", "kayak", 9.0)
-        self.assertGreater(len(good), 2)
-        kayak = build(kn, level="star_1", slug="kayak")["window"]
-        self.assertEqual(kayak["start_hour"], max(good, key=key)[0])
-        self.assertGreater(kayak["avg_kn"], min(good, key=key)[1])
-        self.assertEqual(kayak["rating"]["band"], "good")
-        windsurf = oracle(kn, "beginner", "windsurf", 9.0)
-        self.assertTrue(windsurf)
-        beginner = build(kn, level="beginner", slug="windsurf")["window"]
-        self.assertEqual(beginner["start_hour"], min(windsurf, key=key)[0], "a windsurf beginner still gets the calmest Good window")
 
-    def test_only_a_good_window_is_ever_recommended(self):
+
+
+    def test_the_strongest_window_is_shown_with_its_true_rating_whatever_it_is(self):
         for slug, level in (("kayak", "star_1"), ("windsurf", "beginner"), ("windsurf", "intermediate"), ("windsurf", "advanced")):
             for base in (0.5, 3, 6, 9, 12, 18, 30):
-                out = build({h: base for h in range(9, 18)}, level=level, slug=slug)
-                if out["window"]:
-                    self.assertEqual(out["window"]["rating"]["band"], "good", (level, base))
-                else:
-                    self.assertEqual(out["window_reason"], "none_good", (level, base))
+                steady = {h: float(base) for h in range(9, 18)}
+                out = build(steady, level=level, slug=slug)
+                w = out["window"]
+                self.assertIsNotNone(w, (level, base))
+                self.assertIsNone(out["window_reason"], (level, base))
+                self.assertEqual(w["start_hour"], 9.0, "in a steady wind every window ties, and the first is shown")
+                want = oracle(steady, level, slug, 9.0)[0]
+                self.assertEqual(w["rating"]["band"], want[3], (slug, level, base))
+                self.assertTrue(w["rating"]["label"], (slug, level, base))
 
-    def test_kayaking_not_suitable_and_marginal_days_give_none(self):
-        self.assertEqual(build({h: 12.0 for h in range(9, 18)}, level="star_1", slug="kayak")["window_reason"], "none_good")   # over 11 kn
-        self.assertEqual(build({h: 8.0 for h in range(9, 18)}, level="star_1", slug="kayak")["window_reason"], "none_good")    # average over 7
+    def test_a_window_outside_the_range_never_reads_good(self):
+        windy = build({h: 12.0 for h in range(9, 18)}, level="star_1", slug="kayak")["window"]
+        self.assertNotEqual(windy["rating"]["band"], "good")                            # over 11 kn
+        breezy = build({h: 8.0 for h in range(9, 18)}, level="star_1", slug="kayak")["window"]
+        self.assertNotEqual(breezy["rating"]["band"], "good")                           # average over 7
+        light = build({h: 1.5 for h in range(9, 18)}, level="beginner")["window"]
+        self.assertNotEqual(light["rating"]["band"], "good")                            # under a beginner's 4.3
+        for level in ("intermediate", "advanced"):
+            self.assertNotEqual(build({h: 2.0 for h in range(9, 18)}, level=level)["window"]["rating"]["band"], "good", level)
 
     def test_a_window_never_starts_in_the_past_and_every_step_is_half_an_hour(self):
         out = build(FULL, now=at(13, 10), level="beginner")
@@ -275,7 +262,7 @@ class TestChoosingTheWindow(unittest.TestCase):
     def test_the_last_window_starts_at_three_and_ends_at_five(self):
         rising = {h: 3.0 for h in range(9, 15)}
         rising.update({15: 5.0, 16: 5.0, 17: 5.0})
-        out = build(rising, now=at(15, 0), level="beginner")        # beginner needs 4.3 or more: only 15:00 on is good
+        out = build(rising, now=at(15, 0), level="beginner")        # the windiest two hours are the last ones
         self.assertEqual((out["window"]["start"], out["window"]["end"]), ("15:00", "17:00"))
 
     def test_after_the_last_start_there_is_no_window_left(self):
@@ -448,7 +435,7 @@ class TestThunderAndComparison(unittest.TestCase):
         self.assertTrue(out["thunder"]["known"])
 
     def test_a_morning_window_is_not_flagged_when_only_the_afternoon_is_thundery(self):
-        kn = {h: 5.0 if h < 12 else 12.0 for h in range(9, 18)}                 # only the morning is good for a beginner
+        kn = {h: 12.0 if h < 12 else 5.0 for h in range(9, 18)}                 # the strongest stretch is in the morning
         out = build(kn, level="beginner", thunder=PM_THUNDER)
         self.assertLessEqual(out["window"]["end_hour"], 12)
         self.assertFalse(out["thunder"]["overlaps_window"])
@@ -476,9 +463,16 @@ class TestThunderAndComparison(unittest.TestCase):
         self.assertEqual(build(FULL, level="beginner", thunder={"known": False, "slots": []})["thunder"]["known"], False)
 
     def test_there_is_no_overlap_without_a_window(self):
-        out = build({h: 20.0 for h in range(9, 18)}, level="beginner", thunder=PM_THUNDER)    # far too strong for a beginner
+        out = build(FULL, now=at(16, 46), level="beginner", thunder=PM_THUNDER)    # no 2-hour window can start any more
         self.assertIsNone(out["window"])
+        self.assertEqual(out["window_reason"], "none_left")
         self.assertFalse(out["thunder"]["overlaps_window"])
+
+    def test_a_far_too_strong_day_still_gets_its_window_rated_outside_the_range(self):
+        out = build({h: 20.0 for h in range(9, 18)}, level="beginner", thunder=PM_THUNDER)    # far too strong for a beginner
+        self.assertEqual((out["window"]["start"], out["window"]["end"], out["window"]["avg_kn"]), ("09:00", "11:00", 20.0))
+        self.assertNotEqual(out["window"]["rating"]["band"], "good")
+        self.assertFalse(out["thunder"]["overlaps_window"], "the morning window ends before the thundery afternoon")
 
     def test_the_rating_does_not_change_with_thunder(self):
         a = build(FULL, level="beginner")["window"]
@@ -515,7 +509,7 @@ class TestPayload(unittest.TestCase):
         self.assertEqual(out["provisional_choices"]["window_hours"], 2.0)
         self.assertEqual(out["provisional_choices"]["model_measured_gap_kn"], 3.0)
         self.assertEqual(out["provisional_choices"]["last_start_hour"], 15.0)
-        self.assertEqual(out["preference"], "low")
+        self.assertEqual(out["preference"], "high")
 
     def test_the_hour_list_always_runs_from_nine_to_five(self):
         self.assertEqual([h["hour"] for h in build(FULL)["day"]["hours"]], list(range(9, 18)))

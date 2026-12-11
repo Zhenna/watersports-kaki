@@ -1,9 +1,10 @@
 // Today's wind outlook and thunder outlook, for the Right now cards. Decisions first (pure, so they can be tested), then
 // small builders that put them on the page.
 //
-// The page never works out a rating. It shows the window the server sent, with the server's own label, and only when the
-// server says that window is rated Good. Anything odd in the block (a missing piece, a band that is not Good, hours that
-// do not add up) means nothing is shown for that part, never a guess. Unknown thunder is never shown as fair weather.
+// The page never works out a rating. It shows the window the server sent, with the server's own label and band: Good,
+// Marginal or Not suitable, each in its own colour, so a stretch outside the Good range can never read as Good. Anything odd
+// in the block (a missing piece, a band the page does not know, hours that do not add up) means nothing is shown for that
+// part, never a guess. Unknown thunder is never shown as fair weather.
 //
 // Everything from the server goes in through textContent, never innerHTML. Nothing here makes a network request.
 
@@ -33,6 +34,9 @@ export const TEXT = {
   overlapText: "Monitor the nowcast closely. Do not launch if thunderstorms threaten.",
   differTitle: "The model and the measured wind differ",
 };
+
+// The three bands a rating can have, and the pill each one gets. A band the page does not know is not shown.
+const PILL = { good: "ol-pill", marginal: "ol-pill ol-pill-marginal", not_suitable: "ol-pill ol-pill-avoid" };
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const text = (x) => (typeof x === "string" && x.trim() ? x.trim() : null);
@@ -109,9 +113,9 @@ function cleanWindow(w) {
   const r = w.rating;
   if (!num(w.start_hour) || !num(w.end_hour) || w.end_hour <= w.start_hour || w.start_hour < FIRST_HOUR || w.end_hour > LAST_HOUR) return null;
   if (!num(w.avg_kn) || !num(w.max_kn)) return null;
-  // Only a window the server rates Good is ever shown. A different band, or no label, means no window.
-  if (!r || r.band !== "good" || !text(r.label)) return null;
-  return { start: w.start_hour, end: w.end_hour, avg: w.avg_kn, max: w.max_kn, label: text(r.label), reason: text(r.reason) };
+  // The window is shown with the band and label the server gave it, whatever they are. No known band, or no label, means no window.
+  if (!r || !Object.prototype.hasOwnProperty.call(PILL, r.band) || !text(r.label)) return null;
+  return { start: w.start_hour, end: w.end_hour, avg: w.avg_kn, max: w.max_kn, band: r.band, label: text(r.label), reason: text(r.reason) };
 }
 
 // ---------- the line ----------
@@ -162,7 +166,9 @@ function windModel(o, day) {
     const geo = lineGeometry(day, window);
     return { kind: "window", window, what: TEXT.what[pref], geo, description: geo ? lineDescription(day, geo, window, TEXT.what[pref]) : null };
   }
-  if (o.window_reason !== "none_good" && o.window_reason !== "none_left") return null;   // not rated, not published, or unknown
+  // "none_good" is what an older server sent when no window was rated Good. The server now always sends its strongest window, so
+  // with no window the reasons are not rated, not published, or no_window, and for those nothing is shown about wind.
+  if (o.window_reason !== "none_good" && o.window_reason !== "none_left") return null;
   const geo = lineGeometry(day, null);
   const kind = o.window_reason === "none_good" ? "none" : "left";
   const last = LAST_HOUR - len;
@@ -223,7 +229,7 @@ export function outlookModel(o, opts = {}) {
   const src = o.source && typeof o.source === "object" ? o.source : {};
   return {
     wind, thunder, alerts, expedition: opts.expedition === true,
-    about: wind ? aboutLines(src, opts.expedition === true, wind.geo ? (wind.geo.evening ? "evening" : "line") : null) : [],
+    about: wind ? aboutLines(src, opts.expedition === true, wind.geo ? (wind.geo.evening ? "evening" : "line") : null, wind.kind === "window") : [],
   };
 }
 
@@ -236,11 +242,12 @@ function times(updated, fetched) {
 }
 
 // The small print for "Sources and limits".
-function aboutLines(src, expedition, line) {
+function aboutLines(src, expedition, line, window) {
   const updated = formatTimeSGT(src.model_updated_at);
   const fetched = formatTimeSGT(src.fetched_at);
   const lines = [
     "Today's wind outlook is a model forecast, for wind only. Gusts are not included. Provisional: the window length, how a window is chosen and the warning for a model that differs from the measured wind are settings not yet reviewed by an instructor.",
+    ...(window ? ["The strongest window is shown whatever its rating. Marginal or Not suitable means that stretch is outside the Good range, by the same provisional ranges as the rest of the page."] : []),
     ...(line === "line" ? ["Knots are above the line and hours below it, from the model. Deeper blue is stronger wind. The thick part is the window shown above. The dashed part has no values: the forecast starts at the current hour."] : []),
     ...(line === "evening" ? ["The dashed line has no values: the hours from 9am to 5pm have gone."] : []),
     `${text(src.credit) || "Weather data from MET Norway"}.${times(updated, fetched)}`,
@@ -329,7 +336,7 @@ export function fillWindOutlook(host, model) {
     host.appendChild(el("p", "ol-big", rangeLabel(w.start, w.end)));
     host.appendChild(el("p", "ol-what", m.what));
     const row = el("div", "ol-row");
-    row.appendChild(el("span", "ol-pill", w.label));
+    row.appendChild(el("span", PILL[w.band], w.label));
     row.appendChild(el("span", "ol-avg", `Avg. ${w.avg.toFixed(1)} kn${w.reason ? ` \u00b7 ${w.reason}` : ""}`));
     host.appendChild(row);
   } else {
