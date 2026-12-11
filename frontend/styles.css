@@ -118,25 +118,20 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{
 .ol-row{display:flex;align-items:center;gap:.5rem;margin-top:.4rem;flex-wrap:wrap}
 .ol-pill{display:inline-block;padding:2px 9px;border-radius:7px;background:#dff3e4;color:#17622b;font-weight:700;font-size:.76rem}
 .ol-avg{font-size:.82rem;color:var(--mist)}
-.ol-line{margin-top:.7rem;container-type:inline-size}
+.ol-line{margin-top:.7rem}
 .ol-lw{position:relative;height:22px}
 .ol-ln{position:absolute;left:0;right:0;top:50%;height:3px;border-radius:3px;transform:translateY(-50%)}
 .ol-past{position:absolute;left:0;top:50%;height:3px;transform:translateY(-50%);background-color:#fff;background-image:repeating-linear-gradient(90deg,rgba(90,107,133,.85) 0 4px,transparent 4px 8px)}
 .ol-wseg{position:absolute;top:50%;height:10px;transform:translateY(-50%);border-radius:6px;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(13,44,91,.75);box-sizing:border-box}
 .ol-dot{position:absolute;top:50%;width:8px;height:8px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid #fff;box-shadow:0 0 0 1px rgba(13,44,91,.45);box-sizing:content-box}
 .ol-now{position:absolute;top:2px;bottom:2px;width:0;border-left:2px solid var(--navy);border-radius:1px;pointer-events:none}
-.ol-axis{position:relative;height:16px;margin-top:2px;font-size:.72rem;color:var(--mist)}
-.ol-axis>span{position:absolute;white-space:nowrap}
-.ol-axis .ol-k-mid{transform:translateX(-50%)}
-.ol-axis .ol-k-last{transform:translateX(-100%)}
-.ol-axis b{color:var(--navy)}
-/* When the line has little room (a small phone, or two narrow columns) each label stacks, the number over the hour, so the labels never touch. */
-@container (max-width:310px){
-  .ol-axis{height:32px}
-  .ol-axis>span{display:flex;flex-direction:column;align-items:center;line-height:1.25}
-  .ol-axis>.ol-k-first{align-items:flex-start}
-  .ol-axis>.ol-k-last{align-items:flex-end}
-}
+/* Knots over the line, hours under it, each at its hour. The first and last are kept inside the line's ends, the rest are centred. */
+.ol-vals,.ol-axis{position:relative;height:16px;font-size:.72rem;color:var(--mist)}
+.ol-vals{margin-bottom:2px;color:var(--navy);font-weight:600}
+.ol-axis{margin-top:2px}
+.ol-vals>span,.ol-axis>span{position:absolute;white-space:nowrap}
+.ol-vals>.ol-k-mid,.ol-axis>.ol-k-mid{transform:translateX(-50%)}
+.ol-vals>.ol-k-last,.ol-axis>.ol-k-last{transform:translateX(-100%)}
 .ol-th{margin-top:.3rem;font-weight:600;font-size:.95rem;color:#8A5A00}
 .ol-next{margin-top:.8rem;padding:.6rem .75rem;border-radius:10px;background:var(--sky-light);color:var(--navy);font-size:.88rem}
 .ol-next.ol-next-warn{background:#FFF4DB;color:#4A3000}
