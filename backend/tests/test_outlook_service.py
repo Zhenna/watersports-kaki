@@ -330,7 +330,7 @@ class TestModelWindFromTheFeeds(unittest.TestCase):
         feeds = run(svc.fetch_feeds(True, *SPOT, **k))
         out = svc.model_wind_from_feeds(feeds, NOW)
         self.assertEqual((out["hour"], out["kn"]), (17, 4.7))                    # the sample has 4.7 kn at 16:00 and at 17:00
-        self.assertAlmostEqual(out["kmh"], 4.7 * 1.852, places=1)
+        self.assertAlmostEqual(out["kmh"], out["kn"] * 1.852, delta=0.1)       # km/h comes from the unrounded knots: within the rounding of one decimal
 
     def test_no_feeds_no_forecast_or_a_broken_one_is_none_and_never_an_error(self):
         k, _ = kit()

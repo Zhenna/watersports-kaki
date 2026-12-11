@@ -5,6 +5,7 @@
 // It makes no network requests. All state (open panels, chosen time) is kept by the page and handed in.
 
 import { OG_DESCRIPTION, OG_IMAGE_URL, OG_TITLE, SLOT_CHOICES } from "./session-share.js";
+import { fillWindOutlook, outlookModel } from "./outlook-card.js";
 
 export const PLAN_CSS = `
 #plan .wsk-pc-chips{display:flex;gap:8px;margin:12px 0 8px}
@@ -34,6 +35,8 @@ export const PLAN_CSS = `
 #plan .wsk-pc-v{font-weight:600;margin-left:auto;text-align:right;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 #plan .wsk-pc-v small{font-weight:400;color:#5b6b86;font-size:.78rem}
 #plan .wsk-pc-v.mute{font-weight:500;color:#5b6b86}
+#plan .wsk-pc-src{font-size:.62rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#5b6b86;background:#eef3fb;border-radius:6px;padding:0 6px}
+#plan .wsk-pc-out{margin-top:12px;padding-top:12px;border-top:1px solid #e6ecf5}
 #plan .wsk-pc-note{display:flex;gap:10px;margin-top:10px;padding:10px 12px;border-radius:14px;background:#fff6e0;border:1px solid #f1dba5;font-size:.88rem;align-items:center;color:#3d2e00}
 #plan .wsk-pc-note b{display:block}
 #plan .wsk-pc-assess{margin:10px 0 0;font-size:.9rem;color:#0d2c5b}
@@ -149,7 +152,8 @@ function bandPill(r) {
   return pill;
 }
 
-function periodCard(p, wind, invited) {
+function periodCard(p, dayWind, invited) {
+  const wind = p.wind || dayWind;          // the card's own model wind when there is one, otherwise the day's NEA range, as always
   const card = el("div", `wsk-pc-per${p.key === "pm" ? " pm" : ""}${invited ? " invited" : ""}`);
   const head = el("header");
   addIcon(head, p.key === "am" ? "am" : "pm", 26);
@@ -189,7 +193,8 @@ function periodCard(p, wind, invited) {
       const a = icon("arrow", 18);
       if (a) { a.setAttribute("style", `transform:rotate(${wind.deg + 180}deg)`); v.appendChild(a); }
     }
-    v.appendChild(el("small", null, "all day"));
+    v.appendChild(el("small", null, wind.source === "model" ? wind.note : "all day"));
+    if (wind.source === "model") v.appendChild(el("span", "wsk-pc-src", "Model"));
     windRow.appendChild(v);
   } else {
     windRow.appendChild(el("span", "wsk-pc-v mute", "Not available"));
@@ -317,6 +322,11 @@ export function renderPlanCard(host, m, h) {
     const two = el("div", "wsk-pc-two");
     for (const p of v.periods) two.appendChild(periodCard(p, v.wind, m.invited === "both" || m.invited === p.key));
     host.appendChild(two);
+    if (v.outlook) {   // hourly model wind for this day: the same outlook block as Right now, under both cards
+      const om = outlookModel(v.outlook, { future: true, label: (m.days[m.selected] || {}).short });
+      const out = el("div", "wsk-pc-out");
+      if (fillWindOutlook(out, om)) host.appendChild(out);
+    }
     if (v.thunderNotice) {
       const note = el("div", "wsk-pc-note");
       addIcon(note, "bolt", 30);
@@ -342,6 +352,7 @@ export function renderPlanCard(host, m, h) {
       if (!v.rating.day.rated) host.appendChild(el("p", "small", `Not rated: ${v.rating.day.notRated}.`));
       host.appendChild(el("p", "wsk-pc-fn", v.rating.note));
     }
+    if (v.modelNote) host.appendChild(el("p", "wsk-pc-fn", v.modelNote));
     if (v.tidePredicted) host.appendChild(el("p", "wsk-pc-fn", "Tide is predicted by NEA, not measured."));
     if (v.stale) host.appendChild(el("p", "small", "This forecast is out of date."));
   }

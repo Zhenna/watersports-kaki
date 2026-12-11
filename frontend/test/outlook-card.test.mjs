@@ -768,3 +768,46 @@ test("no warning when the model and the stations agree", () => {
   o.model_vs_measured = shownCompare({ model_kn: 3.5, gap_kn: 0.5, differs: false });
   assert.deepEqual(oc.outlookModel(o).alerts, []);
 });
+
+
+// ---------- a day ahead, on Plan ahead ----------
+const aheadBlock = () => { const o = clone(WINDOW); o.preference = "high"; o.now_hour = null; o.day.now_hour = null; o.window = goodWindow(15, 17, 7.2, 7.4); o.thunder = { known: false, slots: [], overlaps_window: false }; o.model_vs_measured = null; o.next_2_hours = null; return o; };
+
+test("a day ahead is named, has no remaining and no now mark", () => {
+  const m = oc.outlookModel(aheadBlock(), { future: true, label: "Sat" });
+  assert.equal(m.wind.tag, "Wind outlook for Sat");
+  assert.equal(m.wind.what, "Strongest 2h window");
+  assert.equal(m.wind.geo.nowPct, null);
+  assert.match(m.wind.description, /Strongest 2h window: 3\u20135pm\.$/);
+  const host = new FakeEl("div");
+  assert.equal(oc.fillWindOutlook(host, m), true);
+  assert.match(textOf(host), /Wind outlook for Sat/);
+  assert.doesNotMatch(textOf(host), /Today's|remaining/);
+  assert.equal(byClass(host, "ol-now").length, 0);
+  assert.equal(byClass(host, "ol-vals").length, 1);
+});
+
+test("a day ahead with no label still does not say today", () => {
+  assert.equal(oc.outlookModel(aheadBlock(), { future: true }).wind.tag, "Wind outlook");
+  assert.equal(oc.outlookModel(aheadBlock(), { future: true, label: "   " }).wind.tag, "Wind outlook");
+});
+
+test("without the option the outlook is as it was: today, remaining, and the now mark", () => {
+  const m = oc.outlookModel(WINDOW);
+  assert.equal(m.wind.tag, undefined);
+  assert.equal(m.wind.what, "Calmest remaining 2h window");
+  assert.ok(m.wind.geo.nowPct !== null);
+  const host = new FakeEl("div");
+  oc.fillWindOutlook(host, m);
+  assert.match(textOf(host), /Today's wind outlook/);
+  assert.equal(byClass(host, "ol-now").length, 1);
+});
+
+test("a day ahead with no window to show draws nothing", () => {
+  const o = aheadBlock();
+  o.window = null; o.window_reason = "no_window";
+  assert.equal(oc.outlookModel(o, { future: true, label: "Sat" }), null);
+  const n = aheadBlock();
+  n.window = null; n.window_reason = "not_published";
+  assert.equal(oc.outlookModel(n, { future: true, label: "Sat" }), null);
+});

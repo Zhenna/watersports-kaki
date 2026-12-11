@@ -14,7 +14,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Optional
 
-from services import forecast, met_hourly, nea_nowcast, outlook
+from services import forecast, met_hourly, nea_nowcast, outlook, plan_wind
 from services.conditions_rules import WIND_STALE_MIN, WindReading
 
 log = logging.getLogger(__name__)
@@ -86,6 +86,35 @@ async def fetch_feeds(on: bool, lat: float, lng: float, *, met_cache, forecast_c
     return {"met": met, "met_info": met_info, "h24": h24, "h24_info": h24_info, "two": two, "two_info": two_info}
 
 
+async def fetch_met(on: bool, lat: float, lng: float, *, met_cache, met_feed) -> Optional[dict]:
+    """MET Norway's forecast alone, for the plan-ahead days, or None when it is off or anything goes wrong. The same cached
+    answer the Right now outlook uses, so asking for both costs one request. Never raises."""
+    if not on:
+        return None
+    try:
+        met, info = await met_cache.get(f"met:{lat:.4f},{lng:.4f}", lambda: met_feed.get(lat, lng))
+    except Exception:
+        log.warning("could not fetch the model forecast", exc_info=True)
+        return None
+    return {"met": met, "info": info}
+
+
+def add_model_wind_to_forecast(payload: dict, fetched: Optional[dict], *, rules, activity_slug: str, level: str,
+                               wind_dependent: bool, publish: bool, now: Optional[datetime] = None) -> int:
+    """The model's wind in each plan-ahead day after today (see services.plan_wind). Does nothing when fetched is None, which
+    is what it is when the setting is off, so the forecast is then exactly what it was. Never raises."""
+    if not fetched or not fetched.get("met"):
+        return 0
+    try:
+        met = met_hourly.parse_met(fetched["met"]["raw"])
+        return plan_wind.add_model_wind_to_forecast(
+            payload, met, fetched["met"]["fetched_at"], now or datetime.now(timezone.utc), rules, activity_slug, level,
+            wind_dependent, publish)
+    except Exception:
+        log.warning("could not add the model's wind to the forecast", exc_info=True)
+        return 0
+
+
 def measured_knots(payload: dict) -> Optional[float]:
     """The wind measured now, in knots: the mean of the nearby stations' readings, unless the reading is stale or missing."""
     try:
@@ -119,6 +148,18 @@ def add_outlook(payload: dict, feeds: Optional[dict], *, lat: float, lng: float,
     except Exception:
         log.warning("could not build the outlook", exc_info=True)
         payload["outlook"] = {"available": False, "reason": "error"}
+
+
+def met_log_entries(fetched: Optional[dict]) -> list:
+    """The fetch-log row for a request to MET that really went out for the plan-ahead forecast (none for a kept answer)."""
+    if not fetched:
+        return []
+    met, info = fetched.get("met"), fetched.get("info") or {}
+    waiting = met_hourly.BACKOFF_MESSAGE in (info.get("error") or "")
+    if info.get("cached") or waiting or not (met is None or met.get("requested")):
+        return []
+    return [{"source": "met", "feed": "locationforecast", "ok": info.get("ok"), "error": info.get("error"),
+             "duration_ms": info.get("duration_ms")}]
 
 
 def log_entries(feeds: Optional[dict]) -> list:

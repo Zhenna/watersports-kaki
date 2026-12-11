@@ -22,6 +22,7 @@ const SCALE = [[0, [176, 205, 240]], [4, [110, 168, 236]], [8, [42, 111, 219]], 
 export const TEXT = {
   windTag: "Today's wind outlook",
   what: { low: "Calmest remaining 2h window", mid: "Closest to the middle of your range", high: "Strongest remaining 2h window" },
+  whatFuture: { low: "Calmest 2h window", mid: "Closest to the middle of your range", high: "Strongest 2h window" },   // a later day has no "remaining"
   noneTitle: "None today",
   noneText: "No remaining window is rated Good on average wind for your level. Check Plan ahead for another day.",
   leftTitle: "No window left today",
@@ -121,7 +122,7 @@ function cleanWindow(w) {
 // ---------- the line ----------
 // Dashed and plain for the hours that have gone, coloured from the first hour the forecast has, the window drawn thicker.
 // Knots go over the line and hours under it, at the first hour the forecast has, every 2 hours after it, and 5pm where it ends.
-export function lineGeometry(day, window) {
+export function lineGeometry(day, window, future = false) {
   const first = day.first;
   if (first === null) return { evening: true, stops: [], gradient: null, pastPct: 100, nowPct: 100, marks: [], window: null };   // nothing is left of 9 to 5: all dashes
   if (LAST_HOUR - first + 1 < MIN_POINTS) return null;
@@ -135,7 +136,7 @@ export function lineGeometry(day, window) {
   const marks = shown.map((hour) => ({ hour, kind: pct(hour) < 6 ? "first" : pct(hour) > 94 ? "last" : "mid" }));
   const geo = {
     stops, gradient: gradientCss(stops),
-    pastPct: pct(first), nowPct: Math.max(0, Math.min(100, pct(day.nowHour))),
+    pastPct: pct(first), nowPct: future ? null : Math.max(0, Math.min(100, pct(day.nowHour))),      // a later day has no "now"
     marks: marks.map((m) => ({ ...m, pct: pct(m.hour), kn: day.kn.get(m.hour), colour: lineColour(day.kn.get(m.hour)), label: hourLabel(m.hour) })),
     window: null,
   };
@@ -155,21 +156,22 @@ function lineDescription(day, geo, window, what) {
 }
 
 // ---------- the model ----------
-function windModel(o, day) {
+function windModel(o, day, future = false) {
   const window = cleanWindow(o.window);
   if (day.first === null && (window || o.window_reason !== "none_left")) return null;   // with no hours, only "none left" can be true
   const pref = ["low", "mid", "high"].includes(o.preference) ? o.preference : "low";
   const choices = o.provisional_choices && typeof o.provisional_choices === "object" ? o.provisional_choices : {};
   const len = num(choices.window_hours) ? choices.window_hours : 2;
   if (o.window && !window) return null;                    // a window we cannot trust: show nothing about wind
+  const what = (future ? TEXT.whatFuture : TEXT.what)[pref];
   if (window) {
-    const geo = lineGeometry(day, window);
-    return { kind: "window", window, what: TEXT.what[pref], geo, description: geo ? lineDescription(day, geo, window, TEXT.what[pref]) : null };
+    const geo = lineGeometry(day, window, future);
+    return { kind: "window", window, what, geo, description: geo ? lineDescription(day, geo, window, what) : null };
   }
   // "none_good" is what an older server sent when no window was rated Good. The server now always sends its strongest window, so
   // with no window the reasons are not rated, not published, or no_window, and for those nothing is shown about wind.
   if (o.window_reason !== "none_good" && o.window_reason !== "none_left") return null;
-  const geo = lineGeometry(day, null);
+  const geo = lineGeometry(day, null, future);
   const kind = o.window_reason === "none_good" ? "none" : "left";
   const last = LAST_HOUR - len;
   return {
@@ -215,7 +217,9 @@ export function outlookModel(o, opts = {}) {
   if (!o || typeof o !== "object" || o.available !== true) return null;
   const day = cleanDay(o.day);                              // null when the model is down: there is no wind outlook, but thunder can still show
   const nowHour = num(o.now_hour) ? o.now_hour : day ? day.nowHour : 0;
-  const wind = day ? windModel(o, day) : null;
+  const future = opts.future === true;            // a day ahead, on Plan ahead: no "now" mark, and no "remaining" in the words
+  const wind = day ? windModel(o, day, future) : null;
+  if (wind && future) wind.tag = text(opts.label) ? `Wind outlook for ${text(opts.label)}` : "Wind outlook";
   const thunder = thunderModel(o, nowHour);
   if (!wind && !thunder) return null;
   const alerts = [];
@@ -316,7 +320,7 @@ function buildLine(geo, description) {
     dot.style.background = m.colour;
     lw.appendChild(dot);
   }
-  if (!geo.evening) {
+  if (!geo.evening && geo.nowPct !== null) {
     const tick = el("div", "ol-now");
     tick.style.left = pctStyle(geo.nowPct);
     lw.appendChild(tick);
@@ -331,7 +335,7 @@ function buildLine(geo, description) {
 export function fillWindOutlook(host, model) {
   const m = model && model.wind;
   if (!m) return false;
-  host.appendChild(el("p", "ol-tag", TEXT.windTag));
+  host.appendChild(el("p", "ol-tag", m.tag || TEXT.windTag));
   if (m.geo && m.geo.evening) {                    // after 6pm: just the dashed line, no words
     host.appendChild(buildLine(m.geo, m.description));
     return true;

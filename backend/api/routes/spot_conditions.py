@@ -163,10 +163,12 @@ async def spot_forecast(
     except repo.NotSupported as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    (four_raw, four_info), (h24_raw, h24_info), (tide_table, tide_info) = await asyncio.gather(
+    (four_raw, four_info), (h24_raw, h24_info), (tide_table, tide_info), met_fetched = await asyncio.gather(
         forecast_cache.get("four-day-outlook", get_four_day_outlook),
         forecast_cache.get("twenty-four-hr-forecast", get_24h_forecast),
         tide_feed.get(),
+        # MET Norway's wind for the days ahead. Only with WSK_WIND_SOURCE=model (and the outlook on); otherwise None at once.
+        outlook_service.fetch_met(outlook_service.model_drives_wind(settings), ctx.lat, ctx.lng, met_cache=met_cache, met_feed=met_feed),
     )
     four = parse_four_day(four_raw) if four_raw else None
     h24 = parse_24h(h24_raw) if h24_raw else None
@@ -187,6 +189,7 @@ async def spot_forecast(
     if not tide_info["cached"]:
         log_entries.append({"source": "nea", "feed": "tide-timings", "ok": tide_info["ok"], "error": tide_info["error"],
                             "duration_ms": tide_info["duration_ms"]})
+    log_entries += outlook_service.met_log_entries(met_fetched)
     background.add_task(repo.log_fetches, log_entries)
 
     spot = {"slug": ctx.slug, "name": ctx.name, "lat": ctx.lat, "lng": ctx.lng}
@@ -194,6 +197,9 @@ async def spot_forecast(
     add_tide_to_forecast(payload, tide_table)    # AM and PM tide for each day, from the same table as the tide card
     # A band for each day and slot from the same reference range, shown under the same gate as the guidance
     add_ratings_to_forecast(payload, ctx.rules, ctx.activity_slug, level, ctx.wind_dependent, publish)
+    # With the model driving the wind: its value in each card of the days after today, and the ratings made again from it
+    outlook_service.add_model_wind_to_forecast(payload, met_fetched, rules=ctx.rules, activity_slug=ctx.activity_slug, level=level,
+                                               wind_dependent=ctx.wind_dependent, publish=publish)
     # Where the spot offers an expedition for this level, a band for each kind of window, after the day's own ratings
     expedition = await _expedition_settings(ctx, preview)
     add_expedition_to_forecast(payload, expedition, ctx.levels, level)

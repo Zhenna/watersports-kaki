@@ -5,7 +5,7 @@ import { OG_TITLE, OG_DESCRIPTION, OG_IMAGE_URL, waShareUrl } from "../session-s
 
 // ---- a small fake page
 function node(tag) {
-  const n = { tag, children: [], attrs: {}, listeners: {}, className: "", _t: "", href: "", target: "", rel: "", type: "", open: false };
+  const n = { tag, children: [], attrs: {}, listeners: {}, style: {}, className: "", _t: "", href: "", target: "", rel: "", type: "", open: false };
   Object.defineProperty(n, "textContent", { get: () => n._t + n.children.map((c) => c.textContent).join(""), set: (v) => { n._t = v; n.children = []; } });
   Object.defineProperty(n, "innerHTML", { set() { throw new Error("innerHTML must not be used"); }, get() { throw new Error("innerHTML must not be used"); } });
   n.setAttribute = (k, v) => { n.attrs[k] = v; };
@@ -390,4 +390,107 @@ test("there is no hourly footnote, panel or button any more", () => {
   assert.equal(byClass(r.host, "wsk-pc-hr").length, 0);
   assert.doesNotMatch(text(r.host), /hourly/i);
   assert.doesNotMatch(PLAN_CSS, /wsk-pc-foot|wsk-pc-hr/);
+});
+
+
+// ---------- the model's wind in the cards, and the bar under them ----------
+const ownWind = (range, note, kind = "hourly") => ({ range, direction: "NNE", deg: 22.5, source: "model", kind, note });
+const OUTLOOK = {
+  available: true, now_hour: null, source: { credit: "Weather data from MET Norway" },
+  day: { date: "2026-11-24", start_hour: 9, end_hour: 17, first_hour: 9, now_hour: null,
+         hours: [3.0, 3.4, 3.9, 4.4, 5.2, 6.0, 6.8, 7.4, 7.1].map((kn, i) => ({ hour: 9 + i, kn, from_deg: 60 })) },
+  window: { start_hour: 15, end_hour: 17, start: "15:00", end: "17:00", avg_kn: 7.2, max_kn: 7.4, rating: { band: "good", label: "Good on average wind", reason: null } },
+  window_reason: null, preference: "high", thunder: { known: false, slots: [], overlaps_window: false }, next_2_hours: null,
+  model_vs_measured: null, provisional_choices: {},
+};
+const MODEL_VIEW = (over = {}) => ({
+  ...VIEW,
+  periods: [
+    { ...VIEW.periods[0], wind: ownWind("3.0 to 4.4 kn", "9am to 12pm") },
+    { ...VIEW.periods[1], wind: ownWind("4.4 to 7.4 kn", "12pm to 5pm") },
+  ],
+  outlook: OUTLOOK, modelNote: "Wind in the cards and in the bar is MET Norway's forecast, hourly from 9am to 5pm. Weather data from MET Norway.",
+  ...over,
+});
+const windRows = (host) => byClass(host, "wsk-pc-per").map((c) => byClass(c, "wsk-pc-row")[0]);
+
+test("a card shows its own model wind, with its hours and a Model tag, in place of the day's range", () => {
+  const r = run({ view: MODEL_VIEW() });
+  const [am, pm] = windRows(r.host);
+  assert.match(text(am), /3\.0 to 4\.4 kn NNE.*9am to 12pm.*Model/);
+  assert.match(text(pm), /4\.4 to 7\.4 kn NNE.*12pm to 5pm.*Model/);
+  assert.doesNotMatch(text(am), /all day/);
+  assert.equal(byClass(r.host, "wsk-pc-src").length, 2);
+  assert.equal(byTag(am, "svg").length >= 1, true, "the arrow and the icon are still there");
+});
+
+test("a 6-hourly card shows one value and the time it is for", () => {
+  const view = MODEL_VIEW({ outlook: null, periods: [
+    { ...VIEW.periods[0], wind: ownWind("3.8 kn", "about 8am", "six_hourly") },
+    { ...VIEW.periods[1], wind: ownWind("6.4 kn", "about 2pm", "six_hourly") },
+  ], modelNote: "From this day on, MET Norway's forecast gives one wind value every 6 hours." });
+  const [am, pm] = windRows(run({ view }).host);
+  assert.match(text(am), /3\.8 kn NNE.*about 8am.*Model/);
+  assert.match(text(pm), /6\.4 kn NNE.*about 2pm.*Model/);
+  assert.equal(byClass(run({ view }).host, "wsk-pc-out").length, 0, "no bar without hourly values");
+});
+
+test("a card without model wind is drawn exactly as before: the day's range and all day", () => {
+  const r = run();
+  const [am, pm] = windRows(r.host);
+  for (const row of [am, pm]) {
+    assert.match(text(row), /5\.4 to 10\.8 kn NNE.*all day/);
+    assert.doesNotMatch(text(row), /Model/);
+  }
+  assert.equal(byClass(r.host, "wsk-pc-src").length, 0);
+  assert.equal(byClass(r.host, "wsk-pc-out").length, 0);
+});
+
+test("one card can have model wind while the other keeps the day's range", () => {
+  const view = MODEL_VIEW({ periods: [{ ...VIEW.periods[0], wind: ownWind("3.0 to 4.4 kn", "9am to 12pm") }, VIEW.periods[1]] });
+  const [am, pm] = windRows(run({ view }).host);
+  assert.match(text(am), /Model/);
+  assert.match(text(pm), /5\.4 to 10\.8 kn NNE.*all day/);
+});
+
+test("the bar sits straight under the two cards, labelled with the day, with no now mark", () => {
+  const r = run({ view: MODEL_VIEW() });
+  const kids = r.host.children.map((c) => c.className);
+  const two = kids.indexOf("wsk-pc-two");
+  assert.ok(two >= 0);
+  assert.equal(kids[two + 1], "wsk-pc-out", "the bar comes right after the cards, before the thunder notice");
+  const out = byClass(r.host, "wsk-pc-out")[0];
+  assert.match(text(out), /Wind outlook for Tue/);
+  assert.match(text(out), /Strongest 2h window/);
+  assert.match(text(out), /3\u20135pm/);
+  assert.doesNotMatch(text(out), /Today's|remaining/);
+  assert.equal(byClass(out, "ol-now").length, 0);
+  assert.equal(byClass(out, "ol-past").length, 0);
+  assert.deepEqual(byClass(out, "ol-axis")[0].children.map((c) => text(c)), ["9am", "11am", "1pm", "3pm", "5pm"]);
+  assert.deepEqual(byClass(out, "ol-vals")[0].children.map((c) => text(c)), ["3.0", "3.9", "5.2", "6.8", "7.1"]);
+});
+
+test("a window outside the Good range is drawn with its own band, in the bar", () => {
+  const o = JSON.parse(JSON.stringify(OUTLOOK));
+  o.window.rating = { band: "not_suitable", label: "Not suitable", reason: "Strong wind" };
+  const out = byClass(run({ view: MODEL_VIEW({ outlook: o }) }).host, "wsk-pc-out")[0];
+  assert.ok(byClass(out, "ol-pill").some((p) => p.className.split(" ").includes("ol-pill-avoid") && text(p) === "Not suitable"));
+});
+
+test("an outlook the page cannot trust draws no bar, and the cards are untouched", () => {
+  for (const bad of [{ ...OUTLOOK, available: false }, { ...OUTLOOK, window: { ...OUTLOOK.window, rating: { band: "great", label: "x" } } }, { ...OUTLOOK, day: null }]) {
+    const r = run({ view: MODEL_VIEW({ outlook: bad }) });
+    assert.equal(byClass(r.host, "wsk-pc-out").length, 0);
+    assert.equal(byClass(r.host, "wsk-pc-per").length, 2);
+  }
+});
+
+test("the note about where the wind came from is a footnote, and only with model wind", () => {
+  const r = run({ view: MODEL_VIEW() });
+  assert.ok(byClass(r.host, "wsk-pc-fn").some((n) => /MET Norway's forecast, hourly from 9am to 5pm/.test(text(n))));
+  assert.ok(!byClass(run().host, "wsk-pc-fn").some((n) => /MET Norway/.test(text(n))));
+});
+
+test("the narrow layout is unchanged: the cards still stack under 480px", () => {
+  assert.match(PLAN_CSS, /@media \(max-width:480px\)\{#plan \.wsk-pc-two\{grid-template-columns:1fr\}\}/);
 });

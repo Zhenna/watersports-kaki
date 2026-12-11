@@ -107,3 +107,67 @@ test("a day without a forecast, an unavailable forecast, or no day gives a messa
 test("a stale forecast is flagged", () => {
   assert.equal(planDayView(payload(forecastDay({ stale: true })), day).stale, true);
 });
+
+
+// ---------- the model's wind on a later day ----------
+const hourlyWind = (lo, hi, from, to) => ({ source: "model", kind: "hourly", knots_low: lo, knots_high: hi, from_hour: from, to_hour: to });
+const sixWind = (kn, at) => ({ source: "model", kind: "six_hourly", knots_low: kn, knots_high: kn, at });
+const BLOCK = { available: true, now_hour: null, day: { date: "2026-11-24", first_hour: 9, hours: [] }, window: null, window_reason: "no_window" };
+const modelPayload = (kind, extra = {}) => payload(forecastDay({
+  slots: {
+    AM: { text: "Partly Cloudy (Day)", thundery: false, wind: kind === "hourly" ? hourlyWind(3.0, 4.4, 9, 12) : sixWind(3.8, 8) },
+    PM: { text: "Cloudy", thundery: false, wind: kind === "hourly" ? hourlyWind(4.4, 7.4, 12, 17) : sixWind(6.4, 14) },
+  },
+  model: { kind, credit: "Weather data from MET Norway", outlook: kind === "hourly" ? BLOCK : null },
+  ...extra,
+}));
+
+test("an hourly day gives each card its own range and hours, and the day's direction stays NEA's", () => {
+  const v = planDayView(modelPayload("hourly"), day);
+  assert.deepEqual(v.periods.map((p) => p.wind), [
+    { range: "3.0 to 4.4 kn", direction: "NNE", deg: 22.5, source: "model", kind: "hourly", note: "9am to 12pm" },
+    { range: "4.4 to 7.4 kn", direction: "NNE", deg: 22.5, source: "model", kind: "hourly", note: "12pm to 5pm" },
+  ]);
+  assert.equal(v.wind.range, "5.4 to 10.8 kn");                       // NEA's range for the day is still there
+  assert.equal(v.outlook, BLOCK);
+  assert.match(v.modelNote, /^Wind in the cards and in the bar is MET Norway's forecast, hourly from 9am to 5pm\. Weather data from MET Norway\.$/);
+});
+
+test("a 6-hourly day gives each card one value for the time given, and no bar", () => {
+  const v = planDayView(modelPayload("six_hourly"), day);
+  assert.deepEqual(v.periods.map((p) => [p.wind.range, p.wind.note, p.wind.kind]), [["3.8 kn", "about 8am", "six_hourly"], ["6.4 kn", "about 2pm", "six_hourly"]]);
+  assert.equal(v.outlook, null);
+  assert.match(v.modelNote, /one wind value every 6 hours, so each card shows one value for the time given, not a range/);
+  assert.match(v.modelNote, /less certain the further ahead you look/);
+});
+
+test("a day without model wind is exactly as before", () => {
+  const v = planDayView(payload(), day);
+  assert.ok(v.periods.every((p) => !("wind" in p)));
+  assert.equal(v.outlook, null);
+  assert.equal(v.modelNote, null);
+  assert.equal(v.wind.range, "5.4 to 10.8 kn");
+});
+
+test("model wind that does not add up is ignored, card by card", () => {
+  const bad = [
+    { ...hourlyWind(3, 4, 9, 12), source: "stations" }, { ...hourlyWind(3, 4, 9, 12), knots_low: -1 }, { ...hourlyWind(5, 4, 9, 12) },
+    { ...hourlyWind(3, 4, 9, 12), knots_low: "3" }, { ...hourlyWind(3, 4, 24, 12) }, { ...hourlyWind(3, 4, 9, 1.5) },
+    { ...sixWind(4, 8), at: null }, { ...sixWind(4, 8), at: 25 }, { ...sixWind(4, 8), kind: "weekly" }, "model", 7, null,
+  ];
+  for (const w of bad) {
+    const v = planDayView(payload(forecastDay({ slots: { AM: { text: "Fair", wind: w }, PM: { text: "Fair" } }, model: { kind: "hourly", outlook: null } })), day);
+    assert.ok(!("wind" in v.periods[0]), JSON.stringify(w));
+    assert.equal(v.modelNote, null, JSON.stringify(w));
+  }
+  const mixed = planDayView(payload(forecastDay({ slots: { AM: { text: "Fair", wind: hourlyWind(3, 4, 9, 12) }, PM: { text: "Fair", wind: "x" } }, model: { kind: "hourly" } })), day);
+  assert.ok("wind" in mixed.periods[0] && !("wind" in mixed.periods[1]));
+  assert.ok(mixed.modelNote);
+});
+
+test("an outlook that is not an object is ignored", () => {
+  for (const o of ["x", 5, [], null, undefined]) {
+    const v = planDayView(payload(forecastDay({ slots: { AM: { text: "Fair", wind: hourlyWind(3, 4, 9, 12) }, PM: { text: "Fair" } }, model: { kind: "hourly", outlook: o } })), day);
+    assert.equal(v.outlook, Array.isArray(o) ? o : null, JSON.stringify(o));
+  }
+});

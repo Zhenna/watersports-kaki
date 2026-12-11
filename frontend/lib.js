@@ -697,6 +697,30 @@ export function weatherIcon(text) {
 
 // Everything the AM / PM cards show for one day, from the /forecast response. Fails closed: whatever is missing is null,
 // and the card says "Not available" for it. It builds on buildForecastView, so the thunder note and the guidance wording stay the same.
+// The model's wind for one card of a later day, when the server gave it: a range over the card's hours (hourly days) or one value
+// for the time given (6-hourly days). The direction stays NEA's. Anything that does not add up gives null and the card keeps NEA's range.
+function modelSlotWind(w, direction, deg) {
+  if (!w || w.source !== "model") return null;
+  const lo = w.knots_low, hi = w.knots_high;
+  if (typeof lo !== "number" || typeof hi !== "number" || !Number.isFinite(lo) || !Number.isFinite(hi) || lo < 0 || hi < lo) return null;
+  let note = null;
+  if (w.kind === "hourly") {
+    const a = hourText(w.from_hour), b = hourText(w.to_hour);
+    if (!a || !b) return null;
+    note = `${a} to ${b}`;
+  } else if (w.kind === "six_hourly") {
+    const at = hourText(w.at);
+    if (!at) return null;
+    note = `about ${at}`;
+  } else return null;
+  return { range: lo === hi ? `${kn(lo)} kn` : `${kn(lo)} to ${kn(hi)} kn`, direction, deg, source: "model", kind: w.kind, note };
+}
+
+const MODEL_NOTE = {
+  hourly: "Wind in the cards and in the bar is MET Norway's forecast, hourly from 9am to 5pm. Weather data from MET Norway.",
+  six_hourly: "From this day on, MET Norway's forecast gives one wind value every 6 hours, so each card shows one value for the time given, not a range. Forecasts also get less certain the further ahead you look. Weather data from MET Norway.",
+};
+
 export function planDayView(payload, day, opts) {
   const showTide = !(opts && opts.showTide === false);          // a spot can switch the tide off for a sport; anything else shows it
   const base = buildForecastView(payload, day, ["AM", "PM"]);
@@ -712,10 +736,13 @@ export function planDayView(payload, day, opts) {
     }
     : null;
   const rating = ratingView(payload, day.iso);
+  const modelDay = f.model && typeof f.model === "object" ? f.model : null;
   const periods = PLAN_PERIODS.map((p) => {
     const text = f.slots?.[p.slot]?.text ?? null;
+    const own = modelSlotWind(f.slots?.[p.slot]?.wind, wind ? wind.direction : null, wind ? wind.deg : null);
     return {
       key: p.key, label: p.label, sub: p.sub, hours: p.hours,
+      ...(own ? { wind: own } : {}),                       // the card's own wind row, when the model gave one; otherwise the day's NEA range
       title: weatherTitle(text), icon: weatherIcon(text), thundery: !!f.slots?.[p.slot]?.thundery,
       scope: f.slots?.[p.slot]?.source === "daily" ? "day" : null,   // the text is for the whole day, not for this period
       tide: showTide && typeof f.tide?.[p.key] === "string" && f.tide[p.key] ? f.tide[p.key] : null,
@@ -728,6 +755,9 @@ export function planDayView(payload, day, opts) {
     thunderNotice: base.thunderNotice,
     wind,
     periods,
+    // the outlook block for a day with hourly model wind, and the line that says where the wind came from
+    outlook: modelDay && modelDay.outlook && typeof modelDay.outlook === "object" ? modelDay.outlook : null,
+    modelNote: periods.some((p) => p.wind) && MODEL_NOTE[modelDay && modelDay.kind] ? MODEL_NOTE[modelDay.kind] : null,
     assessment: base.headline || base.pill ? { headline: base.headline, pill: base.pill } : null,
     summary: base.summary,
     small: base.small,

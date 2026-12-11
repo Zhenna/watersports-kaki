@@ -132,6 +132,33 @@ def model_wind(*, now: datetime, met: Optional[dict], fetched_at: Optional[datet
             "model_updated_at": _iso(updated), "fetched_at": _iso(fetched_at)}
 
 
+def best_window(values: dict, earliest: float, rule, bands, cfg: dict, pref: str) -> Optional[dict]:
+    """The window the preference picks from every 2-hour window that starts on or after `earliest` and finishes by 17:00,
+    rated with the same rule as everything else, whatever its band. None when no window can be made or rated."""
+    span = _good_span_kn(rule, bands, cfg)
+    k = ratings.KMH_PER_KN
+    best = None
+    n = int(round((LAST_START - earliest) / STEP_HOURS))
+    for i in range(n + 1):
+        s = earliest + i * STEP_HOURS
+        st = window_stats(values, s)
+        if st is None:
+            continue
+        r = ratings.rate_slot(kmh_low=st["min"] * k, kmh_high=st["max"] * k, average_kmh=st["avg"] * k,
+                              text=WIND_ONLY_TEXT, rule=rule, cfg=cfg, bands=bands)
+        if not r.get("rated"):
+            continue
+        key = (_score(pref, st["avg"], span), s)
+        if best is None or key < best[0]:
+            best = (key, s, st, r)
+    if best is None:
+        return None
+    _, s, st, r = best
+    return {"start_hour": s, "end_hour": s + WINDOW_HOURS, "start": _clock(s), "end": _clock(s + WINDOW_HOURS),
+            "avg_kn": round(st["avg"], 1), "max_kn": round(st["max"], 1),
+            "rating": {"band": r["band"], "label": r["label"], "reason": r["reason"]}}
+
+
 def _model_now(kn_by_hour: dict, now_h: float) -> Optional[float]:
     h = math.floor(now_h + 1e-9)
     if h not in kn_by_hour:
@@ -181,7 +208,6 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
     rule = ratings._wind_rule(rules, activity_slug, level)
     bands = ratings.bands_for(cfg, activity_slug, level) if ratings_on else None
     pref = preference_for(level)
-    k = ratings.KMH_PER_KN
 
     # The wind part. With no model and time still to go there is no wind outlook at all (day is None). Once the last start
     # has passed there is one, with no hours, because "no window left today" does not depend on the model.
@@ -200,28 +226,9 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
         elif past_last:
             reason = "none_left"
         else:
-            span = _good_span_kn(rule, bands, cfg)
-            best = None
-            n = int(round((LAST_START - earliest) / STEP_HOURS))
-            for i in range(n + 1):
-                s = earliest + i * STEP_HOURS
-                st = window_stats(values, s)
-                if st is None:
-                    continue
-                r = ratings.rate_slot(kmh_low=st["min"] * k, kmh_high=st["max"] * k, average_kmh=st["avg"] * k,
-                                      text=WIND_ONLY_TEXT, rule=rule, cfg=cfg, bands=bands)
-                if not r.get("rated"):
-                    continue
-                key = (_score(pref, st["avg"], span), s)
-                if best is None or key < best[0]:
-                    best = (key, s, st, r)
-            if best is None:
+            window = best_window(values, earliest, rule, bands, cfg, pref)
+            if window is None:
                 reason = "no_window"
-            else:
-                _, s, st, r = best
-                window = {"start_hour": s, "end_hour": s + WINDOW_HOURS, "start": _clock(s), "end": _clock(s + WINDOW_HOURS),
-                          "avg_kn": round(st["avg"], 1), "max_kn": round(st["max"], 1),
-                          "rating": {"band": r["band"], "label": r["label"], "reason": r["reason"]}}
     else:
         reason = problem
 
