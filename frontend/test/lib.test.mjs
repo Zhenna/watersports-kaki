@@ -4,7 +4,7 @@ import {
   degreesToCardinal, beaufortName, formatTimeSGT, agoText, levelFromQuery, isSafeHttpsUrl,
   upcomingDays, planSummary, formHint, SLOTS, forecastUrl, buildForecastView,
   catalogActivitiesUrl, catalogSpotsUrl, conditionsUrl, selectionFromQuery, pickOption,
-  errorMessage, buildView, buildAlert, pillLabel, notAssessed, STATUS_LABELS, forecastDates,
+  errorMessage, buildView, buildAlert, pillLabel, notAssessed, STATUS_LABELS, forecastDates, hourText,
 } from "../lib.js";
 
 const CONFIG = { API_BASE: "http://127.0.0.1:8000/" };
@@ -507,4 +507,79 @@ test("the dates that have a forecast are known, so the date row can mark them", 
 test("a station without its own direction is listed without one, never with a made-up one", () => {
   const v = buildView(TWO);
   assert.equal(v.wind.stations[1], "Marina Barrage (S108), 5.4 km away: 5.9 kn (10.9 km/h)");
+});
+
+
+// ---------- the model heading the Wind card ----------
+// source: "model" by default; pass null to leave it out. model: leave it out with undefined.
+const withModel = (model, source = "model") => {
+  const p = JSON.parse(JSON.stringify(TWO));
+  p.observations.wind.direction_station = { station_id: "S910", station_name: "East Coast Park Area G", distance_km: 4.7, selection: "mapped" };
+  if (source !== null) p.observations.wind.source = source;
+  if (model !== undefined) p.observations.wind.model = model;
+  return p;
+};
+const MODEL = { knots: 7.0, kmh: 13.0, hour: 15, from_deg: 69 };
+
+test("an hour of the day is written as the page writes times", () => {
+  assert.deepEqual([0, 9, 11, 12, 13, 15, 23].map(hourText), ["12am", "9am", "11am", "12pm", "1pm", "3pm", "11pm"]);
+  for (const bad of [24, -1, 1.5, "15", null, undefined, NaN]) assert.equal(hourText(bad), null, String(bad));
+});
+
+test("when the model heads the card: its knots, its hour, a Model tag, and the stations beside it", () => {
+  const v = buildView(withModel(MODEL));
+  assert.equal(v.headline, "Gentle breeze");
+  assert.match(v.windLine, /^7\.0 kn at 3pm \u00b7 From NNE \u00b7 32\u00b0$/);
+  assert.equal(v.windSource, "model");
+  assert.equal(v.stationsNow, "Stations now: 3.1 to 5.9 kn");
+  assert.match(v.modelNote, /forecast for 3pm/);
+  assert.match(v.modelNote, /not a reading at the spot/);
+  assert.match(v.modelNote, /Weather data from MET Norway\.$/);
+  assert.doesNotMatch(v.modelNote, /sheltered/, "what the stations are is said with the stations");
+  assert.equal(v.stationsNote, "The stations listed here are at sheltered sites, so they tend to read lower than the wind over the water. They are shown for comparison, and a gap between them and the model is expected. The direction is from East Coast Park Area G.");
+  assert.equal(v.wind.stations.length, 2, "every station is still listed");
+});
+
+test("the direction is still the stations' and the stations' range is not lost", () => {
+  const v = buildView(withModel(MODEL));
+  assert.equal(v.wind.directionShort, "From NNE \u00b7 32\u00b0");
+  assert.equal(v.wind.big, "3.1 to 5.9 kn");
+});
+
+test("without the model, the card is as it was", () => {
+  for (const p of [withModel(undefined, null), withModel(MODEL, "stations"), withModel(MODEL, null), withModel(undefined)]) {
+    const v = buildView(p);
+    assert.equal(v.headline, "Light air to light breeze");
+    assert.equal(v.windLine, "3.1 to 5.9 kn \u00b7 From NNE \u00b7 32\u00b0");
+    assert.equal(v.windSource, "stations");
+    assert.equal(v.stationsNow, null);
+    assert.equal(v.modelNote, null);
+    assert.equal(v.stationsNote, null, "the stations head the card here, so nothing says they read low");
+  }
+});
+
+test("a model value that does not add up is ignored and the stations head the card", () => {
+  const odd = [{ ...MODEL, knots: "7" }, { ...MODEL, knots: NaN }, { ...MODEL, knots: -1 }, { ...MODEL, knots: null },
+               { ...MODEL, hour: 24 }, { ...MODEL, hour: 1.5 }, { ...MODEL, hour: "15" }, { ...MODEL, hour: null }, null, "x", 7];
+  for (const m of odd) {
+    const v = buildView(withModel(m));
+    assert.equal(v.windSource, "stations", JSON.stringify(m));
+    assert.equal(v.headline, "Light air to light breeze");
+    assert.equal(v.stationsNow, null);
+    assert.equal(v.stationsNote, null);
+  }
+});
+
+test("the model's wind is named by the same Beaufort bands as the stations'", () => {
+  const name = (k) => buildView(withModel({ ...MODEL, knots: k })).headline;
+  assert.deepEqual([0.4, 2.4, 5.0, 8.0, 14.0, 20.0].map(name), ["Calm", "Light air", "Light breeze", "Gentle breeze", "Moderate breeze", "Fresh breeze"]);
+});
+
+test("with no station wind there is no model headline either: the card says wind is unavailable, as it does today", () => {
+  const p = withModel(MODEL);
+  p.observations.wind = null;
+  const v = buildView(p);
+  assert.equal(v.headline, null);
+  assert.equal(v.windLine, null);
+  assert.equal(v.windSource, "stations");
 });

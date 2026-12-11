@@ -219,12 +219,17 @@ export function outlookModel(o, opts = {}) {
   const thunder = thunderModel(o, nowHour);
   if (!wind && !thunder) return null;
   const alerts = [];
-  if (wind && wind.kind === "window") {
-    if (o.thunder && o.thunder.overlaps_window === true) alerts.push({ kind: "thunder", title: TEXT.overlapTitle, text: TEXT.overlapText });
-    const c = o.model_vs_measured;
-    if (c && c.differs === true && num(c.gap_kn)) {
-      alerts.push({ kind: "differs", title: TEXT.differTitle, text: `They are ${c.gap_kn.toFixed(1)} kn apart right now. Treat the wind window with caution.` });
-    }
+  const c = o.model_vs_measured;
+  const differs = !!(c && c.differs === true && num(c.gap_kn));
+  // When the model heads the card, the server says which hour it is (model_hour). The stations are at sheltered sites and read lower than
+  // the water, so a gap between them and the model is expected and there is no warning for it: "Sources and limits" explains it instead.
+  // Without model_hour (the stations head the card) the old warning, about the window, is as it always was.
+  const modelHeads = Number.isInteger(c && c.model_hour) && c.model_hour >= 0 && c.model_hour <= 23 && num(c.model_kn) && num(c.measured_kn);
+  if (wind && wind.kind === "window" && o.thunder && o.thunder.overlaps_window === true) {
+    alerts.push({ kind: "thunder", title: TEXT.overlapTitle, text: TEXT.overlapText });
+  }
+  if (differs && !modelHeads && wind && wind.kind === "window") {
+    alerts.push({ kind: "differs", title: TEXT.differTitle, text: `They are ${c.gap_kn.toFixed(1)} kn apart right now. Treat the wind window with caution.` });
   }
   const src = o.source && typeof o.source === "object" ? o.source : {};
   return {

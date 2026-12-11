@@ -65,6 +65,12 @@ export function beaufortName(knots) {
   return "Hurricane force";
 }
 
+// "3pm", "12pm", "9am". Only a whole hour of the day: anything else gives null, never a guess.
+export function hourText(h) {
+  if (!Number.isInteger(h) || h < 0 || h > 23) return null;
+  return `${h % 12 === 0 ? 12 : h % 12}${h >= 12 ? "pm" : "am"}`;
+}
+
 export function formatTimeSGT(iso) {
   if (!iso) return null;
   const d = new Date(iso);
@@ -332,6 +338,14 @@ export function stationLine(r) {
   return `${name}${dist}: ${kn(r.knots)} kn (${kn(r.kmh)} km/h)${from}${mapped}`;
 }
 
+// The model's wind, when the server says it heads the card and sent a usable value. Anything else keeps the stations.
+function modelWind(wind) {
+  const m = wind && wind.source === "model" ? wind.model : null;
+  if (!m || typeof m.knots !== "number" || !Number.isFinite(m.knots) || m.knots < 0) return null;
+  const at = hourText(m.hour);
+  return at ? { knots: m.knots, at } : null;
+}
+
 function windHeadline(wind) {
   const lo = beaufortName(wind.knots_min ?? wind.knots);
   const hi = beaufortName(wind.knots_max ?? wind.knots);
@@ -445,6 +459,7 @@ export function buildView(p) {
   const li = p?.observations?.lightning ?? null;
   const g = p?.guidance ?? {};
 
+  const model = modelWind(wind);
   let windView = null;
   if (wind) {
     const readings = wind.readings?.length
@@ -473,8 +488,18 @@ export function buildView(p) {
     spotName: p?.spot?.name ?? "",
     levelLabel: LEVEL_LABELS[p?.level] ?? EXTRA_LEVEL_LABELS[p?.level] ?? String(p?.level || ""),
     updated: formatTimeSGT(p?.generated_at),
-    headline: wind ? windHeadline(wind) : null,
-    windLine: windView ? `${windView.big} \u00b7 ${windView.directionShort}` : null,
+    headline: wind ? (model ? beaufortName(model.knots) : windHeadline(wind)) : null,
+    windLine: windView ? `${model ? `${kn(model.knots)} kn at ${model.at}` : windView.big} \u00b7 ${windView.directionShort}` : null,
+    // "model" when MET Norway's forecast for the nearest hour heads the card, and the stations stand beside it
+    windSource: model && windView ? "model" : "stations",
+    stationsNow: model && windView ? `Stations now: ${windView.big}` : null,
+    modelNote: model && windView
+      ? `The speed in the headline, and the range check, is MET Norway's forecast for ${model.at}: a model value for a grid square about 9 km wide, not a reading at the spot. Weather data from MET Norway.`
+      : null,
+    // Said under the station list, so it is read with the readings it explains. The stations are no longer the headline, and there is no warning when they differ.
+    stationsNote: model && windView
+      ? `The stations listed here are at sheltered sites, so they tend to read lower than the wind over the water. They are shown for comparison, and a gap between them and the model is expected.${wind.direction_station?.station_name ? ` The direction is from ${wind.direction_station.station_name}.` : ""}`
+      : null,
     wind: windView,
     windMessage: windView ? null : (p?.observations?.wind_message || "Wind data unavailable."),
     lightningCard: lightningCard(li, p?.spot?.name || "this spot"),

@@ -187,7 +187,12 @@ function renderWindPanel(v, ctx, om) {
   top.appendChild(tagrow);
   top.appendChild(el("p", "headline", v.headline || "Wind data unavailable"));
   top.appendChild(el("span", "pill", v.guidance.statusLabel));
-  if (v.windLine) top.appendChild(el("p", "windline", v.windLine));
+  if (v.windLine) {
+    const line = el("p", "windline", v.windLine);
+    if (v.windSource === "model") line.appendChild(el("span", "wl-src", "Model"));   // says where the headline speed comes from
+    top.appendChild(line);
+  }
+  if (v.stationsNow) top.appendChild(el("p", "wl-stations", v.stationsNow));          // the stations stand beside the model
   if (v.guidance.summary) top.appendChild(el("p", "summary", v.guidance.summary));
   if (!v.wind && v.windMessage) top.appendChild(el("p", "muted", v.windMessage));
   if (mid) fillWindOutlook(mid, om);
@@ -212,12 +217,14 @@ function renderWindPanel(v, ctx, om) {
     const ul = el("ul", "stations");
     for (const line of v.wind.stations) ul.appendChild(el("li", "small", line));
     sourceBox.appendChild(ul);
+    if (v.stationsNote) sourceBox.appendChild(el("p", "small note", v.stationsNote));   // why the readings sit below the model
     if (v.wind.observed) {
       const p = el("p", "small", v.wind.observed);
       if (v.wind.stale) p.appendChild(el("span", "tag", "Out of date"));
       sourceBox.appendChild(p);
     }
     if (v.wind.note) sourceBox.appendChild(el("p", "small note", v.wind.note));
+    if (v.modelNote) sourceBox.appendChild(el("p", "small note", v.modelNote));
   } else {
     sourceBox.appendChild(el("p", "small", v.windMessage));
   }

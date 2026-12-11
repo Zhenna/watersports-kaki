@@ -713,3 +713,58 @@ test("labels are centred on their hour, except the first and last, which stay in
 test("the publish script copies the new file", () => {
   assert.match(read("../../scripts/sync_app.sh"), /\bplan-card\.js outlook-card\.js expedition\.js\b/);
 });
+
+
+// ---------- the model heading the Wind card: the warning is about the value on the card ----------
+const shownCompare = (extra = {}) => ({ model_kn: 7.0, measured_kn: 3.0, gap_kn: 4.0, differs: true, model_hour: 15, ...extra });
+
+test("when the model heads the card there is no warning about the stations, with a window or without", () => {
+  const o = clone(LIVE);                                 // no window left
+  o.model_vs_measured = shownCompare();
+  const m = oc.outlookModel(o);
+  assert.equal(m.wind.kind, "left");
+  assert.deepEqual(m.alerts, [], "the stations are sheltered and read lower: a gap is expected, and Sources and limits says so");
+  const w = clone(WINDOW);
+  w.thunder.overlaps_window = false;
+  w.model_vs_measured = shownCompare({ gap_kn: 9, model_kn: 12.0 });
+  assert.deepEqual(oc.outlookModel(w).alerts, []);
+});
+
+test("the thunder alert is untouched, and nothing else is added beside it", () => {
+  const o = clone(WINDOW);
+  o.model_vs_measured = shownCompare();
+  const m = oc.outlookModel(o);
+  assert.deepEqual(m.alerts.map((a) => a.kind), ["thunder"]);
+  assert.equal(m.alerts[0].title, "Thunder forecast overlaps the wind window");
+});
+
+test("no text about the model differing from the stations is left in the card code", () => {
+  assert.equal(oc.TEXT.differShownTitle, undefined);
+  assert.ok(!/The model gives/.test(fs.readFileSync(new URL("../outlook-card.js", import.meta.url), "utf8")));
+});
+
+test("without model_hour the warning is the old one, and only with a window", () => {
+  const withWindow = oc.outlookModel(WINDOW);
+  assert.equal(withWindow.alerts[1].title, "The model and the measured wind differ");
+  assert.match(withWindow.alerts[1].text, /apart right now\. Treat the wind window with caution\./);
+  const o = clone(LIVE);
+  o.model_vs_measured = shownCompare({ model_hour: undefined });
+  assert.deepEqual(oc.outlookModel(o).alerts, []);
+});
+
+test("an hour or a value that does not add up gives the old warning with a window, and none without", () => {
+  for (const bad of [{ model_hour: 24 }, { model_hour: 1.5 }, { model_hour: "15" }, { model_hour: null }, { model_kn: "7" }, { measured_kn: null }]) {
+    const w = clone(WINDOW);
+    w.model_vs_measured = shownCompare(bad);
+    assert.equal(oc.outlookModel(w).alerts[1].title, "The model and the measured wind differ", JSON.stringify(bad));
+    const l = clone(LIVE);
+    l.model_vs_measured = shownCompare(bad);
+    assert.deepEqual(oc.outlookModel(l).alerts, [], JSON.stringify(bad));
+  }
+});
+
+test("no warning when the model and the stations agree", () => {
+  const o = clone(LIVE);
+  o.model_vs_measured = shownCompare({ model_kn: 3.5, gap_kn: 0.5, differs: false });
+  assert.deepEqual(oc.outlookModel(o).alerts, []);
+});
