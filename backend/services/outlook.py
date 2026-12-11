@@ -34,9 +34,11 @@ DIVERGE_KN = 3.0                         # model and measured wind this far apar
 MAX_FETCH_AGE = timedelta(hours=3)       # the forecast was last confirmed by MET longer ago than this: stale
 MAX_MODEL_AGE = timedelta(hours=12)      # the model run itself is older than this: stale
 WIND_ONLY_TEXT = "Wind only"             # a neutral weather word, so the rating looks at wind and nothing else
-# Which Good window to recommend: the calmest for kayaking and beginners, the one nearest the middle of the Good range
-# for intermediates, the windiest for advanced. Anything else (every kayaking level) prefers the calmest.
-PREFERENCE = {"advanced": "high", "intermediate": "mid"}
+# Which Good window to show: the strongest for kayaking (every kayaking level) and for advanced windsurfers, the one nearest
+# the middle of the Good range for intermediates. Anything else (the windsurfing beginner levels) prefers the calmest.
+# It is always a window rated Good: "strongest" means the windiest of those, never one outside the range.
+PREFERENCE = {"advanced": "high", "intermediate": "mid",
+              "no_cert": "high", "star_1": "high", "star_2": "high", "star_3_plus": "high"}
 
 PROVISIONAL_CHOICES = {
     "window_hours": WINDOW_HOURS, "step_hours": STEP_HOURS, "first_hour": DAY_START, "last_hour": DAY_END,

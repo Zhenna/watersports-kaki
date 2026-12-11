@@ -139,10 +139,19 @@ class TestTheRealForecastForTomorrow(unittest.TestCase):
         self.assertEqual([h["kn"] for h in out["day"]["hours"]], [3.7, 3.1, 2.3, 4.7, 7.2, 6.6, 4.9, 4.9, 4.7])
         self.assertEqual(out["day"]["first_hour"], 9)
 
-    def test_kayaking_gets_its_calmest_window(self):
-        w = self.run_for("kayak", "star_1")["window"]
-        self.assertEqual((w["start"], w["end"], w["avg_kn"], w["max_kn"]), ("09:30", "11:30", 2.9, 3.5))
+    def test_kayaking_gets_its_strongest_good_window(self):
+        out = self.run_for("kayak", "star_1")
+        w = out["window"]
+        self.assertEqual(out["preference"], "high")
         self.assertEqual((w["rating"]["band"], w["rating"]["label"]), ("good", "Good on average wind"))
+        # the windiest Good window by brute force, with the real rule: this one has the highest average of them all
+        good = oracle({h["hour"]: h["kn"] for h in out["day"]["hours"]}, "star_1", "kayak", 9.0)
+        want = max(good, key=lambda g: (round(g[1], 6), -g[0]))
+        self.assertEqual(w["start_hour"], want[0])
+        self.assertAlmostEqual(w["avg_kn"], want[1], delta=0.06)
+        # and it is stronger than the calmest Good window, which this forecast used to give (09:30 to 11:30, 2.9 kn)
+        self.assertGreater(w["avg_kn"], 2.9)
+        self.assertGreater(w["start_hour"], 9.5)
 
     def test_a_windsurf_beginner_gets_a_good_window_that_is_not_too_light(self):
         w = self.run_for("windsurf", "beginner")["window"]
@@ -220,8 +229,30 @@ class TestChoosingTheWindow(unittest.TestCase):
         self.assertEqual(advanced["start"], "15:00")
 
     def test_the_preference_by_level(self):
-        self.assertEqual([o.preference_for(x) for x in ("beginner", "never_tried", "star_1", "no_cert", "intermediate", "advanced")],
-                         ["low", "low", "low", "low", "mid", "high"])
+        self.assertEqual([o.preference_for(x) for x in ("beginner", "never_tried", "intermediate", "advanced")],
+                         ["low", "low", "mid", "high"])
+        self.assertEqual([o.preference_for(x) for x in ("no_cert", "star_1", "star_2", "star_3_plus")], ["high"] * 4,
+                         "every kayaking level gets the strongest Good window")
+        self.assertEqual(o.preference_for("something_new"), "low", "an unknown level still prefers the calmest")
+
+    def test_the_provisional_choices_list_the_kayaking_levels_too(self):
+        by_level = o.PROVISIONAL_CHOICES["preference_by_level"]
+        self.assertEqual(by_level["star_2"], "high")
+        self.assertEqual(by_level["default"], "low")
+
+    def test_on_a_rising_day_kayaking_takes_the_windiest_good_window_and_a_windsurf_beginner_the_calmest(self):
+        kn = {9: 2.0, 10: 2.5, 11: 3.0, 12: 3.5, 13: 4.0, 14: 4.5, 15: 5.0, 16: 5.5, 17: 6.0}      # no two windows tie
+        key = lambda g: (round(g[1], 6), -g[0])
+        good = oracle(kn, "star_1", "kayak", 9.0)
+        self.assertGreater(len(good), 2)
+        kayak = build(kn, level="star_1", slug="kayak")["window"]
+        self.assertEqual(kayak["start_hour"], max(good, key=key)[0])
+        self.assertGreater(kayak["avg_kn"], min(good, key=key)[1])
+        self.assertEqual(kayak["rating"]["band"], "good")
+        windsurf = oracle(kn, "beginner", "windsurf", 9.0)
+        self.assertTrue(windsurf)
+        beginner = build(kn, level="beginner", slug="windsurf")["window"]
+        self.assertEqual(beginner["start_hour"], min(windsurf, key=key)[0], "a windsurf beginner still gets the calmest Good window")
 
     def test_only_a_good_window_is_ever_recommended(self):
         for slug, level in (("kayak", "star_1"), ("windsurf", "beginner"), ("windsurf", "intermediate"), ("windsurf", "advanced")):
