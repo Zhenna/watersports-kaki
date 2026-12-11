@@ -499,6 +499,79 @@ class TestThunderAndComparison(unittest.TestCase):
         self.assertAlmostEqual(build(kn, now=at(13, 30), measured_kn=0.0)["model_vs_measured"]["model_kn"], 13.5, places=1)
 
 
+
+class TestModelWind(unittest.TestCase):
+    """MET Norway's wind for the hour nearest now, to head the Wind card when the model drives it."""
+
+    KN = {9: 3.0, 10: 3.2, 11: 3.4, 12: 3.6, 13: 3.8, 14: 3.5, 15: 7.0, 16: 7.4, 17: 6.2}
+
+    def mw(self, now, kn=None, **kw):
+        kn = self.KN if kn is None else kn
+        args = dict(now=now, met=met_from({h: v for h, v in kn.items() if h >= now.hour}), fetched_at=now - timedelta(minutes=10))
+        args.update(kw)
+        return o.model_wind(**args)
+
+    def test_it_is_the_value_for_the_nearest_hour(self):
+        self.assertEqual((self.mw(at(14, 10))["hour"], self.mw(at(14, 10))["kn"]), (14, 3.5))
+        self.assertEqual(self.mw(at(14, 29))["hour"], 14)
+        self.assertEqual((self.mw(at(14, 30))["hour"], self.mw(at(14, 30))["kn"]), (15, 7.0))        # half past rounds to the next hour
+        self.assertEqual((self.mw(at(14, 58))["hour"], self.mw(at(14, 58))["kn"]), (15, 7.0))
+        self.assertEqual((self.mw(at(16, 46))["hour"], self.mw(at(16, 46))["kn"]), (17, 6.2))
+
+    def test_it_is_never_a_blend_of_two_hours(self):
+        for now in (at(14, 5), at(14, 20), at(14, 40), at(14, 55)):
+            self.assertIn(self.mw(now)["kn"], (3.5, 7.0), now)
+
+    def test_it_carries_the_speed_in_km_h_for_the_rating_and_the_direction(self):
+        out = self.mw(at(14, 58))
+        self.assertAlmostEqual(out["kmh"], 7.0 * K)
+        self.assertEqual(out["from_deg"], 90)
+        json.dumps(out)
+        self.assertTrue(out["fetched_at"].endswith("+08:00"))
+        self.assertTrue(out["model_updated_at"].endswith("+08:00"))
+
+    def test_only_the_hours_the_outlook_covers(self):
+        wide = {**self.KN, 6: 2.0, 7: 2.2, 8: 2.5, 18: 5.0, 19: 5.1}          # the feed does have hours outside 9 to 5
+        self.assertIsNone(self.mw(at(7, 50), kn=wide))                                # nearest hour is 8
+        self.assertIsNone(self.mw(at(8, 10), kn=wide))                                # nearest hour is 8
+        self.assertEqual(self.mw(at(8, 40), kn=wide)["hour"], 9)                      # nearest hour is 9
+        self.assertEqual(self.mw(at(17, 20), kn=wide)["hour"], 17)
+        self.assertIsNone(self.mw(at(17, 31), kn=wide))                               # nearest hour is 18
+        self.assertIsNone(self.mw(at(19, 0), kn=wide))
+
+    def test_an_hour_the_forecast_does_not_have_is_none(self):
+        kn = {h: v for h, v in self.KN.items() if h != 15}
+        self.assertIsNone(self.mw(at(14, 58), kn=kn))
+
+    def test_an_old_forecast_is_none(self):
+        now = at(14, 58)
+        self.assertIsNone(self.mw(now, fetched_at=now - timedelta(hours=3, minutes=1)))
+        self.assertIsNotNone(self.mw(now, fetched_at=now - timedelta(hours=3)))
+        self.assertIsNone(self.mw(now, fetched_at=None))
+        old = met_from({h: v for h, v in self.KN.items() if h >= 14},
+                       updated=(now - timedelta(hours=12, minutes=1)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        self.assertIsNone(self.mw(now, met=old))
+
+    def test_no_forecast_is_none(self):
+        self.assertIsNone(self.mw(at(14, 58), met=None))
+        self.assertIsNone(self.mw(at(14, 58), met={"points": [], "model_updated_at": None}))
+
+    def test_the_comparison_uses_the_value_the_card_shows_when_the_model_heads_it(self):
+        now = at(14, 58)
+        kn = {h: 3.5 if h == 14 else 7.0 for h in range(9, 18)}
+        shown = build(kn, now=now, level="beginner", measured_kn=3.0, compare_model_kn=7.0, compare_model_hour=15)["model_vs_measured"]
+        self.assertEqual(shown, {"model_kn": 7.0, "measured_kn": 3.0, "gap_kn": 4.0, "differs": True, "model_hour": 15})
+
+    def test_without_the_card_value_the_comparison_is_as_it_was(self):
+        now = at(14, 58)
+        kn = {h: 3.5 if h == 14 else 7.0 for h in range(9, 18)}
+        plain = build(kn, now=now, level="beginner", measured_kn=3.0)["model_vs_measured"]
+        self.assertNotIn("model_hour", plain)
+        self.assertEqual(plain["model_kn"], 6.9)                                     # between 14:00 and 15:00, as before
+        half = build(kn, now=now, level="beginner", measured_kn=3.0, compare_model_kn=7.0)["model_vs_measured"]
+        self.assertEqual(half, plain, "a value with no hour is ignored: the hour is what says where it came from")
+
+
 class TestPayload(unittest.TestCase):
     def test_it_can_be_sent_as_json_and_carries_the_source_and_the_choices(self):
         out = build(FULL, level="beginner", thunder=PM_THUNDER, nowcast={"area": "x"}, measured_kn=5.0)

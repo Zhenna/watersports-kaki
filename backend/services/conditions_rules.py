@@ -180,6 +180,7 @@ def evaluate(
     include_lightning: bool = True,
     reading_subject: str = "Nearby stations report",
     reading_all: str = "all ",
+    single_subject: str = "Wind is",
 ) -> Assessment:
     sectors = sectors or []
     flags: list = []
@@ -270,7 +271,7 @@ def evaluate(
             multi = len(readings) > 1
             w_txt = _wind_text(min(readings), max(readings))
             rng = f"{lo:g} to {hi:g} km/h" if lo is not None and hi is not None else "no stated range"
-            subject = reading_subject if multi else "Wind is"
+            subject = reading_subject if multi else single_subject
             all_ = reading_all if multi else ""
             lvl = f"{level.replace('_', ' ')} {activity_slug}"
             kinds = {

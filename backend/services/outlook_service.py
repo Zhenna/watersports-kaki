@@ -10,16 +10,64 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Optional
 
 from services import forecast, met_hourly, nea_nowcast, outlook
+from services.conditions_rules import WIND_STALE_MIN, WindReading
 
 log = logging.getLogger(__name__)
 
 
 def enabled(settings_obj) -> bool:
     return bool(getattr(settings_obj, "WSK_HOURLY_OUTLOOK", False))
+
+
+def model_drives_wind(settings_obj) -> bool:
+    """True only with the outlook on AND WSK_WIND_SOURCE set to "model". Anything else keeps the stations, as always."""
+    return enabled(settings_obj) and str(getattr(settings_obj, "WSK_WIND_SOURCE", "stations") or "").strip().lower() == "model"
+
+
+def model_wind_from_feeds(feeds: Optional[dict], now: Optional[datetime] = None) -> Optional[dict]:
+    """MET Norway's wind for the nearest hour, from the feeds already fetched, or None. Never raises."""
+    if feeds is None:
+        return None
+    try:
+        met_result = feeds.get("met")
+        if not met_result:
+            return None
+        return outlook.model_wind(now=now or datetime.now(timezone.utc), met=met_hourly.parse_met(met_result["raw"]),
+                                  fetched_at=met_result["fetched_at"])
+    except Exception:
+        log.warning("could not read the model's wind", exc_info=True)
+        return None
+
+
+def observation_with_model(obs, model: Optional[dict]):
+    """The observation the RATING uses when the model drives the wind: the model's speed in place of the stations'. The
+    direction stays the stations', and the stations still stand in the payload as facts. With no model, or with no stations
+    reporting (none, or none fresh), the observation is returned as it was, so the card behaves exactly as it does today and a
+    station outage is never covered up by the model.
+    The model's freshness was decided in outlook.model_wind, so the rating is given a reading of age 0, not the distance
+    from now to the forecast hour (which can be 30 minutes, and the rating fails closed after 15)."""
+    if not model or obs is None or obs.wind_kmh is None:
+        return obs
+    if obs.wind_age_min is None or obs.wind_age_min > WIND_STALE_MIN:
+        return obs                                       # the stations are not reporting: the model does not cover for them
+    return replace(obs, wind_kmh=model["kmh"], wind_readings=[WindReading(kmh=model["kmh"])], wind_age_min=0.0)
+
+
+def add_model_wind(payload: dict, model: Optional[dict]) -> bool:
+    """Puts the model's value in payload["observations"]["wind"]["model"], beside the stations' readings, and says it heads
+    the card. Does nothing without a model or without a station wind block. Returns whether it did."""
+    wind = (payload.get("observations") or {}).get("wind") if isinstance(payload, dict) else None
+    if not model or not isinstance(wind, dict):
+        return False
+    wind["model"] = {"knots": model["kn"], "kmh": round(model["kmh"], 1), "hour": model["hour"], "from_deg": model["from_deg"],
+                     "model_updated_at": model["model_updated_at"], "fetched_at": model["fetched_at"]}
+    wind["source"] = "model"
+    return True
 
 
 async def fetch_feeds(on: bool, lat: float, lng: float, *, met_cache, forecast_cache, met_feed, get_24h, get_two_hour) -> Optional[dict]:
@@ -51,7 +99,8 @@ def measured_knots(payload: dict) -> Optional[float]:
 
 
 def add_outlook(payload: dict, feeds: Optional[dict], *, lat: float, lng: float, region: Optional[str], rules, activity_slug: str,
-                level: str, wind_dependent: bool, publish: bool, now: Optional[datetime] = None) -> None:
+                level: str, wind_dependent: bool, publish: bool, now: Optional[datetime] = None,
+                model: Optional[dict] = None) -> None:
     """Adds payload["outlook"] in place. Does nothing when the switch is off (feeds is None) or the activity does not
     depend on wind. Never raises."""
     if feeds is None or not wind_dependent:
@@ -65,7 +114,8 @@ def add_outlook(payload: dict, feeds: Optional[dict], *, lat: float, lng: float,
         payload["outlook"] = outlook.build_outlook(
             now=now, met=met, fetched_at=met_result["fetched_at"] if met_result else None,
             thunder=forecast.today_thunder(h24, region, now), nowcast=nea_nowcast.nowcast_for_spot(two, lat, lng, now),
-            rules=rules, activity_slug=activity_slug, level=level, publish=publish, measured_kn=measured_knots(payload))
+            rules=rules, activity_slug=activity_slug, level=level, publish=publish, measured_kn=measured_knots(payload),
+            compare_model_kn=model["kn"] if model else None, compare_model_hour=model["hour"] if model else None)
     except Exception:
         log.warning("could not build the outlook", exc_info=True)
         payload["outlook"] = {"available": False, "reason": "error"}

@@ -105,6 +105,33 @@ def _overlaps_thunder(start: float, end: float, thunder: dict) -> bool:
     return any(s["thundery"] and start < s["end_hour"] and end > s["start_hour"] for s in thunder.get("slots", []))
 
 
+def model_wind(*, now: datetime, met: Optional[dict], fetched_at: Optional[datetime]) -> Optional[dict]:
+    """MET Norway's wind for the hour nearest now, to head the Wind card when the model drives it. None when it cannot be
+    trusted or does not cover the hour: no forecast, a forecast fetched more than 3 hours ago, a model run older than 12 hours,
+    or a time outside the hours the outlook covers (09:00 to 17:00). The caller then keeps the stations, as always.
+
+    It is a model value for an hour, never a reading, so it carries its hour. It is not blended between two hours: a blend
+    would show a wind that no forecast hour says. Freshness is decided here, once, and the rating is then given a fresh reading."""
+    if not met or not met.get("points"):
+        return None
+    now = now.astimezone(timezone.utc)
+    local = now.astimezone(SGT)
+    updated = met.get("model_updated_at")
+    if fetched_at is None or now - fetched_at > MAX_FETCH_AGE or (updated is not None and now - updated > MAX_MODEL_AGE):
+        return None
+    hour = int(math.floor(local.hour + local.minute / 60 + local.second / 3600 + 0.5))
+    if not DAY_START <= hour <= DAY_END:
+        return None
+    detail = hourly_values(met["points"], local.date()).get(hour)
+    kn = detail.get("kn") if detail else None
+    if isinstance(kn, bool) or not isinstance(kn, (int, float)) or not math.isfinite(kn) or kn < 0:
+        return None
+    deg = detail.get("from_deg")
+    return {"hour": hour, "kn": round(kn, 1), "kmh": kn * ratings.KMH_PER_KN,
+            "from_deg": round(deg) if isinstance(deg, (int, float)) and not isinstance(deg, bool) and math.isfinite(deg) else None,
+            "model_updated_at": _iso(updated), "fetched_at": _iso(fetched_at)}
+
+
 def _model_now(kn_by_hour: dict, now_h: float) -> Optional[float]:
     h = math.floor(now_h + 1e-9)
     if h not in kn_by_hour:
@@ -118,7 +145,8 @@ def _model_now(kn_by_hour: dict, now_h: float) -> Optional[float]:
 
 def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[datetime], thunder: Optional[dict],
                   nowcast: Optional[dict], rules, activity_slug: str, level: str, publish: bool,
-                  measured_kn: Optional[float] = None, cfg: Optional[dict] = None) -> dict:
+                  measured_kn: Optional[float] = None, cfg: Optional[dict] = None,
+                  compare_model_kn: Optional[float] = None, compare_model_hour: Optional[int] = None) -> dict:
     """The outlook block for the conditions payload. met is the output of met_hourly.parse_met.
 
     The wind part and the thunder part stand on their own. The wind part needs a model we trust, except once the last
@@ -205,12 +233,19 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
     if day is None and not thunder.get("known") and nowcast is None:
         return {"available": False, "reason": problem or "no_forecast"}
 
+    # What the model says is compared with the stations. When the model heads the card, it is the very value the card shows
+    # (the nearest hour's, with that hour), so the warning and the headline cannot disagree. Otherwise it is the model's
+    # value for this minute, between two hours.
     compare = None
-    model_now = _model_now(values, now_h)
+    shown = (isinstance(compare_model_kn, (int, float)) and not isinstance(compare_model_kn, bool) and math.isfinite(compare_model_kn)
+             and isinstance(compare_model_hour, int) and not isinstance(compare_model_hour, bool))
+    model_now = compare_model_kn if shown else _model_now(values, now_h)
     if model_now is not None and isinstance(measured_kn, (int, float)) and math.isfinite(measured_kn):
         gap = abs(model_now - measured_kn)
         compare = {"model_kn": round(model_now, 1), "measured_kn": round(measured_kn, 1), "gap_kn": round(gap, 1),
                    "differs": gap >= DIVERGE_KN}
+        if shown:
+            compare["model_hour"] = compare_model_hour
 
     return {
         "available": True,

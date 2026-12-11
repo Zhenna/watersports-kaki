@@ -11,7 +11,7 @@ from types import SimpleNamespace
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from services import met_hourly, outlook_service as svc  # noqa: E402
-from services.conditions_rules import Rule  # noqa: E402
+from services.conditions_rules import Observation, Rule, WindReading, evaluate  # noqa: E402
 from services.feed_cache import FeedCache  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures"
@@ -208,6 +208,137 @@ class TestLogEntries(unittest.TestCase):
         odd = svc.log_entries(self.feeds(two={"data": "nope"}, two_info=self.info()))
         entry = [e for e in odd if e["feed"] == "two-hr-forecast"][0]
         self.assertEqual((entry["ok"], entry["error"]), (False, "response shape not recognised"))
+
+
+MODEL = {"hour": 15, "kn": 7.0, "kmh": 7.0 * 1.852, "from_deg": 69,
+         "model_updated_at": "2026-12-11T08:20:00+08:00", "fetched_at": "2026-12-11T14:50:00+08:00"}
+BEGINNER = [Rule("windsurf", "beginner", "wind_speed_kmh", 8, 20, "draft-1")]
+
+
+def stations_obs(age=6.0, kmh=(6.7, 5.4, 3.5), from_deg=123.0):
+    return Observation(wind_kmh=kmh[0], wind_readings=[WindReading(kmh=k) for k in kmh], wind_from_deg=from_deg, wind_age_min=age)
+
+
+class TestModelDrivesWind(unittest.TestCase):
+    def test_only_with_the_outlook_on_and_the_setting_set_to_model(self):
+        on = lambda src: SimpleNamespace(WSK_HOURLY_OUTLOOK=True, WSK_WIND_SOURCE=src)
+        self.assertTrue(svc.model_drives_wind(on("model")))
+        self.assertTrue(svc.model_drives_wind(on("  Model ")))
+        for src in ("stations", "", "something", None):
+            self.assertFalse(svc.model_drives_wind(on(src)), src)
+        self.assertFalse(svc.model_drives_wind(SimpleNamespace(WSK_HOURLY_OUTLOOK=True)))                # the setting is missing
+        self.assertFalse(svc.model_drives_wind(SimpleNamespace(WSK_HOURLY_OUTLOOK=False, WSK_WIND_SOURCE="model")))   # the outlook is off
+        self.assertFalse(svc.model_drives_wind(None))
+
+
+class TestObservationWithModel(unittest.TestCase):
+    def test_the_model_takes_the_speed_and_the_stations_keep_the_direction(self):
+        obs = stations_obs()
+        out = svc.observation_with_model(obs, MODEL)
+        self.assertIsNot(out, obs)
+        self.assertAlmostEqual(out.wind_kmh, MODEL["kmh"])
+        self.assertEqual([r.kmh for r in out.wind_readings], [MODEL["kmh"]])
+        self.assertEqual(out.wind_age_min, 0.0)
+        self.assertEqual(out.wind_from_deg, 123.0)                      # the stations' direction, not the model's
+
+    def test_the_stations_are_left_as_they_were(self):
+        obs = stations_obs()
+        svc.observation_with_model(obs, MODEL)
+        self.assertEqual((obs.wind_kmh, len(obs.wind_readings), obs.wind_age_min), (6.7, 3, 6.0))
+
+    def test_with_no_model_nothing_changes(self):
+        obs = stations_obs()
+        self.assertIs(svc.observation_with_model(obs, None), obs)
+
+    def test_with_no_stations_nothing_changes(self):
+        obs = Observation(wind_kmh=None, wind_readings=[], wind_age_min=None)
+        self.assertIs(svc.observation_with_model(obs, MODEL), obs)
+
+    def test_stations_that_are_not_reporting_are_not_covered_for(self):
+        for age in (None, 15.1, 40):
+            obs = stations_obs(age=age)
+            self.assertIs(svc.observation_with_model(obs, MODEL), obs, age)
+        self.assertIsNot(svc.observation_with_model(stations_obs(age=15), MODEL), None)
+        self.assertEqual(svc.observation_with_model(stations_obs(age=15), MODEL).wind_age_min, 0.0)
+
+
+class TestTheRatingFollowsTheModel(unittest.TestCase):
+    def test_the_same_afternoon_rated_on_the_stations_and_on_the_model(self):
+        stations = evaluate("windsurf", "beginner", stations_obs(), BEGINNER, sectors=[])
+        model = evaluate("windsurf", "beginner", svc.observation_with_model(stations_obs(), MODEL), BEGINNER, sectors=[],
+                         single_subject="The forecast model gives")
+        self.assertEqual((stations.wind_status, stations.wind_position), ("outside", "below"))     # 3.5 to 6.7 km/h: under 8
+        self.assertEqual((model.wind_status, model.wind_position), ("within", "within"))           # 7.0 kn is 13.0 km/h
+        self.assertTrue(model.wind_summary.startswith("The forecast model gives 13.0 km/h (7.0 knots), within the WSK reference range of 8 to 20 km/h for beginner windsurf"), model.wind_summary)
+
+    def test_without_the_wording_it_would_say_wind_is(self):
+        plain = evaluate("windsurf", "beginner", svc.observation_with_model(stations_obs(), MODEL), BEGINNER, sectors=[])
+        self.assertTrue(plain.wind_summary.startswith("Wind is 13.0 km/h"), plain.wind_summary)
+
+    def test_a_model_value_that_is_too_strong_is_outside_too(self):
+        strong = dict(MODEL, kn=14.0, kmh=14.0 * 1.852)
+        out = evaluate("windsurf", "beginner", svc.observation_with_model(stations_obs(), strong), BEGINNER, sectors=[],
+                       single_subject="The forecast model gives")
+        self.assertEqual((out.wind_status, out.wind_position), ("outside", "above"))
+
+    def test_stations_that_are_not_reporting_still_fail_closed(self):
+        stale = svc.observation_with_model(stations_obs(age=40), MODEL)
+        out = evaluate("windsurf", "beginner", stale, BEGINNER, sectors=[])
+        self.assertEqual(out.wind_status, "unavailable")
+
+
+class TestAddModelWind(unittest.TestCase):
+    def test_it_goes_beside_the_stations_and_says_it_heads_the_card(self):
+        p = payload((3.6, 2.9, 1.9))
+        before = json.dumps(p["observations"]["wind"]["readings"], sort_keys=True)
+        self.assertTrue(svc.add_model_wind(p, MODEL))
+        w = p["observations"]["wind"]
+        self.assertEqual(w["source"], "model")
+        self.assertEqual(w["model"], {"knots": 7.0, "kmh": 13.0, "hour": 15, "from_deg": 69,
+                                      "model_updated_at": MODEL["model_updated_at"], "fetched_at": MODEL["fetched_at"]})
+        self.assertEqual(json.dumps(w["readings"], sort_keys=True), before)          # the stations' readings are untouched
+        json.dumps(p)
+
+    def test_nothing_without_a_model_or_a_station_block(self):
+        p = payload()
+        before = json.dumps(p, sort_keys=True)
+        self.assertFalse(svc.add_model_wind(p, None))
+        self.assertEqual(json.dumps(p, sort_keys=True), before)
+        for bad in ({}, {"observations": {}}, {"observations": {"wind": None}}, None):
+            self.assertFalse(svc.add_model_wind(bad, MODEL))
+
+    def test_the_outlook_compares_against_the_model_value_the_card_shows(self):
+        k, _ = kit()
+        feeds = run(svc.fetch_feeds(True, *SPOT, **k))
+        p = payload()                                                             # stations 4.5 and 4.7: a mean of 4.6
+        svc.add_outlook(p, feeds, lat=SPOT[0], lng=SPOT[1], region="east", rules=RULES, activity_slug="kayak", level="star_1",
+                        wind_dependent=True, publish=True, now=NOW, model=dict(MODEL, kn=9.0, hour=17))
+        self.assertEqual(p["outlook"]["model_vs_measured"], {"model_kn": 9.0, "measured_kn": 4.6, "gap_kn": 4.4, "differs": True, "model_hour": 17})
+
+    def test_without_a_model_the_comparison_is_as_it_was(self):
+        k, _ = kit()
+        feeds = run(svc.fetch_feeds(True, *SPOT, **k))
+        p = payload()
+        svc.add_outlook(p, feeds, lat=SPOT[0], lng=SPOT[1], region="east", rules=RULES, activity_slug="kayak", level="star_1",
+                        wind_dependent=True, publish=True, now=NOW)
+        self.assertNotIn("model_hour", p["outlook"]["model_vs_measured"])
+
+
+class TestModelWindFromTheFeeds(unittest.TestCase):
+    def test_the_real_sample_at_16_46_gives_the_5pm_value(self):
+        k, _ = kit()
+        feeds = run(svc.fetch_feeds(True, *SPOT, **k))
+        out = svc.model_wind_from_feeds(feeds, NOW)
+        self.assertEqual((out["hour"], out["kn"]), (17, 4.7))                    # the sample has 4.7 kn at 16:00 and at 17:00
+        self.assertAlmostEqual(out["kmh"], 4.7 * 1.852, places=1)
+
+    def test_no_feeds_no_forecast_or_a_broken_one_is_none_and_never_an_error(self):
+        k, _ = kit()
+        feeds = run(svc.fetch_feeds(True, *SPOT, **k))
+        self.assertIsNone(svc.model_wind_from_feeds(None, NOW))
+        self.assertIsNone(svc.model_wind_from_feeds(dict(feeds, met=None), NOW))
+        self.assertIsNone(svc.model_wind_from_feeds(dict(feeds, met={"raw": {"nonsense": 1}, "fetched_at": NOW}), NOW))
+        self.assertIsNone(svc.model_wind_from_feeds(dict(feeds, met={"raw": fixture("met_pasir_ris.json"), "fetched_at": "x"}), NOW))
 
 
 if __name__ == "__main__":

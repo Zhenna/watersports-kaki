@@ -79,9 +79,15 @@ async def spot_conditions(
         wind, direction, lightning, ctx.lat, ctx.lng,
         preferred_station_id=ctx.nea_station_id,
     )
+    # With WSK_WIND_SOURCE=model, MET Norway's value for the nearest hour is the wind the rating uses and the card shows, and
+    # the stations stand beside it. With the setting off, no model, or no stations to compare it with, nothing changes.
+    model = outlook_service.model_wind_from_feeds(outlook_feeds) if outlook_service.model_drives_wind(settings) else None
+    rated_obs = outlook_service.observation_with_model(obs, model)
+    model = model if rated_obs is not obs else None
     assessment = evaluate(
-        ctx.activity_slug, level, obs, ctx.rules,
+        ctx.activity_slug, level, rated_obs, ctx.rules,
         wind_dependent=ctx.wind_dependent, sectors=ctx.sectors,
+        single_subject="The forecast model gives" if model else "Wind is",
     )
     publish = preview or provisional or assessment.review_status != "unreviewed"
 
@@ -99,6 +105,7 @@ async def spot_conditions(
         # Same gate as the guidance: a draft shoreline is shown only while provisional guidance is on.
         spot["launch_point"] = ctx.launch_point
     payload = build_payload(spot, ctx.activity_slug, level, obs, meta, assessment, publish)
+    outlook_service.add_model_wind(payload, model)      # the station readings above stay as they are, as facts
     tide = build_tide_block(tide_table, tide_info)
     payload["observations"]["tide"] = tide
     payload["observations"]["tide_message"] = None if tide else "Tide data unavailable."
@@ -112,7 +119,7 @@ async def spot_conditions(
     # The hourly wind outlook: only with the switch on, rated under the same gate as the guidance. Never raises.
     outlook_service.add_outlook(
         payload, outlook_feeds, lat=ctx.lat, lng=ctx.lng, region=ctx.forecast_region, rules=ctx.rules,
-        activity_slug=ctx.activity_slug, level=level, wind_dependent=ctx.wind_dependent, publish=publish)
+        activity_slug=ctx.activity_slug, level=level, wind_dependent=ctx.wind_dependent, publish=publish, model=model)
 
     t3 = time.perf_counter()
     response.headers["Server-Timing"] = (
