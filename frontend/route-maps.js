@@ -117,6 +117,52 @@ export const ROUTE_MAPS = {
     labels: [["Pulau Ubin", 227, 139, 16], ["Pulau Ketam", 155, 305, 13], ["Pasir Ris", 217, 419, 15], ["Serangoon Harbour", 348, 192, 13]],
     alt: "Conceptual route map, not to scale: a loop from Pasir Ris round Pulau Ubin and back, with the wind shown by moving arrows",
   },
+  "sembawang-round-pulau-seletar": {
+    viewBox: [547, 360],
+    land: [
+      { kind: "island", points: [[431, 171], [419, 168], [404, 174], [389, 187], [379, 204], [367, 222], [364, 240], [375, 245], [386, 248], [400, 244], [415, 233], [430, 217], [434, 199], [432, 186]] },
+      // the coast reaches far past the frame on every side, so turning it never leaves a gap in a corner
+      { kind: "coast", points: [[-848, 165], [-127, 166], [17, 167], [151, 167], [228, 167], [278, 175], [315, 204], [336, 251], [351, 279], [342, 311], [328, 351], [316, 390], [314, 402], [324, 399], [338, 359], [353, 317], [370, 280], [412, 270], [460, 250], [499, 209], [510, 157], [493, 100], [544, 39], [1153, -340], [1695, 495], [56, 1559]] },
+    ],
+    points: { A: [151, 167], _w1: [246, 151], _w2: [326, 208], _w3: [377, 267], _w4: [456, 227], _w5: [445, 149], _w6: [380, 170], _w7: [245, 142] },
+    legs: [
+      { from: "A", to: "_w1", c1: [167, 164], c2: [217, 144] },
+      { from: "_w1", to: "_w2", c1: [275, 158], c2: [304, 189] },
+      { from: "_w2", to: "_w3", c1: [348, 227], c2: [355, 264] },
+      { from: "_w3", to: "_w4", c1: [399, 270], c2: [445, 247] },
+      { from: "_w4", to: "_w5", c1: [467, 207], c2: [458, 158] },
+      { from: "_w5", to: "_w6", c1: [432, 140], c2: [413, 171] },
+      { from: "_w6", to: "_w7", c1: [347, 169], c2: [283, 142] },
+      { from: "_w7", to: "A", c1: [207, 142], c2: [167, 163] },
+    ],
+    labels: [["Pulau Seletar", 402, 210, 13], ["Sembawang", 129, 253, 15], ["Johor Strait", 172, 80, 13]],
+    alt: "Conceptual route map, not to scale: a loop from the Sembawang pier along the coast and round Pulau Seletar, with the wind shown by moving arrows",
+  },
+  "sembawang-sungei-khatib-bongsu": {
+    viewBox: [547, 360],
+    land: [
+      { kind: "island", points: [[398, 147], [388, 144], [376, 149], [363, 160], [355, 174], [345, 188], [343, 203], [352, 208], [361, 210], [373, 207], [385, 198], [398, 185], [400, 170], [399, 159]] },
+      // the coast reaches far past the frame on every side, so turning it never leaves a gap in a corner
+      { kind: "coast", points: [[-655, 142], [-61, 143], [58, 143], [167, 143], [231, 143], [272, 150], [302, 174], [320, 213], [332, 236], [325, 262], [313, 295], [303, 327], [301, 337], [310, 335], [321, 302], [334, 267], [348, 237], [382, 228], [422, 212], [454, 178], [463, 135], [449, 88], [491, 38], [992, -274], [1438, 413], [90, 1289]] },
+    ],
+    points: { A: [167, 143], _o1: [246, 131], _o2: [307, 167], _o3: [330, 211], B: [340, 237], _u1: [327, 265], _u2: [309, 322], _u3: [331, 265], _r3: [337, 211], _r2: [312, 163], _r1: [250, 124] },
+    legs: [
+      { from: "A", to: "_o1", c1: [180, 141], c2: [223, 127] },
+      { from: "_o1", to: "_o2", c1: [269, 135], c2: [293, 154] },
+      { from: "_o2", to: "_o3", c1: [321, 180], c2: [324, 199] },
+      { from: "_o3", to: "B", c1: [336, 223], c2: [340, 228] },
+      { from: "B", to: "_u1", c1: [340, 246], c2: [332, 251] },
+      { from: "_u1", to: "_u2", c1: [322, 279], c2: [308, 322] },
+      { from: "_u2", to: "_u3", c1: [310, 322], c2: [326, 279] },
+      { from: "_u3", to: "B", c1: [336, 251], c2: [339, 246] },
+      { from: "B", to: "_r3", c1: [341, 228], c2: [342, 223] },
+      { from: "_r3", to: "_r2", c1: [332, 199], c2: [326, 178] },
+      { from: "_r2", to: "_r1", c1: [298, 148], c2: [274, 127] },
+      { from: "_r1", to: "A", c1: [226, 121], c2: [181, 140] },
+    ],
+    labels: [["Pulau Seletar", 374, 179, 13], ["Sembawang", 149, 214, 15], ["Khatib Bongsu", 281, 284, 13], ["Johor Strait", 185, 72, 13]],
+    alt: "Conceptual route map, not to scale: out and back from the Sembawang pier along the coast and up Sungei Khatib Bongsu, past Pulau Seletar, with the wind shown by moving arrows",
+  },
 };
 
 // Ray casting: is the point inside the shape?
