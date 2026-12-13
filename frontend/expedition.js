@@ -724,6 +724,8 @@ export function createExpeditionView(host, h) {
 
     const go = section("Before you go");
     go.appendChild(el("p", "wsk-ex-line", `Needs ${m.minLevelLabel || "a higher level"} or above, and at least ${m.route.min_paddlers} paddlers. Levels are self-reported.`));
+    const opNote = m.settings && typeof m.settings.operator_note === "string" ? m.settings.operator_note.trim() : "";
+    if (opNote) go.appendChild(el("p", "wsk-ex-warn", opNote));
     go.appendChild(el("p", "wsk-ex-line", "Hazards and local rules for this route have not been added yet. Check with your operator."));
     dyn.appendChild(go);
 

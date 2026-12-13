@@ -816,3 +816,17 @@ test("a route with no picture and no legs still gets the tide note and the condi
   assert.ok(shown(after));
   assert.match(textOf(after), /Wave height Not assessed/);
 });
+
+// ================= the operator's note for expedition groups =================
+test("an operator note is shown under Before you go, after who can join, and only when the settings carry one", () => {
+  const NOTE = "Renting for an expedition: the outlet may not rent to a group it isn't confident in. Contact them first.";
+  const t = textOf(draw({ settings: { ...SETTINGS, operator_note: NOTE } }).host);
+  assert.ok(t.includes(NOTE));
+  assert.ok(t.indexOf("Before you go") < t.indexOf("Needs 2 Star or above") && t.indexOf("Needs 2 Star or above") < t.indexOf(NOTE));
+  const warn = all(draw({ settings: { ...SETTINGS, operator_note: NOTE } }).host, (x) => x.className === "wsk-ex-warn");
+  assert.ok(warn.some((x) => textOf(x).includes(NOTE)));
+  for (const none of [undefined, "", "   ", 42, null]) {
+    const host = draw({ settings: { ...SETTINGS, operator_note: none } }).host;
+    assert.doesNotMatch(textOf(host), /Renting for an expedition/, String(none));
+  }
+});

@@ -16,6 +16,9 @@ The settings are data, so a route, its start times or its closing hours can chan
   closing_hours      the closing times we know of, in hours. Only used for a plain warning, never to rate anything.
   morning_ends_hour  when the forecast's morning ends (default 12). A window touches the morning if it starts before
                      this, and the afternoon if it ends after it.
+  operator_note      optional. What the operator at this location asks of a group before renting for an expedition,
+                     in plain words, shown under "Before you go". The location and the operator are separate things, so
+                     this names the operator. Dropped if it is not text or is longer than MAX_OPERATOR_NOTE.
 
 clean_expedition fails closed: anything unusable becomes None (no expedition), never a guess.
 
@@ -43,6 +46,7 @@ GEOMETRIES = ("illustrative", "verified")
 STEPS = (0.25, 0.5, 1.0)
 MAX_ROUTES = 5
 MAX_LEGS = 8
+MAX_OPERATOR_NOTE = 400
 _ORDER = {"good": 0, "marginal": 1, "not_suitable": 2}      # lower is better. Matches services/ratings.py.
 
 
@@ -140,10 +144,14 @@ def clean_expedition(raw, level_keys) -> Optional[dict]:
     if not routes or start is None:
         return None
     ends = _num(raw.get("morning_ends_hour"))
-    return {
+    out = {
         "routes": routes, "start": start, "closing_hours": _clean_closing(raw.get("closing_hours")),
         "morning_ends_hour": ends if ends is not None and 6 <= ends <= 18 else 12.0,
     }
+    note = _text(raw.get("operator_note"), MAX_OPERATOR_NOTE)
+    if note:
+        out["operator_note"] = note
+    return out
 
 
 def routes_for_level(expedition, level_keys, level) -> list:
