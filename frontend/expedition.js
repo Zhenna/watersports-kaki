@@ -165,7 +165,7 @@ export function whyText(slot, payload, iso, key, morningEnds) {
   return [text, ...skipped].filter(Boolean).join(" ");
 }
 
-// ---------- the wind against each leg ----------
+// ---------- the wind on the route ----------
 const NAMES16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 export const compass16 = (deg) => NAMES16[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
 const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
@@ -182,17 +182,58 @@ export function windAgainst(fromDeg, speed, headingDeg) {
 // A speed or a range in knots. One station gives one number, and a range that rounds to one number is said once: "2.2 kn".
 const knRange = (r) => (kn1(r[0]) === kn1(r[1]) ? `${kn1(r[0])} kn` : `${kn1(r[0])}\u2013${kn1(r[1])} kn`);
 
-// The rows of the legs card, or none when there is no wind direction, no speed or no legs.
+// Whole knots for the legs: the headings are approximate and the wind is read away from the route, so tenths would claim
+// more than is known. Under half a knot is "under 1 kn".
+const knWhole = (r) => {
+  const a = Math.round(r[0]), b = Math.round(r[1]);
+  if (b < 1) return "under 1 kn";
+  return a === b ? `about ${b} kn` : `about ${Math.max(a, 1)}\u2013${b} kn`;
+};
+
+// Below this (the top of the speed range, in knots) no leg stands out, and the card says only that.
+export const LEGS_LIGHT_KN = 5;
+// A leg is "into the wind" when the wind comes from within 60 degrees of the bow, and "across" when it comes from within
+// 45 degrees of the beam.
+const HEAD_COS = 0.5, CROSS_SIN = Math.SQRT1_2;
+
+// The rows of the legs card's details: the main part of the wind on each leg, in whole knots. None when there is no wind
+// direction, no speed or no legs.
 export function legRowsFor(route, fromDeg, speed) {
   if (!route || !Array.isArray(route.legs) || route.legs.length === 0 || num(fromDeg) === null) return [];
   if (!Array.isArray(speed) || num(speed[0]) === null || num(speed[1]) === null) return [];
   const approx = route.geometry !== "verified";
   return route.legs.map((leg) => {
     const a = windAgainst(fromDeg, speed, leg.heading_deg);
-    const along = `${a.head ? "Headwind" : "Tailwind"} ${knRange(a.along)}`;
-    const across = `Crosswind from the ${a.side} ${knRange(a.across)}`;
-    return { label: leg.label, name: leg.name, heading: `heading ${approx ? "about " : ""}${compass16(leg.heading_deg)}`, main: a.mainIsAlong ? along : across, other: a.mainIsAlong ? across : along };
+    const main = a.mainIsAlong ? `${a.head ? "Headwind" : "Tailwind"} ${knWhole(a.along)}` : `Crosswind from the ${a.side} ${knWhole(a.across)}`;
+    return { label: leg.label, name: leg.name, heading: `heading ${approx ? "about " : ""}${compass16(leg.heading_deg)}`, main };
   });
+}
+
+// One plain sentence about the wind on the route: which leg will be hardest, and why. null when there is nothing to read
+// (no legs, no direction or no speed). In light wind it says so and names no leg.
+//   kind  "light", "head" (a leg into the wind), "cross" (a strong wind across a leg) or "easy" (no leg into or across it)
+export function legSummary(route, fromDeg, speed) {
+  if (legRowsFor(route, fromDeg, speed).length === 0) return null;
+  const hi = speed[1];
+  if (hi < LEGS_LIGHT_KN) return { kind: "light", leg: null, text: `Light wind (under ${LEGS_LIGHT_KN} kn), so no leg stands out.` };
+  const legs = route.legs.map((leg, i) => {
+    const d = ((((fromDeg - leg.heading_deg + 540) % 360) - 180) * Math.PI) / 180;
+    return { leg, i, cos: Math.cos(d), sin: Math.sin(d), last: i === route.legs.length - 1 && route.legs.length > 1 };
+  });
+  const name = (x) => `${x.leg.label} (${x.leg.name.toLowerCase()})`;
+  const head = legs.filter((x) => x.cos >= HEAD_COS).sort((a, b) => b.cos - a.cos)[0];
+  if (head) {
+    const kn = knWhole([speed[0] * head.cos, hi * head.cos]);
+    const tail = head.last ? " It is the way back, when the group is most tired: allow extra time." : "";
+    return { kind: "head", leg: head.leg.label, text: `Hardest leg: ${name(head)}, into a headwind of ${kn}.${tail}` };
+  }
+  const cross = legs.filter((x) => Math.abs(x.sin) >= CROSS_SIN).sort((a, b) => Math.abs(b.sin) - Math.abs(a.sin))[0];
+  if (cross) {
+    const kn = knWhole([speed[0] * Math.abs(cross.sin), hi * Math.abs(cross.sin)]);
+    const side = cross.sin >= 0 ? "right" : "left";
+    return { kind: "cross", leg: cross.leg.label, text: `Hardest leg: ${name(cross)}, with the wind across it from the ${side} (${kn}). Expect waves from the side in open water.` };
+  }
+  return { kind: "easy", leg: null, text: "No leg is into the wind or across it." };
 }
 
 // The live wind reading the page already gets, as the route cards need it. Anything unusable is null, and a reading that
@@ -394,25 +435,30 @@ function mapSection(route, w, title) {
   return sec;
 }
 
-// How the wind meets each leg, or null when there is nothing to say.
+// The wind on the route in one sentence, with each leg in whole knots under Details. null when there is nothing to say.
 function legsSection(route, fromDeg, speed, title, why) {
-  const rows = legRowsFor(route, fromDeg, speed);
-  if (rows.length === 0) return null;
+  const summary = legSummary(route, fromDeg, speed);
+  if (!summary) return null;
   const sec = section(title);
-  for (const r of rows) {
-    const row = el("div", "wsk-ex-leg");
-    const left = el("div", "wsk-ex-lt");
-    left.appendChild(el("b", null, r.label));
-    left.appendChild(el("small", null, `${r.name} \u00b7 ${r.heading}`));
-    const right = el("div", "wsk-ex-lr");
-    right.appendChild(el("b", null, r.main));
-    right.appendChild(el("small", null, r.other));
-    row.appendChild(left);
-    row.appendChild(right);
-    sec.appendChild(row);
+  sec.appendChild(el("p", "wsk-ex-line", summary.text));
+  if (summary.kind !== "light") {
+    const details = el("details", "wsk-ex-legs");
+    details.appendChild(el("summary", null, "Each leg"));
+    for (const r of legRowsFor(route, fromDeg, speed)) {
+      const row = el("div", "wsk-ex-leg");
+      const left = el("div", "wsk-ex-lt");
+      left.appendChild(el("b", null, r.label));
+      left.appendChild(el("small", null, `${r.name} \u00b7 ${r.heading}`));
+      const right = el("div", "wsk-ex-lr");
+      right.appendChild(el("b", null, r.main));
+      row.appendChild(left);
+      row.appendChild(right);
+      details.appendChild(row);
+    }
+    sec.appendChild(details);
   }
-  const approx = route.geometry !== "verified" ? " Headings are approximate until the route is verified." : "";
-  sec.appendChild(el("p", "wsk-ex-small", `${why}${approx} The same wind speed on every leg. Only the direction against each leg differs.`));
+  const approx = route.geometry !== "verified" ? " Leg headings are approximate until the route is verified." : "";
+  sec.appendChild(el("p", "wsk-ex-small", `${why} One reading for the whole route.${approx}`));
   return sec;
 }
 
@@ -656,7 +702,7 @@ export function createExpeditionView(host, h) {
       const knots = (lo + hi) / 2;                    // the day's range gives no single speed: the arrows move at its middle
       const map = mapSection(m.route, { fromDeg, knots, low: lo, high: hi, forecast: true }, "Route, with the forecast wind");
       if (map) dyn.appendChild(map);
-      const legs = knots < 1 ? null : legsSection(m.route, fromDeg, [lo, hi], "Forecast wind against each leg", "The forecast direction is coarse (16 compass points), so these figures are approximate.");
+      const legs = knots < 1 ? null : legsSection(m.route, fromDeg, [lo, hi], "Forecast wind on the route", "From the day\u2019s forecast, whose direction is coarse (16 compass points).");
       if (legs) dyn.appendChild(legs);
     }
 
@@ -703,7 +749,7 @@ export function createExpeditionView(host, h) {
   };
 }
 
-// The expedition's extra cards on Right now: the route with the measured wind, the wind against each leg, and, after the
+// The expedition's extra cards on Right now: the route with the measured wind, the wind on the route, and, after the
 // existing tide card, a note on the tide and the conditions that are not assessed. Two places, so the existing tide card
 // stays where it is between them. update(null) empties and hides both.
 export function createExpeditionNowView(before, after) {
@@ -724,11 +770,11 @@ export function createExpeditionNowView(before, after) {
       const map = mapSection(m.route, { ...w, forecast: false, launchTag: m.launchTag || null }, "Route, with the wind now");
       if (map) before.appendChild(map);
       const calm = num(w.knots) !== null && w.knots < 1;
-      const legs = calm ? null : legsSection(m.route, w.fromDeg, speed, "Wind against each leg", "The measured wind, read against each leg.");
+      const legs = calm ? null : legsSection(m.route, w.fromDeg, speed, "Wind on the route", "From the wind measured now.");
       if (legs) before.appendChild(legs);
     } else {
       const sec = section("Route");
-      sec.appendChild(el("p", "wsk-ex-small", "The route picture and the wind against each leg appear when there is a current wind reading with a direction."));
+      sec.appendChild(el("p", "wsk-ex-small", "The route picture and the wind on the route appear when there is a current wind reading with a direction."));
       before.appendChild(sec);
     }
     show(before, before.children.length > 0);

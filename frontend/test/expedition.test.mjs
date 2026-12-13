@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   EXPEDITION_CSS, clockText, closingNote, compass16, createExpeditionNowView, createExpeditionView, dayDotBand, inviteLinkFor, inviteText,
-  keyStart, launchTagFor, legRowsFor, nowWindModel, placeFor, routeFacts, routesForLevel, snapStart, startFromPointer, thunderCounted, tidePoints,
+  keyStart, launchTagFor, legRowsFor, legSummary, LEGS_LIGHT_KN, nowWindModel, placeFor, routeFacts, routesForLevel, snapStart, startFromPointer, thunderCounted, tidePoints,
   tideSentence, whyText, windAgainst, windCaptionFor, windowGeometry, windowKey, windowSlot,
 } from "../expedition.js";
 
@@ -435,24 +435,65 @@ test("a wind straight along a leg is all head or tail, and one straight across i
   assert.equal(windAgainst(190, [2, 4], 280).side, "left");
 });
 
-test("the legs card rows say the main part first and the other part beneath, and say 'about' while the route is illustrative", () => {
+test("each leg's row says the main part of the wind, in whole knots, and says 'about' while the route is illustrative", () => {
   const rows = legRowsFor(ROUTE_LEGS, 120, [1.9, 3.6]);
   assert.equal(rows.length, 3);
-  assert.deepEqual(rows[0], { label: "A \u2192 B", name: "Outbound crossing", heading: "heading about W", main: "Tailwind 1.8\u20133.4 kn", other: "Crosswind from the left 0.6\u20131.2 kn" });
-  assert.match(rows[1].main, /^Crosswind from the right/);
+  assert.deepEqual(rows[0], { label: "A → B", name: "Outbound crossing", heading: "heading about W", main: "Tailwind about 2–3 kn" });
+  assert.match(rows[1].main, /^Crosswind from the right about \d–\d kn$/);
   assert.match(rows[2].main, /^Headwind/);
   assert.equal(legRowsFor({ ...ROUTE_LEGS, geometry: "verified" }, 120, [1.9, 3.6])[0].heading, "heading W");
 });
 
-test("one reading from one station is said once everywhere, not as a range of two equal numbers", () => {
-  const rows = legRowsFor(ROUTE_LEGS, 83, [2.2, 2.2]);
-  assert.equal(rows.length, 3);
-  for (const r of rows) assert.doesNotMatch(`${r.main} ${r.other}`, /\u2013/, `${r.main} | ${r.other}`);
-  assert.deepEqual(rows[0], { label: "A \u2192 B", name: "Outbound crossing", heading: "heading about W", main: "Tailwind 2.1 kn", other: "Crosswind from the right 0.6 kn" });
-  assert.match(rows[2].main, /^Crosswind from the left \d\.\d kn$/);       // on the return leg the cross part is the bigger one, so it leads
-  assert.match(rows[2].other, /^Headwind \d\.\d kn$/);
-  assert.match(legRowsFor(ROUTE_LEGS, 120, [1.9, 3.6])[0].main, /\u2013/);              // a real range is still a range
-  assert.match(legRowsFor(ROUTE_LEGS, 120, [1.94, 1.96])[0].main, /^Tailwind \d\.\d kn$/);   // two numbers that round to one are said once
+test("whole knots: no tenths, one number when the range rounds to one, and 'under 1 kn' for a breath", () => {
+  for (const r of legRowsFor(ROUTE_LEGS, 120, [6.3, 9.8])) assert.doesNotMatch(r.main, /\d\.\d/, r.main);
+  assert.equal(legRowsFor(ROUTE_LEGS, 280, [2.2, 2.4])[0].main, "Headwind about 2 kn");
+  assert.equal(legRowsFor(ROUTE_LEGS, 280, [0.1, 0.4])[0].main, "Headwind under 1 kn");
+});
+
+// ================= the one-sentence summary =================
+test("in light wind the summary says so and names no leg", () => {
+  const s = legSummary(ROUTE_LEGS, 120, [1.9, 3.6]);
+  assert.deepEqual(s, { kind: "light", leg: null, text: `Light wind (under ${LEGS_LIGHT_KN} kn), so no leg stands out.` });
+  assert.equal(legSummary(ROUTE_LEGS, 120, [3, 4.9]).kind, "light");
+  assert.notEqual(legSummary(ROUTE_LEGS, 120, [3, 5]).kind, "light");     // the top of the range decides
+});
+
+test("a leg into the wind is the hardest, and the way back says to allow extra time", () => {
+  // The legs head 280, 65 and 132. A wind from 132 is straight at the bow of the last leg, C -> A.
+  const back = legSummary(ROUTE_LEGS, 132, [8, 10]);
+  assert.equal(back.kind, "head");
+  assert.equal(back.leg, "C → A");
+  assert.equal(back.text, "Hardest leg: C → A (return crossing), into a headwind of about 8–10 kn. It is the way back, when the group is most tired: allow extra time.");
+  // From 280 it is straight at the bow of the first leg, which is not the way back.
+  const out = legSummary(ROUTE_LEGS, 280, [6, 6]);
+  assert.equal(out.leg, "A → B");
+  assert.equal(out.text, "Hardest leg: A → B (outbound crossing), into a headwind of about 6 kn.");
+});
+
+test("of two legs into the wind, the one more nearly head-on is named", () => {
+  // From 100: the leg heading 65 has it 35 degrees off the bow, the one heading 132 has it 32 degrees off.
+  assert.equal(legSummary(ROUTE_LEGS, 100, [8, 8]).leg, "C → A");
+  assert.equal(legSummary(ROUTE_LEGS, 90, [8, 8]).leg, "B → C");
+});
+
+test("with no leg into the wind, a strong wind across a leg names it and its side", () => {
+  const one = { ...ROUTE_LEGS, legs: [LEGS[0]] };      // a single leg heading 280
+  const s = legSummary(one, 190, [8, 10]);
+  assert.equal(s.kind, "cross");
+  assert.equal(s.text, "Hardest leg: A → B (outbound crossing), with the wind across it from the left (about 8–10 kn). Expect waves from the side in open water.");
+  assert.match(legSummary(one, 10, [8, 10]).text, /from the right/);
+});
+
+test("a single leg is never called the way back, and a wind from behind every leg says so", () => {
+  const one = { ...ROUTE_LEGS, legs: [LEGS[0]] };
+  assert.doesNotMatch(legSummary(one, 280, [8, 8]).text, /way back/);
+  assert.deepEqual(legSummary(one, 100, [8, 8]), { kind: "easy", leg: null, text: "No leg is into the wind or across it." });
+});
+
+test("the summary is null exactly when there are no rows", () => {
+  for (const [route, from, speed] of [[ROUTE, 120, [6, 8]], [null, 120, [6, 8]], [ROUTE_LEGS, null, [6, 8]], [ROUTE_LEGS, 120, null], [ROUTE_LEGS, 120, [NaN, 8]]]) {
+    assert.equal(legSummary(route, from, speed), null, JSON.stringify([from, speed]));
+  }
 });
 
 test("no legs, no direction or no speed means no rows, never invented ones", () => {
@@ -558,7 +599,7 @@ function withSvg(fn) {
 test("the plan card shows the legs after the wind forecast, from the forecast direction, and the map where the page can draw it", () => {
   const d = (over) => draw({ route: ROUTE_LEGS, ...over }).host;
   const noSvg = textOf(d());
-  assert.match(noSvg, /Forecast wind against each leg/);
+  assert.match(noSvg, /Forecast wind on the route/);
   assert.doesNotMatch(noSvg, /Route, with the forecast wind/);
   const withMap = withSvg(() => draw({ route: { ...ROUTE_LEGS, slug: "pulau-ubin-via-pulau-ketam" } }).host);
   const t = textOf(withMap);
@@ -568,9 +609,10 @@ test("the plan card shows the legs after the wind forecast, from the forecast di
   assert.match(t, /Conceptual illustration, not for navigation and not to scale\./);
   assert.match(t, /Illustrative route \u00b7 Pending operator verification/);
   assert.doesNotMatch(t, /At the launch/);                                          // the launch tag belongs to the live reading only
-  assert.ok(t.indexOf("Wind forecast") < t.indexOf("Route, with the forecast wind") && t.indexOf("Route, with the forecast wind") < t.indexOf("Forecast wind against each leg") && t.indexOf("Forecast wind against each leg") < t.indexOf("Tide during your window"));
-  assert.match(t, /Headings are approximate until the route is verified\./);
-  assert.match(t, /The same wind speed on every leg\. Only the direction against each leg differs\./);
+  assert.ok(t.indexOf("Wind forecast") < t.indexOf("Route, with the forecast wind") && t.indexOf("Route, with the forecast wind") < t.indexOf("Forecast wind on the route") && t.indexOf("Forecast wind on the route") < t.indexOf("Tide during your window"));
+  assert.match(t, /Hardest leg: B \u2192 C \(island sector\), into a headwind of about 2\u20136 kn\./);
+  assert.match(t, /From the day\u2019s forecast, whose direction is coarse \(16 compass points\)\. One reading for the whole route\. Leg headings are approximate until the route is verified\./);
+  assert.match(t, /Each leg/);
 });
 
 test("the picture is turned by the route's sea bearing, and left as drawn when the route has none", () => {
@@ -583,9 +625,9 @@ test("the picture is turned by the route's sea bearing, and left as drawn when t
 
 test("a route with no legs shows no legs card, and a route with no picture shows no map, and neither shows an empty box", () => {
   const t = textOf(draw({ route: ROUTE }).host);
-  assert.doesNotMatch(t, /against each leg|Route, with the forecast wind/);
+  assert.doesNotMatch(t, /on the route|Hardest leg|Route, with the forecast wind/);
   const odd = withSvg(() => textOf(draw({ route: { ...ROUTE_LEGS, slug: "some-other-route" } }).host));
-  assert.match(odd, /Forecast wind against each leg/);
+  assert.match(odd, /Forecast wind on the route/);
   assert.doesNotMatch(odd, /Route, with the forecast wind/);
 });
 
@@ -593,7 +635,7 @@ test("a day whose wind has no direction shows neither the map nor the legs", () 
   const p = payload();
   delete p.days[0].wind.from_deg;
   const t = withSvg(() => textOf(draw({ payload: p, route: ROUTE_LEGS }).host));
-  assert.doesNotMatch(t, /Route, with the forecast wind|against each leg/);
+  assert.doesNotMatch(t, /Route, with the forecast wind|on the route|Hardest leg/);
   assert.match(t, /From NNE/);                       // the wind forecast card itself is unchanged
 });
 
@@ -686,7 +728,7 @@ function nowHosts() { const before = new FakeEl("section"), after = new FakeEl("
 const shown = (h) => !h.hidden && h.attrs.style !== "display:none";
 const LIVE = { fromDeg: 120, low: 1.9, high: 3.6, stale: false };
 
-test("Right now shows the route with the measured wind and the wind against each leg, then the tide note and the conditions not assessed", () => {
+test("Right now shows the route with the measured wind and the wind on the route, then the tide note and the conditions not assessed", () => {
   const { before, after, view } = nowHosts();
   const wind = { fromDeg: 120, knots: 2.5, low: 1.9, high: 3.6, stale: false, directionStation: "Jalan Noordin (Pulau Ubin)", stationCount: 3 };
   withSvg(() => view.update({ route: { ...ROUTE_LEGS }, wind, spotName: "Pasir Ris Beach (Carpark E)", launchTag: "At the launch (A): Onshore (draft)" }));
@@ -697,9 +739,10 @@ test("Right now shows the route with the measured wind and the wind against each
   assert.match(b, /At the launch \(A\): Onshore \(draft\)/);
   assert.match(b, /Blowing toward WNW \(300\u00b0\), direction from Jalan Noordin \(Pulau Ubin\)\. Speed from 3 nearby stations\. The wind isn't measured along the route, so every leg uses the same reading\./);
   assert.doesNotMatch(b, /Measured wind at the nearest station/);
-  assert.match(b, /Wind against each leg/);
-  assert.match(b, /Tailwind 1\.8\u20133\.4 kn/);
-  assert.match(b, /The measured wind, read against each leg\. Headings are approximate until the route is verified\./);
+  assert.match(b, /Wind on the route/);
+  assert.match(b, /Light wind \(under 5 kn\), so no leg stands out\./);
+  assert.doesNotMatch(b, /Each leg|Tailwind|Headwind|Crosswind/);              // in light wind there are no figures to read
+  assert.match(b, /From the wind measured now\. One reading for the whole route\. Leg headings are approximate until the route is verified\./);
   assert.match(a, /Tide: NEA reference station, not Pasir Ris\. Timing and height can differ there\. Tidal current not included\./);
   assert.match(a, /Wave height Not assessed/);
   assert.match(a, /Tidal current Not assessed/);
@@ -729,11 +772,12 @@ test("the first card in each Right now place has no band above it", () => {
 
 test("a live reading from one station draws the map caption and the legs with single numbers", () => {
   const { before, view } = nowHosts();
-  withSvg(() => view.update({ route: ROUTE_LEGS, wind: { fromDeg: 83, knots: 2.2, low: 2.2, high: 2.2, stale: false, directionStation: "Jalan Noordin (Pulau Ubin)", stationCount: 1 }, spotName: "Pasir Ris Beach (Carpark E)" }));
+  withSvg(() => view.update({ route: ROUTE_LEGS, wind: { fromDeg: 83, knots: 7.2, low: 7.2, high: 7.2, stale: false, directionStation: "Jalan Noordin (Pulau Ubin)", stationCount: 1 }, spotName: "Pasir Ris Beach (Carpark E)" }));
   const b = textOf(before);
-  assert.match(b, /Wind from E \(83\u00b0\) \u00b7 2\.2 kn/);
-  assert.doesNotMatch(b, /2\.2\u20132\.2/);
-  assert.match(b, /Tailwind 2\.1 kn/);
+  assert.match(b, /Wind from E \(83\u00b0\) \u00b7 7\.2 kn/);
+  assert.doesNotMatch(b, /7\.2\u20137\.2/);
+  assert.match(b, /Hardest leg: B \u2192 C \(island sector\), into a headwind of about 7 kn\./);
+  assert.match(b, /Tailwind about 7 kn/);
   assert.doesNotMatch(b, /\u2013/);
 });
 
