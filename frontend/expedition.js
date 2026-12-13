@@ -165,6 +165,14 @@ export function whyText(slot, payload, iso, key, morningEnds) {
   return [text, ...skipped].filter(Boolean).join(" ");
 }
 
+// ---------- before you go ----------
+// Shown on every expedition, at every location. Expeditions are only offered to 2 Star and above, so this reaches every
+// level that can plan one. It names no operator: each location has its own outlet, and the location is not the operator.
+// Anything a particular location's outlet asks on top of this goes in that spot's expedition operator_note.
+export const EXPEDITION_RENTAL_NOTE = "Renting for an expedition: the rental outlet may not rent to a group it isn't confident in. " +
+  "Contact them before the day with your group: who is going, who is leading, your most experienced paddlers, and " +
+  "ideally everyone's certification and where it was obtained.";
+
 // ---------- the wind on the route ----------
 const NAMES16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 export const compass16 = (deg) => NAMES16[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
@@ -334,7 +342,7 @@ const BASE_RULES = `
 .wsk-ex-main{margin:10px 0 0;font-weight:600;font-size:.95rem;color:#0d2c5b}
 .wsk-ex-pill{display:inline-block;margin-left:8px;padding:2px 10px;border-radius:999px;background:#e3f2fd;color:#1565c0;font-weight:600;font-size:.78rem;vertical-align:middle}
 > .wsk-ex-sec:first-child{margin-top:0;padding-top:0;border-top:none}
-.wsk-ex-warn{font-size:.8125rem;color:#7a4a00;background:#fff6e0;border:1px solid #f1dba5;border-radius:10px;padding:8px 10px;margin:8px 0 0}
+.wsk-ex-warn,.wsk-ex-rental{font-size:.8125rem;color:#7a4a00;background:#fff6e0;border:1px solid #f1dba5;border-radius:10px;padding:8px 10px;margin:8px 0 0}
 .wsk-ex-line{margin:6px 0 0;font-size:.9rem;color:#0d2c5b}
 .wsk-ex-bandrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px}
 .wsk-ex-bp{display:inline-block;font-size:.8125rem;font-weight:700;padding:3px 10px;border-radius:999px}
@@ -724,6 +732,7 @@ export function createExpeditionView(host, h) {
 
     const go = section("Before you go");
     go.appendChild(el("p", "wsk-ex-line", `Needs ${m.minLevelLabel || "a higher level"} or above, and at least ${m.route.min_paddlers} paddlers. Levels are self-reported.`));
+    go.appendChild(el("p", "wsk-ex-rental", EXPEDITION_RENTAL_NOTE));
     const opNote = m.settings && typeof m.settings.operator_note === "string" ? m.settings.operator_note.trim() : "";
     if (opNote) go.appendChild(el("p", "wsk-ex-warn", opNote));
     go.appendChild(el("p", "wsk-ex-line", "Hazards and local rules for this route have not been added yet. Check with your operator."));

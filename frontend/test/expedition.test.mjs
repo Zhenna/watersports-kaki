@@ -827,6 +827,27 @@ test("an operator note is shown under Before you go, after who can join, and onl
   assert.ok(warn.some((x) => textOf(x).includes(NOTE)));
   for (const none of [undefined, "", "   ", 42, null]) {
     const host = draw({ settings: { ...SETTINGS, operator_note: none } }).host;
-    assert.doesNotMatch(textOf(host), /Renting for an expedition/, String(none));
+    assert.ok(!textOf(host).includes(NOTE), String(none));
   }
+});
+
+// ================= the rental note for every expedition =================
+test("every expedition shows the rental note under Before you go, after who can join, naming no operator", async () => {
+  const { EXPEDITION_RENTAL_NOTE } = await import("../expedition.js");
+  for (const over of [{}, { spotName: "Sembawang (Jalan Mempurong)", minLevelLabel: "3 Star+" }]) {
+    const host = draw(over).host;
+    const t = textOf(host);
+    assert.ok(t.includes(EXPEDITION_RENTAL_NOTE), JSON.stringify(over));
+    assert.ok(t.indexOf("Before you go") < t.indexOf("or above, and at least") && t.indexOf("or above, and at least") < t.indexOf("Renting for an expedition"));
+    assert.deepEqual(byClass(host, "wsk-ex-rental").map((x) => x.textContent), [EXPEDITION_RENTAL_NOTE]);
+  }
+  for (const text of ["who is leading", "most experienced", "certification", "where it was obtained"]) assert.ok(EXPEDITION_RENTAL_NOTE.includes(text), text);
+  assert.doesNotMatch(EXPEDITION_RENTAL_NOTE, /PAssion|Sembawang|Pasir Ris/i);
+});
+
+test("a location's own operator note comes after the general one", async () => {
+  const { EXPEDITION_RENTAL_NOTE } = await import("../expedition.js");
+  const extra = "Bookings for groups of six or more close two days ahead.";
+  const t = textOf(draw({ settings: { ...SETTINGS, operator_note: extra } }).host);
+  assert.ok(t.indexOf(EXPEDITION_RENTAL_NOTE) < t.indexOf(extra));
 });
