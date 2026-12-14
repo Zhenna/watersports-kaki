@@ -1,7 +1,9 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, field_validator
-from typing import Optional
+from typing import Literal, Optional
 from datetime import date, datetime
+
+from services.profile import birth_year_allowed
 from uuid import UUID
 
 
@@ -10,8 +12,8 @@ class UserCreate(BaseModel):
     display_name: str
     sports: list[str]
     levels: list[str]
-    date_of_birth: Optional[date] = None
-    gender: Optional[str] = None
+    birth_year: Optional[int] = None
+    gender: Optional[Literal["woman", "man", "non_binary", "prefer_not_to_say"]] = None
     contact_whatsapp: Optional[str] = None
     contact_instagram: Optional[str] = None
     contact_email: Optional[str] = None
@@ -34,29 +36,25 @@ class UserCreate(BaseModel):
                 raise ValueError(f"Unknown level: {l}. Allowed: {allowed}")
         return v
 
-    @field_validator("date_of_birth")
+    @field_validator("birth_year")
     @classmethod
-    def min_age(cls, v):
-        if v is None:
-            return v
-        today = date.today()
-        age = today.year - v.year - ((today.month, today.day) < (v.month, v.day))
-        if age < 16:
-            raise ValueError("Must be at least 16 years old.")
+    def valid_birth_year(cls, v):
+        if v is not None and not birth_year_allowed(v, date.today().year):
+            raise ValueError("Year of birth must be at least 18 years ago.")
         return v
 
 
 class UserPublic(BaseModel):
     """
     Before mutual follow.
-    Shows: display name, sports, levels, gender, check-in count, member since.
+    Shows: display name, sports, levels, check-in count, member since.
+    Never gender or year of birth: groups show counts and age bands only.
     Hides: spots, check-in times, contact details.
     """
     id: UUID
     display_name: str
     sports: list[str]
     levels: list[str]
-    gender: Optional[str] = None
     created_at: datetime
     checkin_count: int = 0
 

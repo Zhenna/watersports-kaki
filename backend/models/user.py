@@ -1,9 +1,10 @@
 import uuid
-from datetime import date
-from sqlalchemy import Column, String, Boolean, Date, DateTime, Text, ARRAY, Index, func
+from sqlalchemy import (Column, String, Boolean, DateTime, SmallInteger, Text, ARRAY, Index, CheckConstraint,
+                        func)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from .base import Base
+from services.profile import GENDERS, BIRTH_YEAR_MIN, BIRTH_YEAR_MAX
 
 SPORTS = ["windsurf", "sup", "kayak", "wakesurf", "wakeboard", "diving", "kitesurfing",
           "foil", "other"]
@@ -12,6 +13,12 @@ LEVELS = ["never_tried", "beginner", "intermediate", "advanced"]
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("gender IS NULL OR gender IN (" + ", ".join(f"'{g}'" for g in GENDERS) + ")",
+                        name="ck_users_gender"),
+        CheckConstraint(f"birth_year IS NULL OR birth_year BETWEEN {BIRTH_YEAR_MIN} AND {BIRTH_YEAR_MAX}",
+                        name="ck_users_birth_year"),
+    )
 
     id               = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     phone            = Column(String(20), unique=True, nullable=True, index=True)
@@ -20,8 +27,10 @@ class User(Base):
     signup_source    = Column(String(30), nullable=True)
     acquisition_product = Column(String(30), nullable=True)
     auth_user_id     = Column(UUID(as_uuid=True), unique=True, nullable=True)
-    date_of_birth    = Column(Date, nullable=True)
-    gender           = Column(String(50), nullable=True)
+    # Optional. Year only: others see an age band (services/profile.py), never the year. 18+ is confirmed separately.
+    birth_year       = Column(SmallInteger, nullable=True)
+    # Optional: woman | man | non_binary | prefer_not_to_say. Never shown next to a name.
+    gender           = Column(String(20), nullable=True)
     # Legacy arrays: replaced by user_activity_profiles, dropped in the contract step.
     sports_doing     = Column(ARRAY(Text), nullable=False, default=[])
     sports_want_try  = Column(ARRAY(Text), nullable=False, default=[])
@@ -44,16 +53,6 @@ class User(Base):
                                      lazy="dynamic")
     availability     = relationship("UserAvailability", back_populates="user",
                                     lazy="dynamic")
-
-    @property
-    def age(self) -> int | None:
-        if not self.date_of_birth:
-            return None
-        today = date.today()
-        return (
-            today.year - self.date_of_birth.year
-            - ((today.month, today.day) < (self.date_of_birth.month, self.date_of_birth.day))
-        )
 
     def __repr__(self):
         return f"<User {self.display_name}>"
