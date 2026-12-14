@@ -147,3 +147,18 @@ test("the conditions and forecast addresses carry the boat only when there is on
   assert.equal(conditionsUrl(cfg, { spot: "p", activity: "kayak", level: "star_2", craft: null }), "https://api.example/api/spots/p/conditions?activity=kayak&level=star_2");
   assert.equal(forecastUrl(cfg, { spot: "p", activity: "kayak", level: "star_2" }), "https://api.example/api/spots/p/forecast?activity=kayak&level=star_2");
 });
+
+test("long level labels go two by two; short ones stay on one row", async () => {
+  const { chipRows } = await import("../activity-card.js");
+  const SUP = ["Never tried", "Beginner", "Intermediate", "Advanced"];
+  assert.equal(chipRows(SUP), 2);
+  assert.equal(chipRows(KAYAK.map((l) => l.label)), 1);                       // No cert, 1 Star, 2 Star, 3 Star+
+  assert.equal(chipRows(["No certification", "Dinghy Level 1", "Dinghy Level 2"]), 1);
+  assert.equal(chipRows(["Beginner", "Intermediate"]), 1);                    // two always fit
+  assert.equal(chipRows([]), 1);
+  const host = mk("div");
+  renderLevelChips(host, SUP.map((label, i) => ({ key: `k${i}`, label })), "k1", () => {});
+  assert.equal(host.attrs["data-rows"], "2");
+  renderLevelChips(host, KAYAK, "star_1", () => {});
+  assert.equal(host.attrs["data-rows"], "1");
+});

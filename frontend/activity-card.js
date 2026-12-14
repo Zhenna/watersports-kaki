@@ -9,6 +9,15 @@ export function shortLevelLabel(label) {
   return SHORT_LABELS[label] || label;
 }
 
+// Long labels (SUP's Never tried, Beginner, Intermediate, Advanced) don't fit four across a phone: lay them out two by
+// two instead. Short ones (kayak's No cert, 1 Star, 2 Star, 3 Star+) stay on one row.
+export const ONE_ROW_MAX_CHARS = 30;
+export function chipRows(labels) {
+  const shorts = (Array.isArray(labels) ? labels : []).map(shortLevelLabel);
+  const total = shorts.reduce((n, s) => n + s.length, 0);
+  return shorts.length >= 3 && total > ONE_ROW_MAX_CHARS ? 2 : 1;
+}
+
 // The boats a spot offers for this sport (spot config "crafts", cleaned by the API), checked again here: anything odd
 // means no list, so the page asks nothing rather than offer a wrong boat.
 const CRAFT_KEY = /^[a-z][a-z0-9_]{0,19}$/;
@@ -42,6 +51,7 @@ export function craftNote(crafts) {
 export function renderLevelChips(host, levels, current, onPick) {
   if (!host) return;
   host.replaceChildren();
+  host.setAttribute("data-rows", String(chipRows((Array.isArray(levels) ? levels : []).map((l) => l && l.label))));
   for (const l of Array.isArray(levels) ? levels : []) {
     if (!l || typeof l.key !== "string") continue;
     const on = l.key === current;
