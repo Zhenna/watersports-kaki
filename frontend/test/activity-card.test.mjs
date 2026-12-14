@@ -136,6 +136,7 @@ test("the Wind card names the level and the sport; a dinghy grade reads Level 1 
   assert.equal(levelTag("Beginner", "Windsurfing"), "Beginner windsurfing");
   assert.equal(levelTag("3 Star and above", "Kayaking"), "3 Star and above kayaking");
   assert.equal(levelTag("", "Sailing"), "sailing");
+  assert.equal(levelTag("Beginner", "Stand-Up Paddleboarding (SUP)"), "Beginner Stand-Up Paddleboarding (SUP)");
   assert.equal(levelTag(null, null), "");
 });
 

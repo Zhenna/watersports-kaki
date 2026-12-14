@@ -166,7 +166,8 @@ export function levelTag(levelLabel, activityName) {
   const label = typeof levelLabel === "string" ? levelLabel.trim() : "";
   const m = /^([A-Za-z]+) (Level \d+)$/.exec(label);
   if (m) return `${m[2]} ${m[1].toLowerCase()}`;
-  const sport = typeof activityName === "string" ? activityName.toLowerCase() : "";
+  const raw = typeof activityName === "string" ? activityName.trim() : "";
+  const sport = /^[A-Z][a-z]+$/.test(raw) ? raw.toLowerCase() : raw;     // as the pilot line: "kayaking", but "SUP" stays
   return [label, sport].filter(Boolean).join(" ");
 }
 

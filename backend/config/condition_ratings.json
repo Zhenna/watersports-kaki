@@ -89,6 +89,23 @@
           }
         }
       }
+    },
+    "sup": {
+      "good_avg_below_kn": 5.2,
+      "levels": {
+        "never_tried": {
+          "good_avg_below_kn": 5.2
+        },
+        "beginner": {
+          "good_avg_below_kn": 5.2
+        },
+        "intermediate": {
+          "good_avg_below_kn": 8.6
+        },
+        "advanced": {
+          "good_avg_below_kn": 17.3
+        }
+      }
     }
   },
   "activity_notes": {
@@ -97,6 +114,11 @@
       "Wind only. Not an official limit"
     ],
     "sailing": [
+      "Draft wind values for testing",
+      "Not reviewed by an instructor",
+      "Wind only. Not an official limit"
+    ],
+    "sup": [
       "Draft wind values for testing",
       "Not reviewed by an instructor",
       "Wind only. Not an official limit"
