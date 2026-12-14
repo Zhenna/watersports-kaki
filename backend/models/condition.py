@@ -1,6 +1,6 @@
 import uuid
 from sqlalchemy import (Column, String, Float, Text, Integer, Boolean, BigInteger, DateTime,
-                        ForeignKey, UniqueConstraint, CheckConstraint, func, text)
+                        ForeignKey, UniqueConstraint, CheckConstraint, Index, func, text)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from .base import Base
@@ -8,15 +8,18 @@ from .base import Base
 
 class ActivityConditionRule(Base):
     """
-    Reference range for one activity at one skill level. Replaces the WIND_RANGES dict
-    in services/verdict.py. A missing rule for a wind-dependent activity means
-    "unavailable", never "fine". Rules without reviewed_by are unreviewed and must not
-    be published as guidance.
+    Reference range for one activity at one skill level, and optionally one boat (craft).
+    Replaces the WIND_RANGES dict in services/verdict.py. A missing rule for a wind-dependent
+    activity means "unavailable", never "fine". Rules without reviewed_by are unreviewed and
+    must not be published as guidance. A rule with no craft is for any boat; one per
+    (activity, level, condition type), and one per boat besides (migration b8d4f1a6c935).
     """
     __tablename__ = "activity_condition_rules"
     __table_args__ = (
-        UniqueConstraint("activity_id", "level", "condition_type",
-                         name="uq_activity_condition_rule"),
+        Index("uq_activity_condition_rule_any_craft", "activity_id", "level", "condition_type",
+              unique=True, postgresql_where=text("craft IS NULL")),
+        Index("uq_activity_condition_rule_craft", "activity_id", "level", "condition_type", "craft",
+              unique=True, postgresql_where=text("craft IS NOT NULL")),
     )
 
     id             = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4,
@@ -32,6 +35,7 @@ class ActivityConditionRule(Base):
     reviewed_by    = Column(String(100), nullable=True)
     reviewed_at    = Column(DateTime(timezone=True), nullable=True)
     source_note    = Column(Text, nullable=True)
+    craft          = Column(String(20), nullable=True)
 
     activity = relationship("Activity")
 

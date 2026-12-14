@@ -123,8 +123,7 @@ function renderSummary() {
 }
 
 // The boats this spot offers for this sport: chips when there is a choice, a line when there is one, nothing when the
-// spot lists none. The boat does not change the conditions yet (no wind limits for each boat), so picking one only
-// updates the link, the summary and what is saved.
+// spot lists none. The wind limits depend on the boat (sailing), so picking one loads the conditions and the forecast again.
 function applyCraft() {
   const crafts = craftsFor(spotConfig());
   state.craft = resolveCraft(state.craft, crafts);
@@ -135,8 +134,7 @@ function applyCraft() {
   if (crafts.length > 1) {
     renderLevelChips($("craft"), crafts, state.craft, (key) => {
       state.craft = key;
-      applyCraft();
-      updateUrl();
+      refreshAll();          // applyCraft runs in it, and the link, the summary and the saved choice follow
     });
   }
 }
@@ -577,7 +575,7 @@ function renderExpeditionNow() {
 }
 
 function forecastKey() {
-  return `${state.activity?.slug}|${state.spot?.slug}|${state.level}`;
+  return `${state.activity?.slug}|${state.spot?.slug}|${state.level}|${state.craft || ""}`;
 }
 
 // What this spot says about itself for the sport (lessons, rental, which levels see conditions), from the catalog.
@@ -591,7 +589,7 @@ async function loadForecast() {
   state.forecast = { key, status: "loading", payload: null };
   renderPlan();
   const res = await getJson(forecastUrl(CONFIG, {
-    spot: state.spot.slug, activity: state.activity.slug, level: state.level,
+    spot: state.spot.slug, activity: state.activity.slug, level: state.level, craft: state.craft,
   }));
   if (state.forecast.key !== key) return;   // the selection changed while this was loading
   state.forecast = res.ok
@@ -756,7 +754,7 @@ async function loadConditions() {
   hideBanner();
   try {
     const res = await fetch(
-      conditionsUrl(CONFIG, { spot: state.spot.slug, activity: state.activity.slug, level: state.level }),
+      conditionsUrl(CONFIG, { spot: state.spot.slug, activity: state.activity.slug, level: state.level, craft: state.craft }),
       { signal: ctrl.signal, headers: { Accept: "application/json" } },
     );
     if (!res.ok) {

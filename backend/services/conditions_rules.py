@@ -54,6 +54,7 @@ class Rule:
     rule_version: Optional[str] = None
     reviewed_by: Optional[str] = None
     reviewed_at: Optional[str] = None
+    craft: Optional[str] = None          # the boat this range is for; None means any boat (every sport but sailing)
 
 
 @dataclass

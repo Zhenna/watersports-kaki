@@ -62,6 +62,20 @@ def _clean_note(value):
     return text
 
 
+def resolve_craft(wanted: "str | None", crafts) -> "str | None":
+    """The boat to use: the wanted one if the spot offers it, otherwise the first it lists. None when it lists none."""
+    keys = [c["key"] for c in crafts or []]
+    if not keys:
+        return None
+    return wanted if wanted in keys else keys[0]
+
+
+def rules_for_craft(rows, craft: "str | None") -> list:
+    """The rows for this boat, or, when there are none for it, the rows for any boat (craft empty)."""
+    mine = [r for r in rows if craft is not None and getattr(r, "craft", None) == craft]
+    return mine or [r for r in rows if getattr(r, "craft", None) is None]
+
+
 def public_config(raw, levels=None) -> dict:
     if not isinstance(raw, dict):
         return {}

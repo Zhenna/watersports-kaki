@@ -62,7 +62,7 @@ let run = 0;
 async function boot({ query = "", store = storage(), activities = null, spots = null } = {}) {
   const els = {};
   for (const m of HTML.matchAll(/id="([^"]+)"/g)) els[m[1]] = mk("el");
-  const events = [];
+  const events = [], fetched = [];
   globalThis.document = { getElementById: (id) => els[id] || null, createElement: mk, head: null, body: mk("body"), addEventListener() {}, visibilityState: "visible" };
   globalThis.window = { wskTrack: (n, p) => { events.push([n, p]); return true; }, localStorage: store };
   globalThis.location = { href: "https://www.watersportskaki.sg/app/" + query, search: query };
@@ -70,6 +70,7 @@ async function boot({ query = "", store = storage(), activities = null, spots = 
   globalThis.setInterval = () => 0;
   globalThis.fetch = async (url) => {
     const u = String(url);
+    fetched.push(u);
     if (u.includes("/catalog/activities")) return { ok: true, json: async () => ({ activities: activities || [{ slug: "windsurf", name: "Windsurfing" }] }) };
     if (u.includes("/catalog/spots") && spots) return { ok: true, json: async () => ({ spots }) };
     if (u.includes("/catalog/spots")) return { ok: true, json: async () => ({ spots: [
@@ -81,7 +82,7 @@ async function boot({ query = "", store = storage(), activities = null, spots = 
   await import(`../app.js?card=${++run}`);
   const tick = () => new Promise((r) => setTimeout(r, 15));
   await tick(); await tick(); await tick();
-  return { els, events, store, tick, saved: () => JSON.parse(store.map.get("wsk.activity.v1") || "null"),
+  return { els, events, store, tick, fetched, saved: () => JSON.parse(store.map.get("wsk.activity.v1") || "null"),
     collapsed: () => els["activity-summary"].hidden === false && els["activity-form"].hidden === true };
 }
 
@@ -191,4 +192,23 @@ test("a sport with no boats shows no Craft row and keeps no boat", async () => {
   assert.equal(t.els["craft-note"].hidden, true);
   assert.equal(t.saved().craft, null);
   assert.equal(text(t.els["summary-detail"]), "Beginner");
+});
+
+test("the wind limits depend on the boat: the conditions ask with it, and switching boats asks again", async () => {
+  const t = await boot({ query: "?activity=sailing&spot=pasir-ris-beach-carpark-e&level=dinghy_1", activities: SAILING, spots: sailingSpots(PICO_LASER) });
+  const conditions = () => t.fetched.filter((u) => u.includes("/conditions?"));
+  assert.ok(conditions().length >= 1);
+  assert.ok(conditions().every((u) => new URL(u).searchParams.get("craft") === "pico"), conditions().join(" "));
+  const before = conditions().length;
+  t.els.craft.children[1].click();
+  await t.tick();
+  assert.ok(conditions().length > before, "switching boats loads the conditions again");
+  assert.equal(new URL(conditions().at(-1)).searchParams.get("craft"), "laser");
+});
+
+test("a sport with no boats asks exactly as before: no craft in any request", async () => {
+  const t = await boot({ query: "?activity=windsurf&spot=changi-beach&level=beginner&tab=plan" });
+  const asks = t.fetched.filter((u) => u.includes("/conditions?") || u.includes("/forecast?"));
+  assert.ok(asks.length >= 1);
+  for (const u of asks) assert.equal(new URL(u).searchParams.has("craft"), false, u);
 });

@@ -127,7 +127,7 @@ def add_model_wind_to_forecast(payload, met, fetched_at, now, rules, activity_sl
         cfg = cfg if cfg is not None else ratings.load_config()
         ratings_on = cfg.get("status") in ("provisional", "reviewed") and not ratings.validate_config(cfg)
         rule = ratings._wind_rule(rules, activity_slug, level)
-        bands = ratings.bands_for(cfg, activity_slug, level) if ratings_on else None
+        bands = ratings.bands_for(cfg, activity_slug, level, getattr(rule, "craft", None)) if ratings_on else None
         k = ratings.KMH_PER_KN
         today = now.astimezone(SGT).date()
         updated = met.get("model_updated_at")

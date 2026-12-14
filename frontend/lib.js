@@ -195,13 +195,17 @@ export function catalogSpotsUrl(config, activity) {
   return `${base(config)}/api/catalog/spots?${new URLSearchParams({ activity })}`;
 }
 
-export function conditionsUrl(config, { spot, activity, level }) {
+// craft is the boat, for a sport whose limits depend on it (sailing). Left out when there is none, so every other
+// sport asks exactly what it always did.
+export function conditionsUrl(config, { spot, activity, level, craft }) {
   const q = new URLSearchParams({ activity, level });
+  if (craft) q.set("craft", craft);
   return `${base(config)}/api/spots/${encodeURIComponent(spot)}/conditions?${q}`;
 }
 
-export function forecastUrl(config, { spot, activity, level }) {
+export function forecastUrl(config, { spot, activity, level, craft }) {
   const q = new URLSearchParams({ activity, level });
+  if (craft) q.set("craft", craft);
   return `${base(config)}/api/spots/${encodeURIComponent(spot)}/forecast?${q}`;
 }
 

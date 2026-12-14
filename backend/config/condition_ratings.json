@@ -61,11 +61,44 @@
           "good_avg_below_kn": 7.0
         }
       }
+    },
+    "sailing": {
+      "good_avg_below_kn": 7.0,
+      "too_light": true,
+      "levels": {
+        "dinghy_1": {
+          "good_avg_below_kn": 7.0,
+          "crafts": {
+            "pico": {
+              "good_avg_below_kn": 8.0
+            },
+            "laser": {
+              "good_avg_below_kn": 7.0
+            }
+          }
+        },
+        "dinghy_2": {
+          "good_avg_below_kn": 10.0,
+          "crafts": {
+            "pico": {
+              "good_avg_below_kn": 11.0
+            },
+            "laser": {
+              "good_avg_below_kn": 10.0
+            }
+          }
+        }
+      }
     }
   },
   "activity_notes": {
     "kayak": [
       "Waves and currents not included",
+      "Wind only. Not an official limit"
+    ],
+    "sailing": [
+      "Draft wind values for testing",
+      "Not reviewed by an instructor",
       "Wind only. Not an official limit"
     ]
   },

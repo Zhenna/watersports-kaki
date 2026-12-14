@@ -206,7 +206,7 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
     cfg = cfg if cfg is not None else ratings.load_config()
     ratings_on = cfg.get("status") in ("provisional", "reviewed") and not ratings.validate_config(cfg)
     rule = ratings._wind_rule(rules, activity_slug, level)
-    bands = ratings.bands_for(cfg, activity_slug, level) if ratings_on else None
+    bands = ratings.bands_for(cfg, activity_slug, level, getattr(rule, "craft", None)) if ratings_on else None
     pref = preference_for(level)
 
     # The wind part. With no model and time still to go there is no wind outlook at all (day is None). Once the last start

@@ -1,6 +1,8 @@
 import asyncio
 import logging
+import re
 import time
+from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
@@ -32,6 +34,7 @@ log = logging.getLogger(__name__)
 # A quick check that turns junk away before any database work. Which levels an activity really accepts is data
 # (activities.config.levels), checked when the spot's context is loaded.
 LEVELS = set(KNOWN_KEYS)
+CRAFT_RE = re.compile(r"^[a-z][a-z0-9_]{0,19}$")      # a boat's key, as services/spot_config.py cleans them
 cache = FeedCache(ttl_seconds=60)
 forecast_cache = FeedCache(ttl_seconds=900)   # the 4-day outlook updates every 12 hours
 tide_feed = TideFeed()                        # NEA lists whole months, so twice a day is plenty
@@ -46,9 +49,13 @@ async def spot_conditions(
     response: Response,
     activity: str = Query(..., min_length=1, max_length=30),
     level: str = Query("beginner"),
+    craft: Optional[str] = Query(None, max_length=20),
 ):
     if level not in LEVELS:
         raise HTTPException(status_code=422, detail=f"level must be one of {sorted(LEVELS)}")
+    if craft is not None and not CRAFT_RE.match(craft):
+        raise HTTPException(status_code=422, detail="craft must be a short lowercase name")
+    by_craft = {"craft": craft} if craft else {}          # the boat, when one is asked for; the spot's first otherwise
     preview = repo.preview_mode()
     provisional = repo.provisional_guidance()
 
@@ -56,7 +63,7 @@ async def spot_conditions(
     # (ctx = database context, feeds = NEA and tide fetches, build = assembling the payload).
     t0 = time.perf_counter()
     try:
-        ctx = await run_in_threadpool(repo.load_context, slug, activity, level, preview, provisional)
+        ctx = await run_in_threadpool(repo.load_context, slug, activity, level, preview, provisional, **by_craft)
     except repo.NotFound as e:
         raise HTTPException(status_code=404, detail=str(e))
     except repo.NotSupported as e:
@@ -150,15 +157,19 @@ async def spot_forecast(
     background: BackgroundTasks,
     activity: str = Query(..., min_length=1, max_length=30),
     level: str = Query("beginner"),
+    craft: Optional[str] = Query(None, max_length=20),
 ):
     """Island-wide NEA forecast for the next 4 days, assessed against the same reference ranges."""
     if level not in LEVELS:
         raise HTTPException(status_code=422, detail=f"level must be one of {sorted(LEVELS)}")
+    if craft is not None and not CRAFT_RE.match(craft):
+        raise HTTPException(status_code=422, detail="craft must be a short lowercase name")
+    by_craft = {"craft": craft} if craft else {}          # the boat, when one is asked for; the spot's first otherwise
     preview = repo.preview_mode()
     provisional = repo.provisional_guidance()
 
     try:
-        ctx = await run_in_threadpool(repo.load_context, slug, activity, level, preview, provisional)
+        ctx = await run_in_threadpool(repo.load_context, slug, activity, level, preview, provisional, **by_craft)
     except repo.NotFound as e:
         raise HTTPException(status_code=404, detail=str(e))
     except repo.NotSupported as e:

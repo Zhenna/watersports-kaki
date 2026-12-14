@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { levelTag } from "../lib.js";
+import { conditionsUrl, forecastUrl, levelTag } from "../lib.js";
 import { craftNote, craftsFor, resolveCraft, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, SAVED_KEY, saveSelection, shortLevelLabel, summaryLines } from "../activity-card.js";
 
 const KAYAK = [
@@ -137,4 +137,12 @@ test("the Wind card names the level and the sport; a dinghy grade reads Level 1 
   assert.equal(levelTag("3 Star and above", "Kayaking"), "3 Star and above kayaking");
   assert.equal(levelTag("", "Sailing"), "sailing");
   assert.equal(levelTag(null, null), "");
+});
+
+test("the conditions and forecast addresses carry the boat only when there is one", () => {
+  const cfg = { API_BASE: "https://api.example" };
+  assert.equal(conditionsUrl(cfg, { spot: "p", activity: "sailing", level: "dinghy_1", craft: "laser" }), "https://api.example/api/spots/p/conditions?activity=sailing&level=dinghy_1&craft=laser");
+  assert.equal(forecastUrl(cfg, { spot: "p", activity: "sailing", level: "dinghy_1", craft: "pico" }), "https://api.example/api/spots/p/forecast?activity=sailing&level=dinghy_1&craft=pico");
+  assert.equal(conditionsUrl(cfg, { spot: "p", activity: "kayak", level: "star_2", craft: null }), "https://api.example/api/spots/p/conditions?activity=kayak&level=star_2");
+  assert.equal(forecastUrl(cfg, { spot: "p", activity: "kayak", level: "star_2" }), "https://api.example/api/spots/p/forecast?activity=kayak&level=star_2");
 });

@@ -90,12 +90,18 @@ def validate_config(cfg) -> list:
     def _line_ok(entry):
         return isinstance(entry, dict) and _num(entry.get("good_avg_below_kn")) is not None and entry["good_avg_below_kn"] > 0
 
+    def _crafts_ok(entry):
+        per_craft = entry.get("crafts", {})
+        return isinstance(per_craft, dict) and all(isinstance(k, str) and _line_ok(v) for k, v in per_craft.items())
+
     def _levels_ok(entry):
         per_level = entry.get("levels", {})
-        return isinstance(per_level, dict) and all(isinstance(k, str) and _line_ok(v) for k, v in per_level.items())
+        return isinstance(per_level, dict) and all(isinstance(k, str) and _line_ok(v) and _crafts_ok(v) for k, v in per_level.items())
 
-    if not isinstance(bands, dict) or not all(isinstance(k, str) and _line_ok(v) and _levels_ok(v) for k, v in bands.items()):
-        problems.append("wind_bands must map an activity to a good_avg_below_kn above 0, and any per-level lines the same")
+    if not isinstance(bands, dict) or not all(isinstance(k, str) and _line_ok(v) and _levels_ok(v)
+                                              and isinstance(v.get("too_light", False), bool) for k, v in bands.items()):
+        problems.append("wind_bands must map an activity to a good_avg_below_kn above 0, and any per-level and per-boat "
+                        "lines the same; too_light, if given, is true or false")
     notes = cfg.get("activity_notes", {})
     if not isinstance(notes, dict) or not all(
             isinstance(k, str) and isinstance(v, list) and len(v) <= 3
@@ -170,10 +176,13 @@ def rate_slot(*, kmh_low, kmh_high, text, rule, cfg, stale=False, advises_agains
     average = given if given is not None and given >= 0 else (low + high) / 2
     reasons = cfg["reasons"]
     if bands is not None:
-        # Ceilings: the high end decides Not suitable, the average decides Good. No "too light" for a paddler.
+        # Ceilings: the high end decides Not suitable, the average decides Good. No "too light" for a paddler; a sport
+        # that needs wind (too_light, sailing) is Marginal below the rule's minimum.
         if high >= hi_rule:
             return _slot(cfg, "not_suitable", reasons["strong_wind"])
-        if average / KMH_PER_KN >= bands["good_avg_below_kn"]:
+        if bands.get("too_light") is True and lo_rule is not None and average < lo_rule:
+            band, reason = "marginal", reasons["too_light"]
+        elif average / KMH_PER_KN >= bands["good_avg_below_kn"]:
             band, reason = "marginal", reasons["moderate_wind"]
         else:
             band, reason = "good", None
@@ -212,10 +221,11 @@ def rate_day(am: dict, pm: dict) -> dict:
     }
 
 
-def bands_for(cfg, activity_slug, level):
-    """The Good line for this activity and level, or None if the activity has no wind_bands. A per-level line, when the
-    config has one, replaces the activity's own. The Not suitable ceiling is the level's rule maximum, so it is per
-    level too, because each level has its own rule row."""
+def bands_for(cfg, activity_slug, level, craft=None):
+    """The Good line for this activity, level and boat, or None if the activity has no wind_bands. A per-level line, when
+    the config has one, replaces the activity's own, and a per-boat line under the level replaces that. The Not suitable
+    ceiling is the rule maximum, so it is per level and boat too, because each has its own rule row. too_light is true
+    for a sport that needs wind, which is Marginal below the rule's minimum."""
     base = (cfg.get("wind_bands") or {}).get(activity_slug)
     if not isinstance(base, dict):
         return None
@@ -223,7 +233,13 @@ def bands_for(cfg, activity_slug, level):
     override = (base.get("levels") or {}).get(level)
     if isinstance(override, dict) and "good_avg_below_kn" in override:
         line = override["good_avg_below_kn"]
-    return {"good_avg_below_kn": line}
+    per_craft = ((override or {}).get("crafts") or {}).get(craft) if isinstance(override, dict) and craft else None
+    if isinstance(per_craft, dict) and "good_avg_below_kn" in per_craft:
+        line = per_craft["good_avg_below_kn"]
+    out = {"good_avg_below_kn": line}
+    if base.get("too_light") is True:          # only for a sport that needs wind, so every other sport's bands are as they were
+        out["too_light"] = True
+    return out
 
 
 def _wind_rule(rules, activity_slug, level):
@@ -250,7 +266,7 @@ def add_ratings_to_forecast(payload, rules, activity_slug, level, wind_dependent
         if not publish or not wind_dependent or not isinstance(payload, dict) or not isinstance(payload.get("days"), list):
             return
         rule = _wind_rule(rules, activity_slug, level)
-        bands = bands_for(cfg, activity_slug, level)
+        bands = bands_for(cfg, activity_slug, level, getattr(rule, "craft", None))
         for day in payload["days"]:
             if not isinstance(day, dict):
                 continue

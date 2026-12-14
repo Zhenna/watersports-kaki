@@ -60,17 +60,19 @@ class SpotContext:
     sectors_reviewed: bool = False
     levels: list = field(default_factory=lambda: list(DEFAULT_KEYS))   # the level keys this activity accepts
     level_name: Optional[str] = None   # the level and sport in words ("Level 1 dinghy"), for an activity with its own levels
+    craft: Optional[str] = None        # the boat the rules are for: the one asked for if the spot offers it, else its first
 
 
 def load_context(slug: str, activity_slug: str, level: str, include_private: bool = False,
-                 include_unreviewed: bool = False) -> SpotContext:
+                 include_unreviewed: bool = False, craft: Optional[str] = None) -> SpotContext:
     """Remembered briefly. NotFound and NotSupported are never remembered, so they are checked again each time."""
-    key = ("context", slug, activity_slug, level, bool(include_private), bool(include_unreviewed))
-    return _context_cache.get(key, lambda: _load_context_uncached(slug, activity_slug, level, include_private, include_unreviewed))
+    key = ("context", slug, activity_slug, level, bool(include_private), bool(include_unreviewed), craft)
+    by_craft = {"craft": craft} if craft else {}      # passed only when asked for, so callers that know no boat are unchanged
+    return _context_cache.get(key, lambda: _load_context_uncached(slug, activity_slug, level, include_private, include_unreviewed, **by_craft))
 
 
 def _load_context_uncached(slug: str, activity_slug: str, level: str, include_private: bool = False,
-                           include_unreviewed: bool = False) -> SpotContext:
+                           include_unreviewed: bool = False, craft: Optional[str] = None) -> SpotContext:
     """Load a spot, its activity, the level's rules and the wind sectors.
     include_private (preview mode) also allows non-public spots and unreviewed sectors.
     include_unreviewed (provisional guidance) allows unreviewed sectors, and nothing else."""
@@ -96,12 +98,21 @@ def _load_context_uncached(slug: str, activity_slug: str, level: str, include_pr
         if level not in keys:
             raise NotSupported(f"level must be one of {sorted(keys)}")
 
-        rule_rows = db.execute(
+        # The boats this sport offers here (spot_activities.config.crafts) decide which boat's rules apply.
+        from models.activity import spot_activities
+        from services.spot_config import clean_crafts, resolve_craft, rules_for_craft
+        link_config = db.execute(
+            select(spot_activities.c.config).where(spot_activities.c.spot_id == spot.id,
+                                                   spot_activities.c.activity_id == act.id)
+        ).scalar_one_or_none()
+        resolved_craft = resolve_craft(craft, clean_crafts((link_config or {}).get("crafts")) if isinstance(link_config, dict) else None)
+
+        rule_rows = rules_for_craft(db.execute(
             select(ActivityConditionRule).where(
                 ActivityConditionRule.activity_id == act.id,
                 ActivityConditionRule.level == level,
             )
-        ).scalars().all()
+        ).scalars().all(), resolved_craft)
         rules = [
             Rule(
                 activity_slug=act.slug,
@@ -112,6 +123,7 @@ def _load_context_uncached(slug: str, activity_slug: str, level: str, include_pr
                 rule_version=r.rule_version,
                 reviewed_by=r.reviewed_by,
                 reviewed_at=r.reviewed_at.isoformat() if r.reviewed_at else None,
+                craft=getattr(r, "craft", None),
             )
             for r in rule_rows
         ]
@@ -140,6 +152,7 @@ def _load_context_uncached(slug: str, activity_slug: str, level: str, include_pr
             sectors_reviewed=sectors_reviewed,
             levels=keys,
             level_name=level_phrase(config, level, act.name),
+            craft=resolved_craft,
         )
 
 
