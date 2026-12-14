@@ -12,7 +12,7 @@ Fail closed: if "levels" is present but is not a valid list, the activity has no
 level and shows conditions to nobody. It never falls back to the old four.
 
 KNOWN_KEYS is the short list the routes use to turn away junk before any database work. The database check in
-conditions_repo is the real one. A test keeps KNOWN_KEYS in step with the kayak migration.
+conditions_repo is the real one. Tests keep KNOWN_KEYS in step with the kayak and sailing migrations.
 """
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ DEFAULT_LEVELS = (
     {"key": "advanced", "label": "Advanced", "learner": False},
 )
 EXTRA_KEYS = ("no_cert", "star_1", "star_2", "star_3_plus")
-KNOWN_KEYS = tuple(l["key"] for l in DEFAULT_LEVELS) + EXTRA_KEYS
+SAILING_KEYS = ("dinghy_1", "dinghy_2")          # sailing also uses no_cert, which is already in EXTRA_KEYS
+KNOWN_KEYS = tuple(l["key"] for l in DEFAULT_LEVELS) + EXTRA_KEYS + SAILING_KEYS
 DEFAULT_KEYS = tuple(l["key"] for l in DEFAULT_LEVELS)
 
 MAX_LEVELS = 8

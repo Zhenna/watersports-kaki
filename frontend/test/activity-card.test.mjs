@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, SAVED_KEY, saveSelection, shortLevelLabel, summaryLines } from "../activity-card.js";
+import { craftNote, craftsFor, resolveCraft, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, SAVED_KEY, saveSelection, shortLevelLabel, summaryLines } from "../activity-card.js";
 
 const KAYAK = [
   { key: "no_cert", label: "No certification" }, { key: "star_1", label: "1 Star" },
@@ -26,6 +26,8 @@ test("chip labels fit four across a phone, and the full name stays as the access
   assert.equal(shortLevelLabel("No certification"), "No cert");
   assert.equal(shortLevelLabel("3 Star and above"), "3 Star+");
   assert.equal(shortLevelLabel("2 Star"), "2 Star");
+  assert.equal(shortLevelLabel("Dinghy Level 1"), "Level 1");
+  assert.equal(shortLevelLabel("Dinghy Level 2"), "Level 2");
   assert.equal(shortLevelLabel("Beginner"), "Beginner");
   assert.equal(shortLevelLabel(null), "");
   globalThis.document = { createElement: mk };
@@ -72,10 +74,10 @@ test("the summary names the sport and place, then the level and any expedition r
 
 test("a selection saved in this browser comes back as it was, cleaned", () => {
   const st = memoryStorage();
-  assert.equal(saveSelection(st, { activity: "kayak", spot: "pasir-ris-beach-carpark-e", level: "star_2", trip: "exp", route: "pulau-ubin-via-pulau-ketam" }), true);
-  assert.deepEqual(loadSaved(st), { activity: "kayak", spot: "pasir-ris-beach-carpark-e", level: "star_2", trip: "exp", route: "pulau-ubin-via-pulau-ketam" });
-  saveSelection(st, { activity: "windsurf", spot: "east-coast-carpark-f3", level: "beginner", trip: "anything", route: "Bad Slug!" });
-  assert.deepEqual(loadSaved(st), { activity: "windsurf", spot: "east-coast-carpark-f3", level: "beginner", trip: "rec", route: null });
+  assert.equal(saveSelection(st, { activity: "kayak", spot: "pasir-ris-beach-carpark-e", level: "star_2", trip: "exp", route: "pulau-ubin-via-pulau-ketam", craft: null }), true);
+  assert.deepEqual(loadSaved(st), { activity: "kayak", spot: "pasir-ris-beach-carpark-e", level: "star_2", trip: "exp", route: "pulau-ubin-via-pulau-ketam", craft: null });
+  saveSelection(st, { activity: "sailing", spot: "pasir-ris-beach-carpark-e", level: "dinghy_1", trip: "anything", route: "Bad Slug!", craft: "laser" });
+  assert.deepEqual(loadSaved(st), { activity: "sailing", spot: "pasir-ris-beach-carpark-e", level: "dinghy_1", trip: "rec", route: null, craft: "laser" });
   assert.ok(st.map.has(SAVED_KEY));
 });
 
@@ -92,6 +94,36 @@ test("nothing usable saved, or storage blocked, means nothing saved, and saving 
 });
 
 test("a link names a selection when it carries any part of one; other parameters do not count", () => {
-  for (const q of ["?activity=kayak", "?spot=x", "?level=star_2", "?trip=expedition", "?route=a", "?activity=kayak&tab=plan"]) assert.equal(linkNamesSelection(q), true, q);
+  for (const q of ["?craft=pico", "?activity=kayak", "?spot=x", "?level=star_2", "?trip=expedition", "?route=a", "?activity=kayak&tab=plan"]) assert.equal(linkNamesSelection(q), true, q);
   for (const q of ["", "?", "?tab=plan", "?day=2026-12-14&slot=AM", "?utm_source=wa", null]) assert.equal(linkNamesSelection(q), false, String(q));
+});
+
+test("the boats come from the spot, checked again; anything odd means no list", () => {
+  const good = { crafts: [{ key: "pico", label: " Pico " }, { key: "laser", label: "Laser" }] };
+  assert.deepEqual(craftsFor(good), [{ key: "pico", label: "Pico" }, { key: "laser", label: "Laser" }]);
+  const one = { key: "pico", label: "Pico" };
+  for (const bad of [null, {}, { crafts: "pico" }, { crafts: [] }, { crafts: [one, one] }, { crafts: [one, { key: "Laser", label: "L" }] },
+    { crafts: [one, { key: "laser" }] }, { crafts: [one, { key: "laser", label: "  " }] }, { crafts: [one, { key: "laser", label: "x".repeat(31) }] },
+    { crafts: Array.from({ length: 7 }, (_, i) => ({ key: `b${i}`, label: "B" })) }]) {
+    assert.deepEqual(craftsFor(bad), [], JSON.stringify(bad).slice(0, 60));
+  }
+});
+
+test("the wanted boat if the spot has it, else the first; none when the spot lists none", () => {
+  const crafts = [{ key: "pico", label: "Pico" }, { key: "laser", label: "Laser" }];
+  assert.equal(resolveCraft("laser", crafts), "laser");
+  assert.equal(resolveCraft("opti", crafts), "pico");
+  assert.equal(resolveCraft(null, crafts), "pico");
+  assert.equal(resolveCraft("laser", []), null);
+});
+
+test("one boat is named instead of asked; two or none say nothing", () => {
+  assert.equal(craftNote([{ key: "laser", label: "Laser" }]), "Laser is the only boat here.");
+  assert.equal(craftNote([{ key: "pico", label: "Pico" }, { key: "laser", label: "Laser" }]), null);
+  assert.equal(craftNote([]), null);
+});
+
+test("the summary puts the boat before the level", () => {
+  assert.deepEqual(summaryLines({ sport: "Sailing", spot: "Pasir Ris Beach (Carpark E)", craftLabel: "Pico", levelLabel: "Dinghy Level 1", routeName: null }),
+    { title: "Sailing \u00b7 Pasir Ris Beach (Carpark E)", detail: "Pico \u00b7 Dinghy Level 1" });
 });

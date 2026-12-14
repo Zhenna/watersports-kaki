@@ -1,6 +1,6 @@
 import unittest
 
-from services.levels import (DEFAULT_KEYS, DEFAULT_LEVELS, EXTRA_KEYS, KNOWN_KEYS, MAX_HINT, default_level, is_custom,
+from services.levels import (DEFAULT_KEYS, DEFAULT_LEVELS, EXTRA_KEYS, KNOWN_KEYS, MAX_HINT, SAILING_KEYS, default_level, is_custom,
                              level_hint_for, level_keys, levels_for)
 
 KAYAK = [
@@ -102,7 +102,7 @@ class Hint(unittest.TestCase):
 
 class KnownKeys(unittest.TestCase):
     def test_known_keys_cover_the_old_four_and_the_kayak_keys(self):
-        self.assertEqual(set(KNOWN_KEYS), set(DEFAULT_KEYS) | set(EXTRA_KEYS))
+        self.assertEqual(set(KNOWN_KEYS), set(DEFAULT_KEYS) | set(EXTRA_KEYS) | set(SAILING_KEYS))
         self.assertEqual(EXTRA_KEYS, tuple(l["key"] for l in KAYAK))
         self.assertEqual(len(set(KNOWN_KEYS)), len(KNOWN_KEYS))
 

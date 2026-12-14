@@ -29,6 +29,15 @@ export const ENTRY_REQUIREMENTS = {
       footerQuestion: "Already certified to try windsurfing?",
     },
   },
+  // From the Singapore Sailing Federation's ActiveSailing FAQ: Dinghy Level 1 lets a sailor rent or charter
+  // single-handed dinghies at its affiliate clubs. Nothing here says lessons are run at a spot, so no lessons line.
+  sailing: {
+    no_cert: {
+      requirements: ["Hold a Singapore Sailing Federation Dinghy Level 1 certificate to rent a single-handed dinghy."],
+      reviewed: false,
+      footerQuestion: "Already have Dinghy Level 1?",
+    },
+  },
 };
 
 // "When would you prefer to learn?" Flexible means either works, so a flexible person counts toward both sessions.

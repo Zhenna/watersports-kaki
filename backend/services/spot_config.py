@@ -12,6 +12,9 @@ the stored JSON is dropped, so a stray or malformed value cannot reach the page.
   conditions_levels  the skill levels that are shown conditions here; missing means no limit
   note               one line shown under the spot name
   review_status      "reviewed" once an instructor has signed the wording off; anything else is shown as provisional
+  crafts             the boats this sport offers here, in order: [{"key": "pico", "label": "Pico"}, ...]. The page asks
+                     which one only when there is more than one. A list that is not well formed is dropped whole, so
+                     the page asks nothing rather than offer a wrong boat.
 
 conditions_levels fails closed: if it is present but is not a list of known level names, it becomes an empty list,
 which shows conditions to nobody, and never "no limit". "Known" means the activity's own level keys when the caller
@@ -19,11 +22,35 @@ passes them (activities.config.levels, see services/levels.py), and the four ori
 """
 from __future__ import annotations
 
+import re
+
 from services.expedition import clean_expedition
 
 LEVELS = ("never_tried", "beginner", "intermediate", "advanced")
 REVIEW_STATUSES = ("unreviewed", "reviewed")
 MAX_NOTE = 240
+MAX_CRAFTS = 6
+MAX_CRAFT_LABEL = 30
+_CRAFT_KEY = re.compile(r"^[a-z][a-z0-9_]{0,19}$")
+
+
+def clean_crafts(value):
+    """The boat list, cleaned, or None if it is missing or not well formed in any way."""
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_CRAFTS:
+        return None
+    out, seen = [], set()
+    for item in value:
+        if not isinstance(item, dict):
+            return None
+        key, label = item.get("key"), item.get("label")
+        if not isinstance(key, str) or not _CRAFT_KEY.match(key) or key in seen or not isinstance(label, str):
+            return None
+        label = " ".join(label.split())
+        if not 1 <= len(label) <= MAX_CRAFT_LABEL or any(ord(ch) < 32 for ch in label):
+            return None
+        seen.add(key)
+        out.append({"key": key, "label": label})
+    return out
 
 
 def _clean_note(value):
@@ -57,6 +84,9 @@ def public_config(raw, levels=None) -> dict:
         out["note"] = note
     if "review_status" in raw:
         out["review_status"] = raw["review_status"] if raw["review_status"] in REVIEW_STATUSES else "unreviewed"
+    crafts = clean_crafts(raw.get("crafts"))
+    if crafts:
+        out["crafts"] = crafts
     return out
 
 
