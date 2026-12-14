@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, SAVED_KEY, saveSelection, shortLevelLabel, summaryLines } from "../activity-card.js";
+
+const KAYAK = [
+  { key: "no_cert", label: "No certification" }, { key: "star_1", label: "1 Star" },
+  { key: "star_2", label: "2 Star" }, { key: "star_3_plus", label: "3 Star and above" },
+];
+const SETTINGS = { routes: [{ slug: "a", min_level: "star_2" }, { slug: "b", min_level: "star_3_plus" }] };
+
+function mk(tag) {
+  const n = { tag, children: [], attrs: {}, listeners: {}, className: "", textContent: "" };
+  n.setAttribute = (k, v) => { n.attrs[k] = v; };
+  n.appendChild = (c) => { n.children.push(c); return c; };
+  n.replaceChildren = (...cs) => { n.children = [...cs]; };
+  n.addEventListener = (t, f) => { (n.listeners[t] ||= []).push(f); };
+  n.click = () => (n.listeners.click || []).forEach((f) => f());
+  return n;
+}
+function memoryStorage(initial = {}) {
+  const m = new Map(Object.entries(initial));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, map: m };
+}
+
+test("chip labels fit four across a phone, and the full name stays as the accessible name", () => {
+  assert.equal(shortLevelLabel("No certification"), "No cert");
+  assert.equal(shortLevelLabel("3 Star and above"), "3 Star+");
+  assert.equal(shortLevelLabel("2 Star"), "2 Star");
+  assert.equal(shortLevelLabel("Beginner"), "Beginner");
+  assert.equal(shortLevelLabel(null), "");
+  globalThis.document = { createElement: mk };
+  const host = mk("div");
+  renderLevelChips(host, KAYAK, "star_2", () => {});
+  assert.deepEqual(host.children.map((b) => b.textContent), ["No cert", "1 Star", "2 Star", "3 Star+"]);
+  assert.equal(host.children[0].attrs["aria-label"], "No certification");
+  assert.equal(host.children[1].attrs["aria-label"], undefined);
+});
+
+test("one chip is pressed, and pressing another calls back with its key; pressing the pressed one does nothing", () => {
+  globalThis.document = { createElement: mk };
+  const host = mk("div");
+  const picked = [];
+  renderLevelChips(host, KAYAK, "star_2", (k) => picked.push(k));
+  assert.deepEqual(host.children.map((b) => [b.className, b.attrs["aria-pressed"], b.attrs.type]), [
+    ["tab", "false", "button"], ["tab", "false", "button"], ["tab on", "true", "button"], ["tab", "false", "button"]]);
+  host.children[2].click();
+  host.children[0].click();
+  assert.deepEqual(picked, ["no_cert"]);
+  renderLevelChips(host, [null, { label: "no key" }, ...KAYAK.slice(0, 1)], "x", null);
+  assert.equal(host.children.length, 1);
+  host.children[0].click();                     // no callback: nothing breaks
+});
+
+test("below the lowest expedition level, the card says which level can go; at or above it, nothing", () => {
+  assert.equal(expeditionLevelNote(SETTINGS, KAYAK, "no_cert"), "Expeditions here need 2 Star or above.");
+  assert.equal(expeditionLevelNote(SETTINGS, KAYAK, "star_1"), "Expeditions here need 2 Star or above.");
+  assert.equal(expeditionLevelNote(SETTINGS, KAYAK, "star_2"), null);
+  assert.equal(expeditionLevelNote(SETTINGS, KAYAK, "star_3_plus"), null);
+  assert.equal(expeditionLevelNote({ routes: [{ min_level: "star_3_plus" }] }, KAYAK, "star_2"), "Expeditions here need 3 Star and above.");
+  assert.equal(expeditionLevelNote({ routes: [{ min_level: "x" }] }, [{ key: "a", label: "A" }, { key: "x", label: "Level 3+" }], "a"), "Expeditions here need Level 3+.");
+  for (const s of [null, {}, { routes: [] }, { routes: [{ min_level: "unknown" }] }]) assert.equal(expeditionLevelNote(s, KAYAK, "no_cert"), null);
+  assert.equal(expeditionLevelNote(SETTINGS, KAYAK, "not_a_level"), null);
+});
+
+test("the summary names the sport and place, then the level and any expedition route", () => {
+  assert.deepEqual(summaryLines({ sport: "Kayaking", spot: "Pasir Ris Beach (Carpark E)", levelLabel: "2 Star", routeName: null }),
+    { title: "Kayaking · Pasir Ris Beach (Carpark E)", detail: "2 Star" });
+  assert.deepEqual(summaryLines({ sport: "Kayaking", spot: "Sembawang", levelLabel: "2 Star", routeName: "Round Pulau Seletar (loop)" }),
+    { title: "Kayaking · Sembawang", detail: "2 Star · Expedition: Round Pulau Seletar (loop)" });
+  assert.deepEqual(summaryLines({ sport: null, spot: undefined, levelLabel: "", routeName: null }), { title: "", detail: "" });
+});
+
+test("a selection saved in this browser comes back as it was, cleaned", () => {
+  const st = memoryStorage();
+  assert.equal(saveSelection(st, { activity: "kayak", spot: "pasir-ris-beach-carpark-e", level: "star_2", trip: "exp", route: "pulau-ubin-via-pulau-ketam" }), true);
+  assert.deepEqual(loadSaved(st), { activity: "kayak", spot: "pasir-ris-beach-carpark-e", level: "star_2", trip: "exp", route: "pulau-ubin-via-pulau-ketam" });
+  saveSelection(st, { activity: "windsurf", spot: "east-coast-carpark-f3", level: "beginner", trip: "anything", route: "Bad Slug!" });
+  assert.deepEqual(loadSaved(st), { activity: "windsurf", spot: "east-coast-carpark-f3", level: "beginner", trip: "rec", route: null });
+  assert.ok(st.map.has(SAVED_KEY));
+});
+
+test("nothing usable saved, or storage blocked, means nothing saved, and saving never throws", () => {
+  for (const raw of [null, "", "not json", "[]", "null", JSON.stringify({ activity: "kayak" }), JSON.stringify({ activity: "k", spot: "s", level: "<b>" }), "x".repeat(3000)]) {
+    assert.equal(loadSaved(memoryStorage(raw === null ? {} : { [SAVED_KEY]: raw })), null, String(raw).slice(0, 30));
+  }
+  const throwing = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("full"); } };
+  assert.equal(loadSaved(throwing), null);
+  assert.equal(loadSaved(null), null);
+  assert.equal(saveSelection(throwing, { activity: "kayak", spot: "s", level: "star_2" }), false);
+  assert.equal(saveSelection(null, { activity: "kayak", spot: "s", level: "star_2" }), false);
+  assert.equal(saveSelection(memoryStorage(), { activity: "kayak", spot: null, level: "star_2" }), false);
+});
+
+test("a link names a selection when it carries any part of one; other parameters do not count", () => {
+  for (const q of ["?activity=kayak", "?spot=x", "?level=star_2", "?trip=expedition", "?route=a", "?activity=kayak&tab=plan"]) assert.equal(linkNamesSelection(q), true, q);
+  for (const q of ["", "?", "?tab=plan", "?day=2026-12-14&slot=AM", "?utm_source=wa", null]) assert.equal(linkNamesSelection(q), false, String(q));
+});

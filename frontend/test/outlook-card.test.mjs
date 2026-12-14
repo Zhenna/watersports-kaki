@@ -688,18 +688,20 @@ test("every class the outlook code creates is styled, and nothing it styles clas
   for (const m of code.matchAll(/["`](ol-[a-z0-9-]+(?: ol-[a-z0-9-]+)*)["`]/g)) for (const c of m[1].split(" ")) used.add(c);
   for (const k of ["first", "mid", "last"]) used.add(`ol-k-${k}`);
   used.add("ol-aligned");                                    // set by app.js on a grouped card, inside a longer class string
-  const hooks = new Set(["ol-hr", "ol-k-first", "ol-alert-thunder", "ol-alert-differs", "ol-th-note"]);   // named for tests and later use, no style needed
+  // named for tests and later use, no style needed. ol-aligned lined the two cards up side by side; the page is one
+  // column now, so it only marks a grouped card.
+  const hooks = new Set(["ol-hr", "ol-k-first", "ol-alert-thunder", "ol-alert-differs", "ol-th-note", "ol-aligned"]);
   for (const c of used) if (!hooks.has(c)) assert.ok(new RegExp(`\\.${c}(?![A-Za-z0-9_-])`).test(css), `${c} has no style`);
   const ol = [...css.matchAll(/\.(ol-[a-z0-9-]+)/g)].map((m) => m[1]);
   assert.ok(ol.length > 20);
   assert.ok(!/\.ol-mid\b[^{]*\bol-mid\b/.test(css), "the middle block and the axis label never share a class");
 });
 
-test("the two cards share three rows from 720px, only where the browser supports subgrid", () => {
+test("the page is one column on every screen: the cards stack, and nothing lines them up side by side", () => {
   const css = read("../styles.css");
-  assert.match(css, /@supports \(grid-template-rows:subgrid\)\{\s*@media \(min-width:720px\)\{[^}]*\.grid\{grid-template-rows:auto auto auto/);
-  assert.match(css, /\.grid>\.card\.ol-aligned\{grid-row:span 3;display:grid;grid-template-rows:subgrid/);
-  assert.doesNotMatch(css, /\.grid>\.card\{[^}]*subgrid/, "a card with no outlook keeps the layout it always had");
+  assert.doesNotMatch(css, /grid-template-rows:subgrid/);
+  assert.doesNotMatch(css, /\.grid\{grid-template-columns:1fr 1fr\}/);
+  assert.match(css, /main\{max-width:540px;/);
 });
 
 test("labels are centred on their hour, except the first and last, which stay inside the line", () => {

@@ -4,7 +4,8 @@ body{font-family:'Inter',system-ui,sans-serif;color:var(--ink);background:var(--
 .top{display:flex;align-items:center;gap:.75rem;background:var(--navy);padding:.75rem 1rem}
 .top img{height:36px;width:auto;background:#fff;border-radius:6px;padding:2px}
 .brand{font-family:'Nunito',sans-serif;font-weight:900;color:#fff;letter-spacing:.02em;text-transform:uppercase;font-size:1.05rem;line-height:1.1}
-main{max-width:760px;margin:0 auto;padding:1.25rem 1rem 3rem}
+/* One column in the proportions of a phone, on every screen. Wider screens get larger text, not a wider page. */
+main{max-width:540px;margin:0 auto;padding:1.25rem 1rem 3rem}
 .hero{padding:.25rem 0 .8rem}
 h1{font-family:'Nunito',sans-serif;font-weight:900;color:var(--navy);font-size:1.7rem;line-height:1.1}
 .handwrite{font-family:'Caveat',cursive;font-weight:700;color:var(--blue);display:block;font-size:2.3rem;line-height:1;text-decoration:underline;text-decoration-color:rgba(21,101,192,.35);text-underline-offset:4px;margin-top:.15rem}
@@ -13,10 +14,9 @@ h2{font-family:'Nunito',sans-serif;font-weight:800;color:var(--navy);font-size:1
 h3{font-family:'Nunito',sans-serif;font-weight:800;color:var(--navy);font-size:.95rem;margin-bottom:.35rem}
 .panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:1rem 1.1rem}
 .panel-title{margin-bottom:.75rem}
-.pilot{margin-top:.8rem}
-.controls{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.pilot{margin-top:1.4rem}
+.controls{display:grid;grid-template-columns:1fr;gap:.6rem}
 .field{display:flex;flex-direction:column;gap:.2rem;min-width:0}
-.field:nth-child(2){grid-column:1 / -1;order:3}
 .field label{font-weight:700;font-size:.6875rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mist)}
 select,button{font:inherit;font-size:.95rem;padding:.55rem .75rem;border:1px solid #c5d3e8;border-radius:10px;background:#fff;color:var(--ink);width:100%}
 .section-title{font-size:1.2rem;margin-top:1.4rem}
@@ -100,13 +100,19 @@ details>summary{cursor:pointer;font-weight:600;font-size:.9rem;color:var(--blue)
 a{color:var(--blue)}
 a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 @media (min-width:720px){
-  .controls{grid-template-columns:repeat(3,1fr)}
-  .field:nth-child(2){grid-column:auto;order:0}
-  h1{font-size:2.4rem}
-  .handwrite{font-size:3.2rem}
-  .grid{grid-template-columns:1fr 1fr}
-  #lightning-panel.alert,#lightning-panel.unavailable{order:0}
+  html{font-size:112.5%}
+  .top{padding-left:max(1rem,calc((100% - 540px) / 2 + 1rem));padding-right:max(1rem,calc((100% - 540px) / 2 + 1rem))}
 }
+/* ---- Your activity: chips, the summary a returning visitor sees, and Done ---- */
+.chip-field{margin-top:.8rem}
+.tabs.chips{display:flex;width:100%;margin-top:.25rem}
+.chips .tab{flex:1 1 0;min-width:0;min-height:2.75rem;padding:.45rem .3rem;white-space:nowrap}
+.act-summary{display:flex;align-items:center;gap:.75rem}
+.act-sum-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:.1rem}
+.act-sum-title{font-weight:600;color:var(--navy)}
+.act-summary .small{margin-top:0}
+.act-btn{flex:0 0 auto;width:auto;min-height:2.75rem;padding:0 1rem;border-radius:10px;font:600 .9375rem 'Inter',system-ui,sans-serif;cursor:pointer;border:1px solid #c5d4ea;background:#fff;color:var(--blue)}
+.act-btn.primary{display:block;width:100%;margin-top:1rem;border:0;background:var(--navy);color:#fff}
 
 /* ---- Today's outlook on the Right now cards. Every class here starts with ol- ---- */
 .ol-top,.ol-mid,.ol-foot{min-width:0}
@@ -148,13 +154,5 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{
 .ol-alert{padding:.8rem 1rem;border-radius:14px;background:#FFF4DB;border:1px solid #E0A100;border-left:6px solid #D98E04;color:#4A3000}
 .ol-alert .small{color:#6B4A00}
 .ol-alert-title{font-weight:700;font-size:.92rem}
-/* Side by side from 720px: when both cards carry an outlook (class ol-aligned) they share three rows, so their top parts,
-   their outlooks and their feet line up. Without an outlook the cards are as they always were.
-   Browsers without subgrid keep the layout they had. */
-@supports (grid-template-rows:subgrid){
-  @media (min-width:720px){
-    .grid{grid-template-rows:auto auto auto;row-gap:0}
-    .grid>.card.ol-aligned{grid-row:span 3;display:grid;grid-template-rows:subgrid;row-gap:0}
-    .ol-foot{align-self:end}
-  }
-}
+/* The Right now cards used to sit side by side from 720px and share rows through subgrid. The page is one column now,
+   so they stack on every screen and need no alignment. */

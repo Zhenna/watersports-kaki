@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import {
-  LEVELS, LEVEL_LABELS, DEFAULT_LEVELS, levelsFor, levelHintFor, pilotSentence, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
+  DEFAULT_LEVELS, levelsFor, levelHintFor, pilotSentence, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
 } from "./lib.js";
@@ -16,6 +16,7 @@ import {
   thunderCounted, windowKey,
 } from "./expedition.js";
 import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./session-share.js";
+import { expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, saveSelection, summaryLines } from "./activity-card.js";
 
 const $ = (id) => document.getElementById(id);
 const windDiagram = createWindDiagram($("wind-diagram-panel"));
@@ -85,6 +86,44 @@ function updateUrl() {
     for (const k of ["trip", "route", "start"]) url.searchParams.delete(k);
   }
   history.replaceState(null, "", url);
+  if (state.activity && state.spot) {
+    saveSelection(browserStorage(), { activity: state.activity.slug, spot: state.spot.slug, level: state.level, trip: route ? "exp" : "rec", route: route ? route.slug : null });
+  }
+  renderSummary();
+}
+
+// ---------- the Your activity card ----------
+// The browser's storage, or null where it is blocked (private modes, some embedded views). The page works without it.
+function browserStorage() {
+  try { return window.localStorage || null; } catch (e) { return null; }
+}
+
+function drawLevels() {
+  renderLevelChips($("level"), state.levels, state.level, (key) => {
+    state.level = key;
+    track("skill_changed");
+    drawLevels();
+    refreshAll();
+  });
+}
+
+function renderSummary() {
+  if (!$("summary-title")) return;
+  const route = isExpedition() ? currentRoute() : null;
+  const lvl = state.levels.find((l) => l.key === state.level);
+  const { title, detail } = summaryLines({
+    sport: state.activity && state.activity.name, spot: state.spot && state.spot.name,
+    levelLabel: lvl ? lvl.label : "", routeName: route ? route.name : null,
+  });
+  $("summary-title").textContent = title;
+  $("summary-detail").textContent = detail;
+}
+
+// Collapsed: the one-line summary and Change. Open: the whole card and Done.
+function setCollapsed(collapsed) {
+  setShown("activity-summary", collapsed);
+  setShown("activity-form", !collapsed);
+  if ($("activity-change")) $("activity-change").setAttribute("aria-expanded", String(!collapsed));
 }
 
 function clearNow() {
@@ -458,6 +497,9 @@ function applyTripControls() {
   const routes = expeditionRoutes();
   if (routes.length === 0) state.trip = "rec";
   setShown("trip-row", routes.length > 0);
+  const note = expeditionLevelNote(expeditionSettings(), state.levels, state.level);
+  if ($("trip-note")) $("trip-note").textContent = note || "";
+  setShown("trip-note", !!note);
   for (const [id, on] of [["trip-rec", state.trip === "rec"], ["trip-exp", state.trip === "exp"]]) {
     $(id).className = on ? "tab on" : "tab";
     $(id).setAttribute("aria-pressed", String(on));
@@ -586,7 +628,7 @@ function renderEntry() {
     onDetailsOpened: () => track("conditions_details_opened", { detail_type: "requirements" }),
     onSwitch: () => {
       state.level = starterLevel(state.levels);
-      $("level").value = state.level;
+      drawLevels();
       refreshAll();
     },
   });
@@ -635,7 +677,7 @@ function renderSelfLaunch() {
     b.setAttribute("type", "button");
     b.addEventListener("click", () => {
       state.level = card.footer.level;
-      $("level").value = card.footer.level;
+      drawLevels();
       refreshAll();
     });
     box.appendChild(b);
@@ -755,7 +797,7 @@ function applyActivityLevels(wantedLevel) {
     return false;
   }
   state.level = resolveLevel(wantedLevel, state.levels);
-  fillSelect($("level"), state.levels.map((l) => ({ slug: l.key, name: l.label })), state.level);
+  drawLevels();
   const hint = levelHintFor(state.activity);          // what the levels mean for this activity, if it says
   const hintEl = $("level-hint");
   if (hintEl) {
@@ -779,6 +821,9 @@ function refreshAll() {
 
 async function init() {
   const wanted = selectionFromQuery(location.search);
+  const fromLink = linkNamesSelection(location.search);
+  const saved = fromLink ? null : loadSaved(browserStorage());       // a link wins over what this browser remembers
+  if (saved) Object.assign(wanted, { activity: saved.activity, spot: saved.spot });
   state.level = wanted.level;
   state.plan.days = upcomingDays();
   const invited = inviteFromQuery(location.search);       // a shared link names a day and a time
@@ -788,7 +833,6 @@ async function init() {
     state.plan.invite = invited.slot;
     if (invited.slot) state.plan.slot = invited.slot;
   }
-  fillSelect($("level"), LEVELS.map((l) => ({ slug: l, name: LEVEL_LABELS[l] })), state.level);
   renderAboutShort();
   $("more-sports").href = CONFIG.INTEREST_URL;
 
@@ -807,11 +851,11 @@ async function init() {
     showFatal("No sports are available yet.", false);
     return;
   }
-  if (!applyActivityLevels(new URLSearchParams(location.search).get("level"))) return;
+  if (!applyActivityLevels(saved ? saved.level : new URLSearchParams(location.search).get("level"))) return;
   if (!(await loadSpots(wanted.spot))) return;
   const link = new URLSearchParams(location.search);
-  if (link.get("trip") === "expedition") state.trip = "exp";
-  state.route = link.get("route");
+  if (link.get("trip") === "expedition" || (saved && saved.trip === "exp")) state.trip = "exp";
+  state.route = saved ? saved.route : link.get("route");
   state.startH = link.get("start");       // put on the slider's grid once the settings are known
   const sharedDay = link.get("day") ? state.plan.days.findIndex((d) => d.iso === link.get("day")) : -1;
   if (state.trip === "exp" && sharedDay >= 0) state.plan.dayIdx = sharedDay;       // an expedition invitation opens on its day
@@ -819,6 +863,8 @@ async function init() {
   setTab(wanted.tab);
   renderPlan();
   applyLevelMode();
+  renderSummary();
+  setCollapsed(fromLink || !!saved);       // a first visit sees the whole card; a returning one, the summary
   await loadConditions();
 }
 
@@ -833,11 +879,8 @@ function setupControls() {
     state.spot = pickOption(state.spots, $("spot").value);
     refreshAll();
   });
-  $("level").addEventListener("change", () => {
-    state.level = $("level").value;
-    track("skill_changed");
-    refreshAll();
-  });
+  if ($("activity-change")) $("activity-change").addEventListener("click", () => { setCollapsed(false); $("sport").focus(); });
+  if ($("activity-done")) $("activity-done").addEventListener("click", () => { setCollapsed(true); $("activity-change").focus(); });
   $("refresh").addEventListener("click", () => { track("refresh_clicked"); loadConditions(); });
   if ($("trip-rec")) $("trip-rec").addEventListener("click", () => setTrip("rec"));
   if ($("trip-exp")) $("trip-exp").addEventListener("click", () => setTrip("exp"));
