@@ -18,6 +18,7 @@ class User(Base):
                         name="ck_users_gender"),
         CheckConstraint(f"birth_year IS NULL OR birth_year BETWEEN {BIRTH_YEAR_MIN} AND {BIRTH_YEAR_MAX}",
                         name="ck_users_birth_year"),
+        CheckConstraint("account_status IN ('active', 'suspended')", name="ck_users_account_status"),
     )
 
     id               = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -38,6 +39,13 @@ class User(Base):
     preferred_spots  = Column(ARRAY(Text), nullable=False, default=[])
     preferred_times  = Column(ARRAY(Text), nullable=False, default=[])
     is_active        = Column(Boolean, nullable=False, default=True)
+    # active | suspended. Checked on every protected request (services/accounts.may_use).
+    account_status   = Column(String(20), nullable=False, default="active", server_default="active")
+    status_changed_at = Column(DateTime(timezone=True), nullable=True)
+    # The first-time form: "I'm 18 or older" and the terms, with the version agreed to.
+    adult_confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    terms_accepted_at  = Column(DateTime(timezone=True), nullable=True)
+    terms_version      = Column(String(20), nullable=True)
     created_at       = Column(DateTime(timezone=True), server_default=func.now())
     last_seen        = Column(DateTime(timezone=True), nullable=True)
 

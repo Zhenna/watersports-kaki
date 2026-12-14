@@ -1,5 +1,6 @@
 from .base import Base
 from .user import User, SPORTS, LEVELS
+from .ban import Ban
 from .spot import Spot
 from .checkin import Checkin
 from .intent import Intent
@@ -15,6 +16,7 @@ from .water_profile import WATER_DAY_MILESTONES, SPORTS_MILESTONES, KAKIS_MILEST
 __all__ = [
     "Base",
     "User", "SPORTS", "LEVELS",
+    "Ban",
     "Spot",
     "Checkin",
     "Intent",

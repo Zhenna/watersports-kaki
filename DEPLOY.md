@@ -164,6 +164,33 @@ The API remembers a spot's rules, sectors and launch point, and the sport and sp
 
 **To end the provisional label,** a qualified reviewer signs the review pack, and the agreed values are loaded with the reviewer's name and the date.
 
+## Accounts (Phase 2): sign-in, behind the preview
+
+Accounts stay hidden until you turn them on. `WSK_ACCOUNTS` decides: `off` (default: the account endpoints answer 404), `pilot` (only emails in `WSK_PILOT_EMAILS` can create an account) or `on` (everyone). The app's sign-in screens come in the next patch; this one is the backend.
+
+**1. Google.** In Google Cloud Console, create a project "WaterSports Kaki". Set up the OAuth consent screen (External; app name; support email zhenna@watersportskaki.sg; the privacy page link). Under **Credentials**, create an **OAuth client ID** of type **Web application**, and under **Authorized redirect URIs** add the callback address Supabase shows in step 2.
+
+**2. Supabase.** **Authentication → Sign In / Providers → Google**: turn it on and paste the client ID and secret. **Authentication → URL Configuration**: site URL `https://www.watersportskaki.sg/app/`, and add your local preview address (for example `http://localhost:8001/app/`) to the redirect list. The client secret goes only into Supabase, never anywhere else.
+
+**3. The migration.** From `backend/`: `alembic upgrade head` (to `e5f2a8c1d934`). It adds account status, the 18+ and terms fields and the `bans` table, and turns on row-level security for every table, so Supabase's own web API can't read or change them once the app carries the public anon key. Supabase's dashboard will now show RLS as enabled with no policies: that's intended. **Any table added later needs the same**: a future migration enables RLS on it.
+
+**4. Render environment variables:**
+
+| Variable | Value |
+|---|---|
+| `SUPABASE_URL` | The project URL, e.g. `https://abcd1234.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Settings → API keys → service_role / secret key.** Server only: never in the app, never in git |
+| `SUPABASE_JWT_SECRET` | Only if your project still signs with the legacy JWT secret (**Settings → JWT Keys** shows "Legacy JWT secret" in use). Otherwise leave it out |
+| `WSK_BAN_KEY` | A long random value, made once with `python3 -c "import secrets; print(secrets.token_hex(32))"`. **Never change it**, or existing bans stop matching |
+| `WSK_ACCOUNTS` | `pilot` |
+| `WSK_PILOT_EMAILS` | The pilot members' Google emails, comma-separated |
+
+Put the same `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `WSK_BAN_KEY` in your local `backend/.env` too, for `moderate.py`.
+
+**5. Moderation.** From `backend/`: `python moderate.py find <name>`, `suspend <id> "<reason>"`, `unsuspend <id>`, `ban <id> "<reason>"`, `bans`, `lift <ban id>`. A suspension applies on the person's next request, even with a sign-in they already have.
+
+**Check-ins** (`/api/checkins`) answer 404 until they use the sign-in token; nothing in the app calls them.
+
 ## If something goes wrong
 
 | Symptom | Likely cause |

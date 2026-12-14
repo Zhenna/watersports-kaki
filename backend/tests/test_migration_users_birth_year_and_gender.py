@@ -83,7 +83,7 @@ class Chain(unittest.TestCase):
                     revs.add(line.split('"')[1])
                 if line.startswith("down_revision = ") and '"' in line:
                     downs.add(line.split('"')[1])
-        self.assertEqual(revs - downs, {"b9c2e7d4f150"})
+        self.assertEqual(len(revs - downs), 1, f"more than one head: {sorted(revs - downs)}")
 
 
 if __name__ == "__main__":

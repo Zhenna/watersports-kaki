@@ -1,8 +1,15 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from services.checkin import find_nearest_spot
 
-router = APIRouter()
+
+def _locked():
+    """Locked until check-ins take the person from the sign-in token instead of a user_id in the request (Phase 2
+    spec v1.0, Data and technical decisions). Until then both routes answer 404."""
+    raise HTTPException(status_code=404, detail="Not found")
+
+
+router = APIRouter(dependencies=[Depends(_locked)])
 
 # TODO: replace with DB query
 SPOTS_PLACEHOLDER = [

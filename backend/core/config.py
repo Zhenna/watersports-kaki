@@ -16,6 +16,21 @@ class Settings(BaseSettings):
     MET_USER_AGENT: str = "WaterSportsKaki/1.0 https://www.watersportskaki.sg"
     MET_BASE_URL: str = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 
+    # ---- Accounts (Phase 2) ----
+    # off: no account endpoints (404). pilot: only the emails in WSK_PILOT_EMAILS can create an account. on: everyone.
+    WSK_ACCOUNTS: str = "off"
+    WSK_PILOT_EMAILS: str = ""                  # comma-separated, lower case
+    # The Supabase project, e.g. https://abcd1234.supabase.co. Tokens are checked against its published keys.
+    SUPABASE_URL: str = ""
+    # Server only (Render). Used to read a user's Google identity and to delete a sign-in. Never sent to the app.
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    # Only for older Supabase projects that still sign tokens with a shared secret (HS256). Leave empty otherwise.
+    SUPABASE_JWT_SECRET: str = ""
+    # Secret used to make the one-way ban codes. Set once and never change it, or existing bans stop matching.
+    WSK_BAN_KEY: str = ""
+    # The version of the terms and privacy notice a new account agrees to.
+    WSK_TERMS_VERSION: str = "2026-12"
+
     class Config:
         env_file = ".env"
 
