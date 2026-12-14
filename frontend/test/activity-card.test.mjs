@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { levelTag } from "../lib.js";
 import { craftNote, craftsFor, resolveCraft, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, SAVED_KEY, saveSelection, shortLevelLabel, summaryLines } from "../activity-card.js";
 
 const KAYAK = [
@@ -126,4 +127,14 @@ test("one boat is named instead of asked; two or none say nothing", () => {
 test("the summary puts the boat before the level", () => {
   assert.deepEqual(summaryLines({ sport: "Sailing", spot: "Pasir Ris Beach (Carpark E)", craftLabel: "Pico", levelLabel: "Dinghy Level 1", routeName: null }),
     { title: "Sailing \u00b7 Pasir Ris Beach (Carpark E)", detail: "Pico \u00b7 Dinghy Level 1" });
+});
+
+test("the Wind card names the level and the sport; a dinghy grade reads Level 1 dinghy", () => {
+  assert.equal(levelTag("Dinghy Level 1", "Sailing"), "Level 1 dinghy");
+  assert.equal(levelTag("Dinghy Level 2", "Sailing"), "Level 2 dinghy");
+  assert.equal(levelTag("2 Star", "Kayaking"), "2 Star kayaking");
+  assert.equal(levelTag("Beginner", "Windsurfing"), "Beginner windsurfing");
+  assert.equal(levelTag("3 Star and above", "Kayaking"), "3 Star and above kayaking");
+  assert.equal(levelTag("", "Sailing"), "sailing");
+  assert.equal(levelTag(null, null), "");
 });

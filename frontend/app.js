@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import {
-  DEFAULT_LEVELS, levelsFor, levelHintFor, pilotSentence, resolveLevel, levelLabelFor, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
+  DEFAULT_LEVELS, levelsFor, levelHintFor, pilotSentence, resolveLevel, levelLabelFor, levelTag, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
 } from "./lib.js";
@@ -244,7 +244,7 @@ function renderWindPanel(v, ctx, om) {
   if (grouped) { s.appendChild(top); s.appendChild(mid); s.appendChild(foot); }
   const tagrow = el("div", "tagrow");
   tagrow.appendChild(el("span", "chip-tag", "Wind"));
-  tagrow.appendChild(el("span", "small", `${v.levelLabel} ${ctx.activityName.toLowerCase()}`));
+  tagrow.appendChild(el("span", "small", levelTag(levelLabelFor(state.levels, state.level), ctx.activityName)));
   top.appendChild(tagrow);
   top.appendChild(el("p", "headline", v.headline || "Wind data unavailable"));
   top.appendChild(el("span", "pill", v.guidance.statusLabel));

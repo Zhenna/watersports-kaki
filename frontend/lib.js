@@ -160,6 +160,16 @@ export function resolveLevel(raw, levels) {
   return defaultLevelKey(levels);
 }
 
+// The level and the sport as one phrase, for the Wind card: "Beginner windsurfing", "2 Star kayaking". A level that is a
+// grade of a kind of boat, such as "Dinghy Level 1", reads "Level 1 dinghy": the boat already says what the sport is.
+export function levelTag(levelLabel, activityName) {
+  const label = typeof levelLabel === "string" ? levelLabel.trim() : "";
+  const m = /^([A-Za-z]+) (Level \d+)$/.exec(label);
+  if (m) return `${m[2]} ${m[1].toLowerCase()}`;
+  const sport = typeof activityName === "string" ? activityName.toLowerCase() : "";
+  return [label, sport].filter(Boolean).join(" ");
+}
+
 export function levelLabelFor(levels, key) {
   const hit = Array.isArray(levels) ? levels.find((l) => l && l.key === key) : null;
   return hit ? hit.label : (LEVEL_LABELS[key] ?? EXTRA_LEVEL_LABELS[key] ?? String(key || ""));

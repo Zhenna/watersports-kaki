@@ -181,7 +181,8 @@ def today_thunder(h24, region, now: Optional[datetime] = None) -> dict:
 
 
 def build_days(four_day, h24, region, rules, activity_slug, level, wind_dependent, sectors,
-               publish, now: Optional[datetime] = None, max_days: int = MAX_HORIZON_DAYS) -> list:
+               publish, now: Optional[datetime] = None, max_days: int = MAX_HORIZON_DAYS,
+               level_name: Optional[str] = None) -> list:
     now = now or datetime.now(timezone.utc)
     today = now.astimezone(SGT).date()
     last = today + timedelta(days=max_days)
@@ -235,7 +236,7 @@ def build_days(four_day, h24, region, rules, activity_slug, level, wind_dependen
             obs = Observation(lightning=None)
         assessment = evaluate(activity_slug, level, obs, rules, wind_dependent=wind_dependent,
                               sectors=sectors, include_lightning=False,
-                              reading_subject="Forecast wind is", reading_all="")
+                              reading_subject="Forecast wind is", reading_all="", level_name=level_name)
 
         day_text = (four["text"] if four else None) or (h24["text"] if h24 and date in h24_dates else None)
         slots = {}

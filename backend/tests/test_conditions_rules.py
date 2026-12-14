@@ -207,6 +207,13 @@ class TestWindResultAndScope(unittest.TestCase):
         self.assertEqual(a.wind_status, "unavailable")
         self.assertTrue(any("no WSK reference range" in r for r in a.wind_reasons))
 
+    def test_a_missing_rule_names_the_level_in_words_when_the_caller_gives_them(self):
+        a = evaluate("sailing", "dinghy_1", obs(), RULES, sectors=SECTORS, level_name="Level 1 dinghy")
+        self.assertEqual(a.wind_status, "unavailable")
+        self.assertIn("no WSK reference range yet for Level 1 dinghy", a.wind_reasons)
+        self.assertNotIn("dinghy_1", a.summary)
+        self.assertIn("Level 1 dinghy", a.summary)
+
     def test_wind_independent_activity(self):
         a = evaluate("wakesurf", "beginner", obs(wind=None, age=None), [], wind_dependent=False)
         self.assertEqual(a.wind_status, "not_applicable")

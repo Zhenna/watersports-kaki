@@ -76,6 +76,25 @@ def level_hint_for(config):
     return hint
 
 
+_GRADE = re.compile(r"^([A-Za-z]+) (Level \d+)$")
+
+
+def level_phrase(config, level, activity_name):
+    """The level and the sport as words, for sentences the page shows: "2 Star kayaking", or "Level 1 dinghy" for a
+    level that is a grade of a kind of boat ("Dinghy Level 1"). None for an activity with the original four levels,
+    whose sentences stay as they always were."""
+    if not is_custom(config):
+        return None
+    label = next((l["label"] for l in levels_for(config) if l["key"] == level), None)
+    if not label:
+        return None
+    m = _GRADE.match(label)
+    if m:
+        return f"{m.group(2)} {m.group(1).lower()}"
+    sport = activity_name.lower() if isinstance(activity_name, str) and activity_name else ""
+    return f"{label} {sport}".strip()
+
+
 def level_keys(config) -> list:
     return [l["key"] for l in levels_for(config)]
 

@@ -109,3 +109,20 @@ class KnownKeys(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LevelPhrase(unittest.TestCase):
+    def test_a_dinghy_grade_reads_level_first_and_other_levels_name_the_sport(self):
+        from services.levels import level_phrase
+        sailing = {"levels": [{"key": "no_cert", "label": "No certification", "learner": True},
+                              {"key": "dinghy_1", "label": "Dinghy Level 1"}, {"key": "dinghy_2", "label": "Dinghy Level 2"}]}
+        self.assertEqual(level_phrase(sailing, "dinghy_1", "Sailing"), "Level 1 dinghy")
+        self.assertEqual(level_phrase(sailing, "dinghy_2", "Sailing"), "Level 2 dinghy")
+        self.assertEqual(level_phrase(sailing, "no_cert", "Sailing"), "No certification sailing")
+        self.assertEqual(level_phrase({"levels": KAYAK}, "star_2", "Kayaking"), "2 Star kayaking")
+
+    def test_the_original_four_and_unknown_levels_keep_the_old_sentences(self):
+        from services.levels import level_phrase
+        self.assertIsNone(level_phrase({}, "beginner", "Windsurfing"))
+        self.assertIsNone(level_phrase(None, "beginner", "Windsurfing"))
+        self.assertIsNone(level_phrase({"levels": KAYAK}, "star_9", "Kayaking"))

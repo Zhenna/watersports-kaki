@@ -181,6 +181,7 @@ def evaluate(
     reading_subject: str = "Nearby stations report",
     reading_all: str = "all ",
     single_subject: str = "Wind is",
+    level_name: Optional[str] = None,
 ) -> Assessment:
     sectors = sectors or []
     flags: list = []
@@ -248,8 +249,11 @@ def evaluate(
     if wind_dependent:
         rule = _find_rule(rules, activity_slug, level, "wind_speed_kmh")
         if rule is None:
-            wind_reasons.append(f"no WSK reference range for {activity_slug} at {level} level")
-            reasons.append(f"no WSK reference range for {activity_slug} at {level} level")
+            # level_name, when the caller has it, is the level as the page names it ("Level 1 dinghy"), never a key.
+            missing = (f"no WSK reference range yet for {level_name}" if level_name
+                       else f"no WSK reference range for {activity_slug} at {level} level")
+            wind_reasons.append(missing)
+            reasons.append(missing)
         else:
             rule_version = rule.rule_version
             review_status = "reviewed" if rule.reviewed_by else "unreviewed"
@@ -273,7 +277,7 @@ def evaluate(
             rng = f"{lo:g} to {hi:g} km/h" if lo is not None and hi is not None else "no stated range"
             subject = reading_subject if multi else single_subject
             all_ = reading_all if multi else ""
-            lvl = f"{level.replace('_', ' ')} {activity_slug}"
+            lvl = level_name or f"{level.replace('_', ' ')} {activity_slug}"
             kinds = {
                 "above" if (hi is not None and r > hi) else "below" if (lo is not None and r < lo) else "within"
                 for r in readings

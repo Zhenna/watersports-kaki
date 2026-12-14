@@ -15,7 +15,7 @@ from core.db import get_session
 from models import Spot, Activity, ActivityConditionRule, FeedFetchLog
 from services.conditions_rules import Rule, WindSector
 from services.launch_points import select_launch_point
-from services.levels import DEFAULT_KEYS, is_custom, level_keys
+from services.levels import DEFAULT_KEYS, is_custom, level_keys, level_phrase
 from services.ttl_cache import TtlCache
 
 
@@ -59,6 +59,7 @@ class SpotContext:
     launch_point: Optional[dict] = None
     sectors_reviewed: bool = False
     levels: list = field(default_factory=lambda: list(DEFAULT_KEYS))   # the level keys this activity accepts
+    level_name: Optional[str] = None   # the level and sport in words ("Level 1 dinghy"), for an activity with its own levels
 
 
 def load_context(slug: str, activity_slug: str, level: str, include_private: bool = False,
@@ -138,6 +139,7 @@ def _load_context_uncached(slug: str, activity_slug: str, level: str, include_pr
             launch_point=launch_point,
             sectors_reviewed=sectors_reviewed,
             levels=keys,
+            level_name=level_phrase(config, level, act.name),
         )
 
 

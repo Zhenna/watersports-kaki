@@ -88,6 +88,7 @@ async def spot_conditions(
         ctx.activity_slug, level, rated_obs, ctx.rules,
         wind_dependent=ctx.wind_dependent, sectors=ctx.sectors,
         single_subject="The forecast model gives" if model else "Wind is",
+        level_name=getattr(ctx, "level_name", None),
     )
     publish = preview or provisional or assessment.review_status != "unreviewed"
 
@@ -175,7 +176,7 @@ async def spot_forecast(
 
     publish = preview or provisional or (not ctx.wind_dependent) or rules_reviewed(ctx.rules, ctx.activity_slug, level)
     days = build_days(four, h24, ctx.forecast_region, ctx.rules, ctx.activity_slug, level,
-                      ctx.wind_dependent, ctx.sectors, publish)
+                      ctx.wind_dependent, ctx.sectors, publish, level_name=getattr(ctx, "level_name", None))
 
     log_entries = []
     for feed, raw, parsed, info in (("four-day-outlook", four_raw, four, four_info),
