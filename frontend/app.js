@@ -259,9 +259,11 @@ function renderWindPanel(v, ctx, om) {
   const summaryBox = el("div");
   if (v.guidance.detail) summaryBox.appendChild(el("p", null, v.guidance.detail));
   else summaryBox.appendChild(el("p", "small", v.guidance.summary || "No assessment available."));
-  if (v.guidance.flags.length) {
+  // The offshore cautions show in the wind direction card instead, but only when that card was drawn.
+  const flags = ctx.directionCard ? v.guidance.flags.filter((f) => !f.toDirection) : v.guidance.flags;
+  if (flags.length) {
     const ul = el("ul", "flags");
-    for (const f of v.guidance.flags) {
+    for (const f of flags) {
       const li = el("li", `flag ${f.severity}`);
       li.appendChild(el("span", "flag-label", f.label));
       li.appendChild(el("span", null, f.message));
@@ -764,12 +766,16 @@ async function loadConditions() {
       return;
     }
     const payload = await res.json();
-    renderNow(buildView(payload), { activityName: state.activity.name, spotName: state.spot.name, outlook: payload.outlook });
-    showSpotNote();
-    // For an expedition, A on the route map is the launch, so the launch's own wind card is hidden.
+    const view = buildView(payload);
+    // For an expedition, A on the route map is the launch, so the launch's own wind direction card is hidden, and the
+    // offshore cautions stay in the wind card. Otherwise they move to the wind direction card if it draws.
+    let directionCard = false;
     if (isExpedition()) windDiagram.clear();
-    else windDiagram.update(payload.observations && payload.observations.wind, payload.spot && payload.spot.launch_point,
-      payload.guidance && payload.guidance.direction);
+    else directionCard = windDiagram.update(payload.observations && payload.observations.wind,
+      payload.spot && payload.spot.launch_point, payload.guidance && payload.guidance.direction,
+      view.guidance.flags.filter((f) => f.toDirection));
+    renderNow(view, { activityName: state.activity.name, spotName: state.spot.name, outlook: payload.outlook, directionCard });
+    showSpotNote();
     const obs = payload.observations || {};
     if (spotShowsTide() || isExpedition()) tideCard.update("tide" in obs ? obs.tide : undefined, obs.tide_message, payload.generated_at);
     else { tideCard.clear(); $("tide-panel").hidden = true; }

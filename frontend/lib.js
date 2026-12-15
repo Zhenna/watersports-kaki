@@ -259,6 +259,10 @@ const HIDDEN_FLAG_CODES = new Set([
   "rules_unreviewed",
 ]);
 
+// Cautions about the wind against the shore. With guidance.direction they can move to the wind direction card, next to
+// the picture that shows why; the page moves them only when that card is drawn (see app.js), so they're never lost.
+export const DIRECTION_FLAG_CODES = new Set(["offshore_wind", "offshore_wind_beginner"]);
+
 const ASSESSED_STATUSES = new Set(["within", "outside", "inconclusive"]);
 
 export function pillLabel(g) {
@@ -533,6 +537,7 @@ export function buildView(p) {
           severity: f.severity,
           label: SEVERITY_LABELS[f.severity] ?? "Note",
           message: f.message,
+          toDirection: Boolean(g.direction) && DIRECTION_FLAG_CODES.has(f.code),
         })),
     },
     sources: Array.isArray(p?.sources) ? p.sources : [],

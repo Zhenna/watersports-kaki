@@ -153,6 +153,16 @@ class TestDirectionAndGusts(unittest.TestCase):
         self.assertEqual(a.status, STATUS_WITHIN)
         self.assertTrue(any(f.code == "offshore_wind" and f.severity == "caution" for f in a.flags))
 
+    def test_sailing_entry_levels_get_the_strong_offshore_advice(self):
+        # Dinghy Level 1 is sailing's entry grade (it uses the beginner wind limits), like kayaking's 1 Star.
+        rules = [Rule("sailing", lvl, "wind_speed_kmh", 0, 25, **REVIEWED) for lvl in ("no_cert", "dinghy_1", "dinghy_2")]
+        for level in ("no_cert", "dinghy_1"):
+            a = evaluate("sailing", level, obs(wind=10, frm=350), rules, sectors=SECTORS)
+            self.assertTrue(any(f.code == "offshore_wind_beginner" for f in a.flags), level)
+        a = evaluate("sailing", "dinghy_2", obs(wind=10, frm=350), rules, sectors=SECTORS)
+        self.assertTrue(any(f.code == "offshore_wind" and f.severity == "caution" for f in a.flags))
+        self.assertFalse(any(f.code == "offshore_wind_beginner" for f in a.flags))
+
     def test_no_sectors_means_direction_not_assessed(self):
         a = evaluate("windsurf", "beginner", obs(frm=350), RULES, sectors=[])
         self.assertTrue(any(f.code == "direction_not_assessed" for f in a.flags))

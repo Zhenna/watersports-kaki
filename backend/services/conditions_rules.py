@@ -31,8 +31,9 @@ LIGHTNING_STALE_MIN = 10
 DEFAULT_LIGHTNING_RADIUS_KM = 20.0
 DEFAULT_LIGHTNING_LOOKBACK_MIN = 30
 
-# Levels that get the strong offshore advice. Kayak's no_cert and star_1 are included (the keys are distinct per sport).
-BEGINNER_LEVELS = {"never_tried", "beginner", "no_cert", "star_1"}
+# Levels that get the strong offshore advice: each sport's entry levels. Kayak's no_cert and star_1, and sailing's no_cert
+# and dinghy_1 (Dinghy Level 1, which also uses the beginner wind limits). The keys are distinct per sport.
+BEGINNER_LEVELS = {"never_tried", "beginner", "no_cert", "star_1", "dinghy_1"}
 
 STATUS_UNAVAILABLE = "unavailable"
 STATUS_FLAGGED = "flagged"

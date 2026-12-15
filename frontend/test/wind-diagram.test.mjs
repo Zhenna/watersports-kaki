@@ -226,3 +226,14 @@ test("the class label adds no advice words", () => {
     assert.doesNotMatch(s.sub + " " + s.dir.label, banned);
   }
 });
+
+test("offshore cautions travel with the direction card, cleaned", async () => {
+  const { cleanNotes, diagramState } = await import("../wind-diagram.js");
+  const ok = { severity: "caution", label: "Caution", message: "Offshore wind: returning to shore can be harder." };
+  assert.deepEqual(cleanNotes([ok, null, { severity: "caution", message: "" }, { severity: "odd", message: "x" },
+    { severity: "advise_against", message: "Not recommended." }]),
+    [ok, { severity: "advise_against", label: "Note", message: "Not recommended." }]);
+  assert.deepEqual(cleanNotes(undefined), []);
+  assert.deepEqual(diagramState(null, null, null, [ok]).notes, [ok]);
+  assert.deepEqual(diagramState(null, null, null).notes, []);
+});

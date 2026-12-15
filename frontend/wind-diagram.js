@@ -103,7 +103,16 @@ export function directionState(d) {
   };
 }
 
-export function diagramState(wind, launchPoint, direction) {
+// Cautions that belong with the shore picture (the offshore flags), as the wind card would show them:
+// [{severity, label, message}]. Anything odd is dropped rather than shown half-formed.
+const NOTE_SEVERITIES = new Set(["info", "caution", "advise_against", "hazard"]);
+export function cleanNotes(notes) {
+  return (Array.isArray(notes) ? notes : [])
+    .filter((n) => n && typeof n.message === "string" && n.message.trim() && NOTE_SEVERITIES.has(n.severity))
+    .map((n) => ({ severity: n.severity, label: typeof n.label === "string" && n.label ? n.label : "Note", message: n.message }));
+}
+
+export function diagramState(wind, launchPoint, direction, notes) {
   const st = windState(wind);
   const shore = shoreState(launchPoint);
   // The class comes from the same reading as the arrows, so it is hidden when that reading is not usable.
@@ -112,7 +121,7 @@ export function diagramState(wind, launchPoint, direction) {
   let sub = st.sub;
   if (dir && dir.differ.length) sub += ` Other stations read as ${dir.differ.join(" and ")}.`;
   if (shore) sub += ` Shoreline about ${Math.round(shore.shoreDeg)}\u00b0${shore.draft ? ", draft" : ""}.`;
-  return { ...st, shore, dir, sub };
+  return { ...st, shore, dir, sub, notes: cleanNotes(notes) };
 }
 
 const CSS = `
@@ -131,7 +140,9 @@ const CSS = `
 .wsk-wd .wd-other{fill:#fff;stroke:#0d2c5b;stroke-opacity:.6;stroke-width:1.2;vector-effect:non-scaling-stroke}
 .wsk-wd .wd-main{margin:8px 0 0;font-weight:600}
 .wsk-wd .wd-main .pill{margin-left:8px;vertical-align:middle}
-.wsk-wd .wd-sub{margin:2px 0 0}
+.wsk-wd .wd-sub{margin:.4rem 0 0}
+.wsk-wd .wd-notes{margin-top:.6rem}
+.wsk-wd .wd-details{margin-top:.6rem}
 `;
 
 function svgEl(name, attrs, parent) {
@@ -180,10 +191,14 @@ function buildDiagram(host) {
   const fromDot = svgEl("circle", { class: "wd-from", r: 5.5, cx: CX, cy: CY }, frame);
 
   const main = htmlEl("p", "wd-main");
+  const notesEl = htmlEl("ul", "flags wd-notes");
+  notesEl.hidden = true;
   const sub = htmlEl("p", "small wd-sub");
+  const details = htmlEl("details", "wd-details");          // built once, so a refresh keeps it open or shut
+  details.append(htmlEl("summary", null, "Details"), sub);
   const live = htmlEl("div");
   live.setAttribute("aria-live", "polite");
-  live.append(main, sub);
+  live.append(main, notesEl, details);
   host.append(tagrow, svg, live);
 
   let arrows = [];
@@ -280,6 +295,13 @@ function buildDiagram(host) {
       if (current.dir.differ.length) main.appendChild(htmlEl("span", "pill", "Stations differ"));
       dirText = `, ${dirText}`;
     }
+    notesEl.replaceChildren();
+    for (const n of current.notes) {
+      const li = htmlEl("li", `flag ${n.severity}`);
+      li.append(htmlEl("span", "flag-label", n.label), htmlEl("span", null, n.message));
+      notesEl.appendChild(li);
+    }
+    notesEl.hidden = current.notes.length === 0;
     sub.textContent = current.sub;
     svg.setAttribute("aria-label", `${current.main}${dirText}. ${current.sub}`);
 
@@ -299,8 +321,9 @@ function buildDiagram(host) {
   if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", onVisibility);
 
   return {
-    // wind: observations.wind. launchPoint: spot.launch_point. direction: guidance.direction. Any may be missing.
-    update(wind, launchPoint, direction) { current = diagramState(wind, launchPoint, direction); render(); },
+    // wind: observations.wind. launchPoint: spot.launch_point. direction: guidance.direction. notes: the offshore
+    // cautions to show under the headline. Any may be missing.
+    update(wind, launchPoint, direction, notes) { current = diagramState(wind, launchPoint, direction, notes); render(); },
     clear() { stop(); current = null; flow.replaceChildren(); scene.replaceChildren(); host.hidden = true; },
     destroy() {
       stop();
@@ -334,10 +357,11 @@ export function createWindDiagram(host) {
   }
 
   return {
-    update(wind, launchPoint, direction) {
+    // true when the card was drawn. The page relies on it: cautions move here only when they will be seen.
+    update(wind, launchPoint, direction, notes) {
       const d = get();
-      if (!d) return;
-      try { d.update(wind, launchPoint, direction); } catch (err) { disable(err); }
+      if (!d) return false;
+      try { d.update(wind, launchPoint, direction, notes); return true; } catch (err) { disable(err); return false; }
     },
     clear() { if (inner) { try { inner.clear(); } catch (err) { disable(err); } } },
     destroy() { if (inner) { try { inner.destroy(); } catch (err) { /* already gone */ } } inner = null; },

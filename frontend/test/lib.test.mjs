@@ -583,3 +583,16 @@ test("with no station wind there is no model headline either: the card says wind
   assert.equal(v.windLine, null);
   assert.equal(v.windSource, "stations");
 });
+
+test("only offshore cautions can move, and only when the API sends the direction", async () => {
+  const { buildView } = await import("../lib.js");
+  const flags = [
+    { code: "offshore_wind", severity: "caution", message: "Offshore wind: returning to shore can be harder." },
+    { code: "offshore_wind_beginner", severity: "advise_against", message: "Not recommended." },
+    { code: "gusts_above_reference", severity: "caution", message: "Gusts high." },
+  ];
+  const withDir = buildView({ guidance: { status: "flagged", flags, direction: { class: "offshore" } } });
+  assert.deepEqual(withDir.guidance.flags.map((f) => f.toDirection), [true, true, false]);
+  const noDir = buildView({ guidance: { status: "flagged", flags } });
+  assert.deepEqual(noDir.guidance.flags.map((f) => f.toDirection), [false, false, false]);
+});
