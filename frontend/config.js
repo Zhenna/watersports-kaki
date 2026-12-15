@@ -4,6 +4,13 @@ const onThisMachine = host === "localhost" || host === "127.0.0.1";
 
 export const CONFIG = {
   API_BASE: onThisMachine ? "http://127.0.0.1:8000" : "https://api.watersportskaki.sg",
+  // Sign-in (Phase 2). Both values are public by design: they're in every Supabase app's page. The project URL and the
+  // publishable ("anon") key come from Supabase, Settings > API keys. Never put the service_role / secret key here.
+  SUPABASE_URL: "",
+  SUPABASE_KEY: "",
+  // "preview": account screens show on localhost, or in a browser that opened the app once with ?accounts=1
+  // (?accounts=0 turns that off). "on": for everyone. The backend's WSK_ACCOUNTS and pilot list are the real gate.
+  ACCOUNTS: "preview",
   // Where "I'm interested" leads until in-app rooms exist.
   INTEREST_URL: "https://forms.gle/a8mwPQpaSkaex2w37",
   // The form behind the "Never tried" card. The page fills in the sport, the place and the time the visitor picks.

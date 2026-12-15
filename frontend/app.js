@@ -6,6 +6,7 @@ import {
   sourcesModel,
 } from "./lib.js";
 import { createWindDiagram, directionState } from "./wind-diagram.js";
+import { initAccount } from "./account.js";
 import { createTideCard } from "./tide-card.js";
 import { NEVER_TRIED, STARTER_LEVEL, starterLevel, WHEN_OPTIONS, panesFor, entryCard, learnerForm, interestLink, countView,
   spotRules, selfLaunchCard, lessonSpots } from "./entry-requirements.js";
@@ -967,6 +968,8 @@ function setupControls() {
 
 setupControls();
 init();
+// Sign-in (Phase 2). Shows nothing unless accounts are on (account.js accountsOn); a failure never affects conditions.
+try { initAccount(); } catch { /* the conditions page works without it */ }
 setInterval(() => { if (document.visibilityState === "visible") loadConditions(); }, 120000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastLoad > 60000) loadConditions();

@@ -171,3 +171,27 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{
 .src-st .n{text-align:right;white-space:nowrap;padding-right:0;padding-left:.5rem}
 .src-tag{display:inline-block;margin-left:.35rem;padding:0 .4rem;border-radius:6px;background:#e6eef9;color:var(--navy);font-size:.7rem;font-weight:600;white-space:nowrap}
 .src-limits{margin:.3rem 0 0;padding-left:1.1rem;font-size:.9rem}
+/* Sign-in and the account (account.js) */
+.account-btn{flex:none;width:auto;margin-left:auto;min-height:44px;padding:0 .9rem;border:1px solid rgba(255,255,255,.6);border-radius:10px;background:transparent;color:#fff;font:600 .9rem 'Inter',sans-serif;cursor:pointer;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-btn.signed-in{border-color:transparent;background:rgba(255,255,255,.12)}
+.account-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+dialog.sheet [hidden]{display:none}
+dialog.sheet{margin:auto;max-height:calc(100dvh - 2rem);overflow:auto;width:min(28rem,calc(100vw - 2rem));box-sizing:border-box;border:0;border-radius:18px;padding:1.4rem 1.3rem 1.2rem;color:var(--ink);box-shadow:0 20px 60px rgba(13,44,91,.25)}
+dialog.sheet::backdrop{background:rgba(13,44,91,.45)}
+dialog.sheet h2{margin:0 0 .5rem;font-family:'Nunito',sans-serif;font-weight:800;font-size:1.3rem;color:var(--navy)}
+dialog.sheet p{margin:.4rem 0}
+dialog.sheet .eyebrow{margin:0 0 .2rem;font-size:.7rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mist)}
+.sheet-btn{display:block;width:100%;min-height:48px;margin-top:.7rem;border:1px solid #c5d4ea;border-radius:12px;background:#fff;color:var(--blue);font:600 1rem 'Inter',sans-serif;cursor:pointer}
+.sheet-btn.primary{border:0;background:var(--navy);color:#fff}
+.sheet-btn.plain{border:0;background:transparent;color:var(--mist)}
+.sheet-btn.danger{border-color:#b3261e;color:#b3261e}
+.sheet-btn:disabled{opacity:.6;cursor:default}
+.field-label{display:block;margin-top:.8rem;font-weight:600;font-size:.9rem;color:var(--navy)}
+.field{width:100%;box-sizing:border-box;min-height:48px;margin-top:.3rem;border:1px solid #c5d4ea;border-radius:12px;padding:0 .8rem;font:400 1rem 'Inter',sans-serif;color:var(--ink)}
+.check{display:flex;gap:.6rem;align-items:flex-start;min-height:44px;margin-top:.5rem;font-size:.95rem;cursor:pointer}
+.check input{width:1.2rem;height:1.2rem;margin-top:.15rem;flex:0 0 auto}
+.form-error{color:#b3261e}
+.rename-row{display:flex;gap:.5rem;align-items:flex-end}
+.rename-row .sheet-btn{width:auto;padding:0 1rem;margin-top:.3rem}
+.danger-zone{margin-top:1rem}
+.danger-zone summary{color:#b3261e}

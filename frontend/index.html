@@ -34,6 +34,7 @@
 <link rel="modulepreload" href="route-maps.js">
 <link rel="modulepreload" href="session-share.js">
 <link rel="modulepreload" href="activity-card.js">
+<link rel="modulepreload" href="account.js">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@800;900&family=Caveat:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 <script type="module" src="analytics.js"></script>
@@ -44,6 +45,7 @@
     <img src="logo-emblem.png" alt="">
     <div class="brand">WaterSports Kaki</div>
   </a>
+  <button type="button" id="account-btn" class="account-btn" hidden>Sign in</button>
 </header>
 <main>
   <section class="hero">
@@ -132,5 +134,50 @@
   <section id="about" class="plain"></section>
 </main>
 <script type="module" src="app.js"></script>
+
+<!-- Sign-in and the account (account.js). Hidden unless accounts are on. -->
+<dialog id="signin-dialog" class="sheet" aria-labelledby="signin-title">
+  <h2 id="signin-title">Sign in to WaterSports Kaki</h2>
+  <p>Browsing conditions never needs an account. You'll need one to join groups.</p>
+  <button type="button" id="signin-google" class="sheet-btn primary">Continue with Google</button>
+  <button type="button" id="signin-out" class="sheet-btn" hidden>Sign out</button>
+  <p class="small form-error" id="signin-error" role="alert" hidden></p>
+  <p class="small">People in groups you join see your display name, sports and level. Your email is never shown. <a href="https://www.watersportskaki.sg/privacy.html" target="_blank" rel="noopener">Privacy notice</a></p>
+  <button type="button" class="sheet-btn plain" data-close>Not now</button>
+</dialog>
+
+<dialog id="setup-dialog" class="sheet" aria-labelledby="setup-title">
+  <form id="setup-form" novalidate>
+    <p class="eyebrow">First time only</p>
+    <h2 id="setup-title">One last step</h2>
+    <label for="setup-name" class="field-label">Display name</label>
+    <input id="setup-name" class="field" type="text" maxlength="30" autocomplete="nickname" required>
+    <p class="small">Shown to people in your groups. 2 to 30 characters.</p>
+    <label class="check"><input type="checkbox" id="setup-adult"> <span>I'm 18 or older</span></label>
+    <label class="check"><input type="checkbox" id="setup-terms"> <span>I agree to the <a href="https://www.watersportskaki.sg/terms.html" target="_blank" rel="noopener">terms</a> and have read the <a href="https://www.watersportskaki.sg/privacy.html" target="_blank" rel="noopener">privacy notice</a></span></label>
+    <p class="small form-error" id="setup-error" role="alert" hidden></p>
+    <button type="submit" id="setup-submit" class="sheet-btn primary">Continue</button>
+    <button type="button" id="setup-cancel" class="sheet-btn plain">Cancel and sign out</button>
+  </form>
+</dialog>
+
+<dialog id="profile-dialog" class="sheet" aria-labelledby="profile-title">
+  <h2 id="profile-title">Your account</h2>
+  <form id="rename-form" class="rename">
+    <label for="profile-name" class="field-label">Display name</label>
+    <div class="rename-row">
+      <input id="profile-name" class="field" type="text" maxlength="30" autocomplete="nickname">
+      <button type="submit" class="sheet-btn">Save</button>
+    </div>
+  </form>
+  <p class="small" id="profile-status" role="status" hidden></p>
+  <button type="button" id="signout-btn" class="sheet-btn">Sign out</button>
+  <details id="delete-details" class="danger-zone">
+    <summary>Delete my account</summary>
+    <p class="small">Removes your profile and your Google sign-in link from WaterSports Kaki, straight away. This can't be undone.</p>
+    <button type="button" id="delete-btn" class="sheet-btn danger">Delete my account</button>
+  </details>
+  <button type="button" class="sheet-btn plain" data-close>Close</button>
+</dialog>
 </body>
 </html>
