@@ -214,9 +214,15 @@ class ValidateTheTable(unittest.TestCase):
         self.assertTrue(validate_extremes([]))
         self.assertTrue(validate_extremes(None))
 
-    def test_a_single_day_fails(self):
+    def test_a_single_full_day_passes(self):
+        # 15 Dec 2026: the feed listed only today. A full day of tides is still a sound table.
         one_day = parse_tide_json(feed("2026-12-06", "2026-12-06"))
-        self.assertTrue(any("days covered" in p for p in validate_extremes(one_day)))
+        self.assertGreaterEqual(len(one_day), 3)
+        self.assertEqual(validate_extremes(one_day), [])
+
+    def test_a_table_cut_short_fails(self):
+        two = parse_tide_json(feed("2026-12-06", "2026-12-06"))[:2]
+        self.assertTrue(any("tides listed" in p for p in validate_extremes(two)))
 
     def test_two_highs_in_a_row_fails(self):
         bad = list(self.ex)

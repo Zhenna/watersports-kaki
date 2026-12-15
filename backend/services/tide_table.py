@@ -21,7 +21,9 @@ MIN_GAP_H = 3.0          # consecutive extremes were 4.4 to 7.6 hours apart in N
 MAX_GAP_H = 9.0
 MIN_HEIGHT_M = -0.5      # Chart Datum is the lowest recorded level, so heights sit near or above zero
 MAX_HEIGHT_M = 5.0
-MIN_DAYS_COVERED = 2     # the feed gives today and tomorrow
+# The feed usually gives today and tomorrow, but some mornings only today (15 Dec 2026). One full day is enough as long
+# as it holds at least three tides; fewer means the table was cut short.
+MIN_EXTREMES = 3
 
 
 class TideTableError(Exception):
@@ -67,9 +69,8 @@ def validate_extremes(extremes) -> list:
     problems = []
     if not extremes:
         return ["no tide data"]
-    days = {e.at.date() for e in extremes}
-    if len(days) < MIN_DAYS_COVERED:
-        problems.append(f"only {len(days)} days covered, expected at least {MIN_DAYS_COVERED}")
+    if len(extremes) < MIN_EXTREMES:
+        problems.append(f"only {len(extremes)} tides listed, expected at least {MIN_EXTREMES}")
     for e in extremes:
         if not (isinstance(e.height_m, float) and math.isfinite(e.height_m)) or not (MIN_HEIGHT_M <= e.height_m <= MAX_HEIGHT_M):
             problems.append(f"implausible height {e.height_m} at {e.at:%Y-%m-%d %H:%M}")
