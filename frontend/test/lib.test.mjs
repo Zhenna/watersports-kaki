@@ -596,3 +596,38 @@ test("only offshore cautions can move, and only when the API sends the direction
   const noDir = buildView({ guidance: { status: "flagged", flags } });
   assert.deepEqual(noDir.guidance.flags.map((f) => f.toDirection), [false, false, false]);
 });
+
+test("Sources and limits: each fact once, in four parts", async () => {
+  const { buildView, sourcesModel, stationRow, SHELTERED_NOTE } = await import("../lib.js");
+  assert.deepEqual(stationRow({ station_id: "S199", selection: "mapped", distance_km: 2.8, knots: 3.7, direction_deg: 0 }, "S199"),
+    { name: "S199", tags: ["this spot", "direction"], away: "2.8 km", wind: "3.7 kn", from: "N" });
+  assert.deepEqual(stationRow({ station_id: "S106", station_name: "Jalan Noordin (Pulau Ubin)", selection: "nearest", distance_km: 3.8, knots: 3, direction_deg: 22 }, "S199").tags, []);
+
+  const r = (id, name, d, k, deg, sel) => ({ station_id: id, station_name: name, distance_km: d, knots: k, kmh: k * 1.852, direction_deg: deg, selection: sel });
+  const p = {
+    observations: { wind: { source: "model", model: { knots: 8.2, hour: 10 }, knots: 3.7, kmh: 6.9, knots_min: 1.9, knots_max: 3.7, kmh_min: 3.5, kmh_max: 6.9,
+      from_deg: 0, observed_at: "2026-12-15T10:19:00+08:00", age_min: 3, stale: false,
+      readings: [r("S199", null, 2.8, 3.7, 0, "mapped"), r("S106", "Jalan Noordin (Pulau Ubin)", 3.8, 3.0, 22, "nearest")],
+      direction_station: { station_id: "S199" } } },
+    guidance: { status: "within_reference_range", wind_status: "outside", scope: { wind_speed: true, direction: true, gusts: false }, review_status: "unreviewed", flags: [] },
+    sources: ["NEA via data.gov.sg"],
+  };
+  const om = { info: { credit: "Weather data from MET Norway", updated: "09:18", fetched: "10:21", window: true, line: "line", expedition: false } };
+  const m = sourcesModel(buildView(p), om);
+  assert.match(m.headline.text, /^MET Norway's forecast for 10am: a model value/);
+  assert.equal(m.headline.meta, "Model updated 09:18 · fetched 10:21");
+  assert.deepEqual(m.stations.rows.map((x) => x.tags), [["this spot", "direction"], []]);
+  assert.equal(m.stations.note, SHELTERED_NOTE);
+  assert.match(m.outlook, /strongest window.*thick part is that window/);
+  assert.deepEqual(m.limits, ["Gusts aren't assessed.", "Ranges and outlook settings are provisional, not yet reviewed by an instructor."]);
+  assert.equal(m.sources, "Sources: NEA via data.gov.sg · Weather data from MET Norway");
+  // MET Norway is credited once, however many parts mention it.
+  assert.equal(JSON.stringify(m).match(/Weather data from MET Norway/g).length, 1);
+
+  const plain = sourcesModel(buildView({ ...p, observations: { wind: { ...p.observations.wind, source: "stations" } } }), null);
+  assert.equal(plain.headline, null);
+  assert.equal(plain.outlook, null);
+  assert.equal(plain.stations.note, null);
+  assert.deepEqual(plain.limits, ["Gusts aren't assessed.", "Ranges are provisional, not yet reviewed by an instructor."]);
+  assert.equal(plain.sources, "Sources: NEA via data.gov.sg");
+});

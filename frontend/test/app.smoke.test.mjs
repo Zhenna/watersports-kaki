@@ -185,16 +185,21 @@ test("the Conditions summary tab holds the full wording", async () => {
   assert.doesNotMatch(t, /Alpha|Source/);
 });
 
-test("the Sources and limits tab holds the stations, the limits and the disclaimer", async () => {
+test("the Sources and limits tab: stations as a table, the limits as a list, each source once", async () => {
   const els = await runApp(makeFetch(happyRoutes(payload())));
   const panel = els["wind-panel"];
   tabButtons(panel)[1].listeners.click();
   const t = openTabText(panel);
-  assert.match(t, /2 nearby stations, 1\.2 to 4 km from spot/);
-  assert.match(t, /Alpha \(S1\), 1\.2 km away: 6\.5 kn \(12\.0 km\/h\), mapped to this spot/);
-  assert.match(t, /Wind speed only\. Gusts and shore-relative direction not assessed\. Ranges provisional\./);
-  assert.match(t, /Source: NEA via data\.gov\.sg\./);
-  assert.match(t, /Information only\./);
+  assert.match(t, /Nearby stations/);
+  assert.match(t, /Observed 20:34 SGT, 4 min ago/);
+  assert.match(t, /Alphathis spot1\.2 km6\.5 kn/);          // name, its tag, then the table cells
+  assert.match(t, /Bravo4 km7\.6 kn/);
+  assert.match(t, /Gusts aren't assessed\./);
+  assert.match(t, /Shore-relative direction isn't assessed here\./);
+  assert.match(t, /Ranges are provisional, not yet reviewed by an instructor\./);
+  assert.match(t, /Sources: NEA via data\.gov\.sg/);
+  assert.doesNotMatch(t, /Information only\./);              // the page footer says it once
+  assert.doesNotMatch(t, /Headline speed/);                   // the stations head the card here, not the model
   assert.doesNotMatch(t, /Nearby stations report/);
 });
 

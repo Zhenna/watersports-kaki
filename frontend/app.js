@@ -3,6 +3,7 @@ import {
   DEFAULT_LEVELS, levelsFor, levelHintFor, pilotSentence, resolveLevel, levelLabelFor, levelTag, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
+  sourcesModel,
 } from "./lib.js";
 import { createWindDiagram, directionState } from "./wind-diagram.js";
 import { createTideCard } from "./tide-card.js";
@@ -10,7 +11,7 @@ import { NEVER_TRIED, STARTER_LEVEL, starterLevel, WHEN_OPTIONS, panesFor, entry
   spotRules, selfLaunchCard, lessonSpots } from "./entry-requirements.js";
 import { renderEntryCard } from "./entry-card.js";
 import { renderPlanCard } from "./plan-card.js";
-import { aboutElements, fillThunderOutlook, fillWindOutlook, outlookModel, renderOutlookAlerts, thunderDetailElements } from "./outlook-card.js";
+import { fillThunderOutlook, fillWindOutlook, outlookModel, renderOutlookAlerts, thunderDetailElements } from "./outlook-card.js";
 import {
   createExpeditionNowView, createExpeditionView, inviteLinkFor, inviteText, launchTagFor, nowWindModel, routeFacts, routesForLevel, snapStart,
   thunderCounted, windowKey,
@@ -272,31 +273,71 @@ function renderWindPanel(v, ctx, om) {
     summaryBox.appendChild(ul);
   }
 
-  const sourceBox = el("div");
-  if (v.wind) {
-    sourceBox.appendChild(el("p", null, `${v.wind.source}, ${v.wind.sourceSub}`));
-    const ul = el("ul", "stations");
-    for (const line of v.wind.stations) ul.appendChild(el("li", "small", line));
-    sourceBox.appendChild(ul);
-    if (v.stationsNote) sourceBox.appendChild(el("p", "small note", v.stationsNote));   // why the readings sit below the model
-    if (v.wind.observed) {
-      const p = el("p", "small", v.wind.observed);
-      if (v.wind.stale) p.appendChild(el("span", "tag", "Out of date"));
-      sourceBox.appendChild(p);
-    }
-    if (v.wind.note) sourceBox.appendChild(el("p", "small note", v.wind.note));
-    if (v.modelNote) sourceBox.appendChild(el("p", "small note", v.modelNote));
-  } else {
-    sourceBox.appendChild(el("p", "small", v.windMessage));
-  }
-  if (v.guidance.limitations) sourceBox.appendChild(el("p", "small", v.guidance.limitations));
-  if (v.sources.length) sourceBox.appendChild(el("p", "small", `Source: ${v.sources.join(", ")}.`));
-  sourceBox.appendChild(el("p", "small", v.disclaimer));
-  for (const p of aboutElements(om)) sourceBox.appendChild(p);   // the outlook's small print lives here, with the other limits
+  const sourceBox = renderSources(sourcesModel(v, om));
 
   const wrap = el("div", "subtabs-wrap");
   foot.appendChild(wrap);
   fillWindTabs(wrap, [["Conditions summary", summaryBox], ["Sources and limits", sourceBox]]);
+}
+
+// "Sources and limits": short headed parts, each fact once (lib.js sourcesModel says what goes in each).
+function renderSources(m) {
+  const box = el("div", "src");
+  const part = (title, aside) => {
+    const sec = el("div", "src-part");
+    const head = el("div", "src-head");
+    head.appendChild(el("h3", "src-h", title));
+    if (aside) head.appendChild(aside);
+    sec.appendChild(head);
+    box.appendChild(sec);
+    return sec;
+  };
+  if (m.headline) {
+    const sec = part("Headline speed");
+    sec.appendChild(el("p", null, m.headline.text));
+    if (m.headline.meta) sec.appendChild(el("p", "small src-meta", m.headline.meta));
+  }
+  const st = m.stations;
+  let aside = null;
+  if (st.observed) {
+    aside = el("span", "small src-meta", st.observed);
+    if (st.stale) aside.appendChild(el("span", "tag", "Out of date"));
+  }
+  const sec = part(st.rows.length === 1 ? "Nearby station" : "Nearby stations", aside);
+  if (st.message) sec.appendChild(el("p", "small", st.message));
+  if (st.rows.length) {
+    const table = el("table", "src-st");
+    const thead = el("thead");
+    const hr = el("tr");
+    for (const [t, n] of [["Station", false], ["Away", true], ["Wind", true], ["From", true]]) {
+      const th = el("th", n ? "n" : null, t);
+      th.setAttribute("scope", "col");
+      hr.appendChild(th);
+    }
+    thead.appendChild(hr);
+    const tbody = el("tbody");
+    for (const r of st.rows) {
+      const tr = el("tr");
+      const name = el("td", null, r.name);
+      for (const t of r.tags) name.appendChild(el("span", "src-tag", t));
+      tr.appendChild(name);
+      for (const x of [r.away, r.wind, r.from]) tr.appendChild(el("td", "n", x));
+      tbody.appendChild(tr);
+    }
+    table.appendChild(thead);
+    table.appendChild(tbody);
+    sec.appendChild(table);
+  }
+  if (st.note) sec.appendChild(el("p", "small src-meta", st.note));
+  if (st.serverNote) sec.appendChild(el("p", "small src-meta", st.serverNote));
+  if (m.outlook) part("Today's outlook").appendChild(el("p", null, m.outlook));
+  if (m.limits.length) {
+    const ul = el("ul", "src-limits");
+    for (const l of m.limits) ul.appendChild(el("li", null, l));
+    part("Limits").appendChild(ul);
+  }
+  if (m.sources) box.appendChild(el("p", "small src-meta", m.sources));
+  return box;
 }
 
 // Two tabs, closed by default. Tapping the open tab again closes it.

@@ -357,6 +357,22 @@ export function stationLine(r) {
   return `${name}${dist}: ${kn(r.knots)} kn (${kn(r.kmh)} km/h)${from}${mapped}`;
 }
 
+// One station as a table row. Tags: "this spot" for the station mapped to the spot, "direction" for the one the
+// direction comes from. The station id is shown only when there is no name.
+export function stationRow(r, directionId) {
+  const tags = [];
+  if (r.selection === "mapped") tags.push("this spot");
+  if (directionId && r.station_id === directionId) tags.push("direction");
+  const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  return {
+    name: r.station_name || r.station_id || "Station",
+    tags,
+    away: num(r.distance_km) != null ? `${r.distance_km} km` : "",
+    wind: num(r.knots) != null ? `${kn(r.knots)} kn` : "",
+    from: degreesToCardinal(r.direction_deg) || "",
+  };
+}
+
 // The model's wind, when the server says it heads the card and sent a usable value. Anything else keeps the stations.
 function modelWind(wind) {
   const m = wind && wind.source === "model" ? wind.model : null;
@@ -497,6 +513,8 @@ export function buildView(p) {
         ? (multi ? `${Math.min(...ds)} to ${Math.max(...ds)} km from spot` : `${ds[0]} km from spot`)
         : "Distance unknown",
       stations: readings.map(stationLine),
+      // The same readings as table rows for "Sources and limits".
+      rows: readings.map((r) => stationRow(r, wind.direction_station && wind.direction_station.station_id)),
       observed: withAge("Observed", wind.observed_at, wind.age_min),
       stale: wind.stale !== false,  // anything but an explicit false is treated as stale
       note: wind.note || null,
@@ -511,6 +529,7 @@ export function buildView(p) {
     windLine: windView ? `${model ? `${kn(model.knots)} kn at ${model.at}` : windView.big} \u00b7 ${windView.directionShort}` : null,
     // "model" when MET Norway's forecast for the nearest hour heads the card, and the stations stand beside it
     windSource: model && windView ? "model" : "stations",
+    modelAt: model && windView ? model.at : null,
     stationsNow: model && windView ? `Stations now: ${windView.big}` : null,
     modelNote: model && windView
       ? `The speed in the headline, and the range check, is MET Norway's forecast for ${model.at}: a model value for a grid square about 9 km wide, not a reading at the spot. Weather data from MET Norway.`
@@ -528,6 +547,7 @@ export function buildView(p) {
       summary: guidanceSummary(g),
       detail: guidanceDetail(g),
       limitations: limitationsText(p, g),
+      limitFacts: { notAssessed: notAssessed(g), provisional: g.review_status === "unreviewed" && g.status !== "not_published" },
       // The cross-shore note moves to the wind direction card when the API sends guidance.direction.
       // Without it (an older API), the note stays here so nothing is lost.
       flags: (g.flags || [])
@@ -786,4 +806,52 @@ export function planDayView(payload, day, opts) {
     tideNote: showTide && typeof payload.tide_note === "string" ? payload.tide_note : null,
     ...(rating ? { rating } : {}),
   };
+}
+
+// "Sources and limits" in four short parts, each fact said once. v = buildView(); om = outlookModel() or null. Pure.
+//   headline: what the big number is (only when the model heads the card), with the model's times
+//   stations: the readings as a table, when they were observed, and why they read low
+//   outlook:  one paragraph on the window and how to read the line
+//   limits:   what isn't assessed, and what isn't reviewed yet
+//   sources:  one line, each source once
+export const SHELTERED_NOTE = "Sheltered sites, so they usually read lower than the wind on the water.";
+export function sourcesModel(v, om) {
+  const info = om && om.info ? om.info : null;
+  const meta = info ? [info.updated && `Model updated ${info.updated}`, info.fetched && `fetched ${info.fetched}`].filter(Boolean).join(" \u00b7 ") : "";
+  const headline = v.modelAt ? {
+    text: `MET Norway's forecast for ${v.modelAt}: a model value for a grid square about 9 km wide, not a reading at the spot.`,
+    meta: meta ? meta.charAt(0).toUpperCase() + meta.slice(1) : null,
+  } : null;
+
+  const stations = v.wind ? {
+    observed: v.wind.observed || null, stale: v.wind.stale, rows: v.wind.rows || [],
+    note: v.modelAt ? SHELTERED_NOTE : null, serverNote: v.wind.note || null, message: null,
+  } : { observed: null, stale: false, rows: [], note: null, serverNote: null, message: v.windMessage || "Wind data unavailable." };
+
+  let outlook = null;
+  if (info) {
+    const parts = [info.window ? "The strongest window from the same model, rated with the same ranges." : "A forecast from the same model."];
+    if (info.line === "line") parts.push(info.window
+      ? "On the line: knots above, hours below; the thick part is that window, the dashed part has no forecast yet."
+      : "On the line: knots above, hours below; the dashed part has no forecast yet.");
+    if (info.line === "evening") parts.push("The dashed line has no values: the hours from 9am to 5pm have gone.");
+    if (info.expedition) parts.push("Wind for the area around the launch, not along the route.");
+    outlook = parts.join(" ");
+  }
+
+  const facts = (v.guidance && v.guidance.limitFacts) || { notAssessed: [], provisional: false };
+  const limits = [];
+  if (facts.notAssessed.includes("gusts")) limits.push("Gusts aren't assessed.");
+  else if (info) limits.push("The outlook doesn't include gusts.");
+  if (facts.notAssessed.some((x) => x !== "gusts")) limits.push("Shore-relative direction isn't assessed here.");
+  if (facts.provisional && info) limits.push("Ranges and outlook settings are provisional, not yet reviewed by an instructor.");
+  else if (facts.provisional) limits.push("Ranges are provisional, not yet reviewed by an instructor.");
+  else if (info) limits.push("Outlook settings are provisional, not yet reviewed by an instructor.");
+
+  const list = [...(Array.isArray(v.sources) ? v.sources : [])];
+  const credit = info ? info.credit : (v.modelAt ? "Weather data from MET Norway" : null);
+  if (credit) list.push(credit);
+  const seen = new Set();
+  const sources = list.filter((x) => typeof x === "string" && x.trim() && !seen.has(x) && seen.add(x));
+  return { headline, stations, outlook, limits, sources: sources.length ? `Sources: ${sources.join(" \u00b7 ")}` : null };
 }

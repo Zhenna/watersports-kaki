@@ -239,6 +239,13 @@ export function outlookModel(o, opts = {}) {
   return {
     wind, thunder, alerts, expedition: opts.expedition === true,
     about: wind ? aboutLines(src, opts.expedition === true, wind.geo ? (wind.geo.evening ? "evening" : "line") : null, wind.kind === "window") : [],
+    // The same facts, structured, for the tidied "Sources and limits" (lib.js sourcesModel).
+    info: wind ? {
+      credit: text(src.credit) || "Weather data from MET Norway",
+      updated: formatTimeSGT(src.model_updated_at), fetched: formatTimeSGT(src.fetched_at),
+      window: wind.kind === "window", line: wind.geo ? (wind.geo.evening ? "evening" : "line") : null,
+      expedition: opts.expedition === true,
+    } : null,
   };
 }
 
