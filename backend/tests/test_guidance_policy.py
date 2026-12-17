@@ -7,6 +7,10 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from services.conditions_rules import WindSector, classify_direction  # noqa: E402
+import tempfile  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from services import guidance_policy as GP  # noqa: E402
 from services.guidance_policy import preview_mode, provisional_guidance, select_sectors  # noqa: E402
 
 
@@ -18,6 +22,29 @@ class TestSwitches(unittest.TestCase):
     def setUp(self):
         for name in ("WSK_SHOW_PRIVATE_SPOTS", "WSK_PROVISIONAL_GUIDANCE"):
             os.environ.pop(name, None)
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.env_file = Path(self.dir.name) / ".env"            # no file yet: a developer's own .env never leaks in
+        patcher = mock.patch.object(GP, "ENV_FILE", self.env_file)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write_env(self, text):
+        self.env_file.write_text(text, encoding="utf-8")
+        GP._file_values.cache_clear()
+
+    def test_read_from_the_env_file_when_the_environment_is_silent(self):
+        self.write_env("# local\nDATABASE_URL=postgres://x\nexport WSK_PROVISIONAL_GUIDANCE=\"1\"\nWSK_SHOW_PRIVATE_SPOTS=0  # off\n")
+        self.assertTrue(provisional_guidance())
+        self.assertFalse(preview_mode())
+
+    def test_the_environment_wins_over_the_file(self):
+        self.write_env("WSK_PROVISIONAL_GUIDANCE=1\n")
+        with with_env(WSK_PROVISIONAL_GUIDANCE="0"):
+            self.assertFalse(provisional_guidance(), "Render's setting must win over a stray .env")
+        self.write_env("WSK_PROVISIONAL_GUIDANCE=0\n")
+        with with_env(WSK_PROVISIONAL_GUIDANCE="1"):
+            self.assertTrue(provisional_guidance())
 
     def test_both_are_off_by_default(self):
         self.assertFalse(preview_mode())

@@ -152,6 +152,8 @@ By default the public sees the facts only. Two separate switches change that. Bo
    ```
    The first word must **not** be `not_published`, and the last must be `unreviewed`. The page then says "provisional" wherever it shows a range.
 
+**On your own computer:** add `WSK_PROVISIONAL_GUIDANCE=1` to `backend/.env` and restart the API. The Terminal's own setting, if any, wins over the file, as Render's does.
+
 **To turn it off:** delete `WSK_PROVISIONAL_GUIDANCE` in Render and deploy. The page goes back to facts only. To remove the sectors as well: `bash scripts/migrate.sh --live downgrade -1`.
 
 ## Speed: the short cache (optional setting)
