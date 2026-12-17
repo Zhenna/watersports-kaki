@@ -6,8 +6,8 @@ export const CONFIG = {
   API_BASE: onThisMachine ? "http://127.0.0.1:8000" : "https://api.watersportskaki.sg",
   // Sign-in (Phase 2). Both values are public by design: they're in every Supabase app's page. The project URL and the
   // publishable ("anon") key come from Supabase, Settings > API keys. Never put the service_role / secret key here.
-  SUPABASE_URL: "",
-  SUPABASE_KEY: "",
+  SUPABASE_URL: "https://qmdxwhlmuomjdzvmdbiu.supabase.co",
+  SUPABASE_KEY: "sb_publishable_krfHf3gZFQWbUhmRJKdLmQ_-2mb0J1Y",
   // "preview": account screens show on localhost, or in a browser that opened the app once with ?accounts=1
   // (?accounts=0 turns that off). "on": for everyone. The backend's WSK_ACCOUNTS and pilot list are the real gate.
   ACCOUNTS: "preview",

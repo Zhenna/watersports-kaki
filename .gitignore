@@ -222,3 +222,4 @@ docs/*
 .env.*
 !.env.example
 *.bak
+DEPLOY.md
