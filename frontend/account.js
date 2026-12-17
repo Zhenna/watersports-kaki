@@ -79,6 +79,8 @@ export function initAccount({ config = CONFIG, doc = globalThis.document, win = 
   let client = null;
   let session = null;
   let profile = null;
+  const listeners = [];
+  const notify = () => { for (const fn of listeners) { try { fn(!!profile); } catch { /* one listener can't stop the rest */ } } };
 
   async function sb() {
     if (!client) {
@@ -116,6 +118,7 @@ export function initAccount({ config = CONFIG, doc = globalThis.document, win = 
   }
 
   function paintButton() {
+    notify();
     btn.hidden = false;
     if (profile) {
       btn.textContent = profile.display_name;
@@ -140,7 +143,21 @@ export function initAccount({ config = CONFIG, doc = globalThis.document, win = 
     say("profile-status", "");
     const del = $("delete-details");
     if (del) del.open = false;
+    paintRecentBox(null);
     open("profile-dialog");
+    api("GET", "/api/me/recent").then((r) => paintRecentBox(r.ok && r.json ? (r.json.recent || []).length : null)).catch(() => {});
+  }
+
+  // Your account > Recent choices: how many are saved, and Clear.
+  function paintRecentBox(count) {
+    const text = $("recent-info");
+    const clear = $("recent-clear");
+    if (!text || !clear) return;
+    if (count === null) { text.textContent = "Your recent conditions choices. Used for your shortcuts and group suggestions. Never shown to others."; clear.hidden = true; return; }
+    text.textContent = count > 0
+      ? `${count} saved. Used for your shortcuts and group suggestions. Never shown to others.`
+      : "None saved. Your choices are saved as you check conditions.";
+    clear.hidden = count === 0;
   }
 
   async function refresh() {
@@ -232,6 +249,17 @@ export function initAccount({ config = CONFIG, doc = globalThis.document, win = 
     say("profile-status", errorText(r.status, r.json && r.json.detail));
   });
 
+  if ($("recent-clear")) $("recent-clear").addEventListener("click", async () => {
+    const r = await api("DELETE", "/api/me/recent");
+    if (r.status === 204) {
+      $("recent-info").textContent = "Cleared. New choices will be saved as you check conditions.";
+      $("recent-clear").hidden = true;
+      notify();
+    } else {
+      say("profile-status", errorText(r.status, r.json && r.json.detail));
+    }
+  });
+
   for (const b of doc.querySelectorAll("[data-close]")) {
     b.addEventListener("click", () => { const d = b.closest("dialog"); if (d) d.close(); });
   }
@@ -240,5 +268,10 @@ export function initAccount({ config = CONFIG, doc = globalThis.document, win = 
   sb().then((c) => c.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_IN" && !profile) setTimeout(() => refresh().catch(() => {}), 0);
   })).catch(() => {});
-  return { refresh };
+  return {
+    refresh,
+    api,
+    signedIn: () => !!profile,
+    onChange: (fn) => { listeners.push(fn); },
+  };
 }

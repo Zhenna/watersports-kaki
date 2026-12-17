@@ -1,6 +1,7 @@
 from .base import Base
 from .user import User, SPORTS, LEVELS
 from .ban import Ban
+from .saved_activity import SavedActivity
 from .spot import Spot
 from .checkin import Checkin
 from .intent import Intent

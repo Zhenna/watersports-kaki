@@ -33,6 +33,7 @@ export const EVENTS = {
   interest_card_viewed: ["sport", "location", "skill_level"],
   interest_card_clicked: ["sport", "location", "skill_level", "when"],
   refresh_clicked: ["sport", "location"],
+  recent_choice_used: ["sport", "location", "skill_level"],
   next_sport_link_clicked: ["sport", "location"],
   home_link_clicked: ["source_page", "placement"],
   session_create_clicked: ["sport", "location"],

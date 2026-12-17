@@ -187,7 +187,7 @@ dialog.sheet .eyebrow{margin:0 0 .2rem;font-size:.7rem;font-weight:700;letter-sp
 .sheet-btn.danger{border-color:#b3261e;color:#b3261e}
 .sheet-btn:disabled{opacity:.6;cursor:default}
 .field-label{display:block;margin-top:.8rem;font-weight:600;font-size:.9rem;color:var(--navy)}
-.field{width:100%;box-sizing:border-box;min-height:48px;margin-top:.3rem;border:1px solid #c5d4ea;border-radius:12px;padding:0 .8rem;font:400 1rem 'Inter',sans-serif;color:var(--ink)}
+dialog.sheet input.field{width:100%;box-sizing:border-box;min-height:48px;margin-top:.3rem;border:1px solid #c5d4ea;border-radius:12px;padding:0 .8rem;font:400 1rem 'Inter',sans-serif;color:var(--ink)}
 .check{display:flex;gap:.6rem;align-items:flex-start;min-height:44px;margin-top:.5rem;font-size:.95rem;cursor:pointer}
 .check input{width:1.2rem;height:1.2rem;margin-top:.15rem;flex:0 0 auto}
 .form-error{color:#b3261e}
@@ -195,3 +195,15 @@ dialog.sheet .eyebrow{margin:0 0 .2rem;font-size:.7rem;font-weight:700;letter-sp
 .rename-row .sheet-btn{width:auto;padding:0 1rem;margin-top:.3rem}
 .danger-zone{margin-top:1rem}
 .danger-zone summary{color:#b3261e}
+
+/* Recent choices (signed in): one tap at the top of the Your activity settings */
+.recent-row[hidden]{display:none}
+.recent-row{display:flex;flex-direction:column;gap:.4rem;margin-bottom:1rem}
+.recent-chips{display:flex;flex-wrap:wrap;gap:.5rem}
+.recent-chip{flex:none;width:auto;min-height:44px;padding:0 .9rem;border:1px solid #c5d4ea;border-radius:999px;background:#fff;color:#0D2C5B;font:600 .9rem Inter,system-ui,sans-serif;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent-chip[aria-pressed="true"]{background:#0D2C5B;border-color:#0D2C5B;color:#fff}
+.recent-chip:focus-visible{outline:3px solid #2196F3;outline-offset:2px}
+.recent-or{display:flex;align-items:center;gap:.6rem;margin:.25rem 0 0}
+.recent-or::before,.recent-or::after{content:"";flex:1;height:1px;background:#e6eef9}
+.recent-box{border:1px solid #dbe6f5;border-radius:12px;padding:.75rem .9rem;background:#F7FAFF;display:flex;flex-direction:column;gap:.4rem;margin:.75rem 0}
+.recent-box .sheet-btn{align-self:flex-start}

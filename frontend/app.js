@@ -7,6 +7,7 @@ import {
 } from "./lib.js";
 import { createWindDiagram, directionState } from "./wind-diagram.js";
 import { initAccount } from "./account.js";
+import { choiceLabel, renderRecent } from "./recent.js";
 import { createTideCard } from "./tide-card.js";
 import { NEVER_TRIED, STARTER_LEVEL, starterLevel, WHEN_OPTIONS, panesFor, entryCard, learnerForm, interestLink, countView,
   spotRules, selfLaunchCard, lessonSpots } from "./entry-requirements.js";
@@ -90,6 +91,7 @@ function updateUrl() {
     for (const k of ["trip", "route", "start"]) url.searchParams.delete(k);
   }
   history.replaceState(null, "", url);
+  if (recent.length) drawRecent();
   if (state.activity && state.spot) {
     saveSelection(browserStorage(), { activity: state.activity.slug, spot: state.spot.slug, level: state.level, trip: route ? "exp" : "rec", route: route ? route.slug : null, craft: state.craft });
   }
@@ -146,6 +148,59 @@ function setCollapsed(collapsed) {
   setShown("activity-summary", collapsed);
   setShown("activity-form", !collapsed);
   if ($("activity-change")) $("activity-change").setAttribute("aria-expanded", String(!collapsed));
+}
+
+// ---------- recent choices (signed in) ----------
+// The list lives on the member's account. Saved on Done and on a recent chip; signed out, nothing here shows.
+let account = null;
+let recent = [];
+
+function currentChoice() {
+  if (!state.activity || !state.spot || !state.level) return null;
+  const route = isExpedition() ? currentRoute() : null;
+  return {
+    activity: state.activity.slug, spot: state.spot.slug, level: state.level,
+    trip: route ? "exp" : "rec", route: route ? route.slug : null, craft: state.craft || null,
+    label: choiceLabel({ sport: state.activity.name, spot: state.spot.name, route: route ? route.name : null }),
+  };
+}
+
+function drawRecent() {
+  const on = !!(account && account.signedIn() && recent.length);
+  setShown("recent-row", on);
+  if (on) renderRecent($("recent"), recent, currentChoice(), pickRecent);
+}
+
+async function loadRecent() {
+  if (!account || !account.signedIn()) { recent = []; drawRecent(); return; }
+  const r = await account.api("GET", "/api/me/recent");
+  recent = r.ok && r.json && Array.isArray(r.json.recent) ? r.json.recent : [];
+  drawRecent();
+}
+
+async function saveRecent() {
+  const c = currentChoice();
+  if (!c || !account || !account.signedIn()) return;
+  const r = await account.api("PUT", "/api/me/recent", c);
+  if (r.ok && r.json && Array.isArray(r.json.recent)) { recent = r.json.recent; drawRecent(); }
+}
+
+// One tap: switch everything the card holds to that choice, close the settings, and move it to the front.
+async function pickRecent(c) {
+  const act = state.activities.find((a) => a.slug === c.activity);
+  if (!act) return;
+  state.activity = act;
+  fillSelect($("sport"), state.activities, act.slug);
+  state.craft = c.craft || null;
+  if (!applyActivityLevels(c.level)) return;
+  if (!(await loadSpots(c.spot))) return;
+  state.trip = c.trip === "exp" ? "exp" : "rec";
+  state.route = c.route || null;
+  refreshAll();
+  setCollapsed(true);
+  if ($("activity-change")) $("activity-change").focus();
+  track("recent_choice_used");
+  saveRecent().catch(() => {});
 }
 
 function clearNow() {
@@ -951,7 +1006,11 @@ function setupControls() {
     refreshAll();
   });
   if ($("activity-change")) $("activity-change").addEventListener("click", () => { setCollapsed(false); $("sport").focus(); });
-  if ($("activity-done")) $("activity-done").addEventListener("click", () => { setCollapsed(true); $("activity-change").focus(); });
+  if ($("activity-done")) $("activity-done").addEventListener("click", () => {
+    setCollapsed(true);
+    $("activity-change").focus();
+    saveRecent().catch(() => {});
+  });
   $("refresh").addEventListener("click", () => { track("refresh_clicked"); loadConditions(); });
   if ($("trip-rec")) $("trip-rec").addEventListener("click", () => setTrip("rec"));
   if ($("trip-exp")) $("trip-exp").addEventListener("click", () => setTrip("exp"));
@@ -969,7 +1028,10 @@ function setupControls() {
 setupControls();
 init();
 // Sign-in (Phase 2). Shows nothing unless accounts are on (account.js accountsOn); a failure never affects conditions.
-try { initAccount(); } catch { /* the conditions page works without it */ }
+try {
+  account = initAccount();
+  if (account) account.onChange(() => { loadRecent().catch(() => {}); });
+} catch { /* the conditions page works without it */ }
 setInterval(() => { if (document.visibilityState === "visible") loadConditions(); }, 120000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastLoad > 60000) loadConditions();

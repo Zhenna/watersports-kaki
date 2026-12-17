@@ -5,6 +5,10 @@ POST   /api/me   the first-time form: display_name, adult_confirmed, terms_accep
 PATCH  /api/me   change the display name
 DELETE /api/me   delete the account and the Google sign-in link, at once
 
+GET    /api/me/recent   your recent conditions choices, newest first (at most 5)
+PUT    /api/me/recent   save the choice you just made (Done, or a recent chip); returns the list
+DELETE /api/me/recent   clear them
+
 Only your own data is ever returned here.
 """
 from __future__ import annotations
@@ -22,15 +26,18 @@ from api.deps import admin, current_identity, current_user, find_user
 from core.config import settings
 from core.db import get_session
 from models.ban import Ban
+from models.saved_activity import SavedActivity
 from models.user import User
 from services.accounts import (AccountRuleError, RateLimiter, ban_code, check_setup, clean_display_name,
                                may_create_account, may_use, pilot_list, profile_view)
 from services.auth import Identity
+from services.recent import ChoiceError, beyond_limit, choice_view, clean_choice, same_key
 from services.supabase_admin import SupabaseError
 
 router = APIRouter()
 log = logging.getLogger(__name__)
 writes = RateLimiter(limit=10, window=60)        # per person: account writes are rare
+choices = RateLimiter(limit=30, window=60)       # per person: one save per Done or chip tap
 
 
 class SetupBody(BaseModel):
@@ -141,3 +148,68 @@ def delete_me(ident: Identity = Depends(current_identity)):
                                                         "Try again shortly.")
         db.commit()
     return None
+
+
+# ---------- recent conditions choices ----------
+class ChoiceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    activity: str
+    spot: str
+    level: str
+    trip: str = "rec"
+    route: Optional[str] = None
+    craft: Optional[str] = None
+    label: str
+
+
+def _recent(db, user_id) -> list:
+    return (db.query(SavedActivity).filter(SavedActivity.user_id == user_id)
+            .order_by(SavedActivity.last_used_at.desc()).all())
+
+
+@router.get("/me/recent")
+def get_recent(user: User = Depends(current_user)):
+    with get_session() as db:
+        return {"recent": [choice_view(r) for r in _recent(db, user.id)]}
+
+
+@router.put("/me/recent")
+def save_recent(body: ChoiceBody, user: User = Depends(current_user)):
+    if not choices.allow(str(user.auth_user_id)):
+        raise HTTPException(status_code=429, detail="Too many changes in a short time. Wait a minute and try again.")
+    try:
+        c = clean_choice(body.model_dump())
+    except ChoiceError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    now = datetime.now(timezone.utc)
+    with get_session() as db:
+        rows = _recent(db, user.id)
+        row = next((r for r in rows if same_key(choice_view_raw(r)) == same_key(c)), None)
+        if row is None:
+            row = SavedActivity(user_id=user.id, **c)
+            db.add(row)
+        else:
+            row.level, row.label = c["level"], c["label"]
+        row.last_used_at = now
+        try:
+            db.flush()
+        except IntegrityError:                  # the same choice saved twice at once: the other one landed
+            db.rollback()
+        rows = _recent(db, user.id)
+        for old in beyond_limit(rows):
+            db.delete(old)
+        db.commit()
+        return {"recent": [choice_view(r) for r in _recent(db, user.id)]}
+
+
+@router.delete("/me/recent", status_code=204)
+def clear_recent(user: User = Depends(current_user)):
+    with get_session() as db:
+        db.execute(sa_delete(SavedActivity).where(SavedActivity.user_id == user.id))
+        db.commit()
+    return None
+
+
+def choice_view_raw(row) -> dict:
+    """A stored row in the shape same_key reads ("" for no route or craft)."""
+    return {"activity": row.activity, "spot": row.spot, "trip": row.trip, "route": row.route or "", "craft": row.craft or ""}
