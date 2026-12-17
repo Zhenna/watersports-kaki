@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     MET_USER_AGENT: str = "WaterSportsKaki/1.0 https://www.watersportskaki.sg"
     MET_BASE_URL: str = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 
+    # Guidance switches, read by services/guidance_policy.py ("1" = on). Declared here so a line in backend/.env is allowed.
+    # WSK_PROVISIONAL_GUIDANCE: show unreviewed rules, sectors and shorelines, labelled provisional.
+    # WSK_SHOW_PRIVATE_SPOTS: local testing only, also shows non-public spots. Never on the live server.
+    WSK_PROVISIONAL_GUIDANCE: str = ""
+    WSK_SHOW_PRIVATE_SPOTS: str = ""
+
     # ---- Accounts (Phase 2) ----
     # off: no account endpoints (404). pilot: only the emails in WSK_PILOT_EMAILS can create an account. on: everyone.
     WSK_ACCOUNTS: str = "off"
