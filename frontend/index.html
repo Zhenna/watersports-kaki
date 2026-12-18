@@ -66,7 +66,14 @@
     <div id="activity-form">
       <h2 class="panel-title">Your activity</h2>
       <div id="recent-row" class="recent-row" hidden>
-        <span id="recent-label" class="label">Recent</span>
+        <div class="recent-head">
+          <span id="recent-label" class="label">Recent</span>
+          <button type="button" id="recent-clear" class="link-btn">Clear</button>
+        </div>
+        <p id="recent-confirm" class="recent-confirm small" hidden>Clear your recent choices?
+          <button type="button" id="recent-clear-yes" class="link-btn">Clear</button>
+          <button type="button" id="recent-clear-no" class="link-btn">Keep</button>
+        </p>
         <div id="recent" class="recent-chips" role="group" aria-labelledby="recent-label"></div>
         <p class="recent-or small">or choose something new</p>
       </div>
@@ -177,11 +184,6 @@
     </div>
   </form>
   <p class="small" id="profile-status" role="status" hidden></p>
-  <div class="recent-box">
-    <strong>Recent choices</strong>
-    <p class="small" id="recent-info"></p>
-    <button type="button" id="recent-clear" class="sheet-btn" hidden>Clear recent choices</button>
-  </div>
   <button type="button" id="signout-btn" class="sheet-btn">Sign out</button>
   <details id="delete-details" class="danger-zone">
     <summary>Delete my account</summary>

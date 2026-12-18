@@ -178,6 +178,20 @@ async function loadRecent() {
   drawRecent();
 }
 
+// Clear, next to Recent: asks once, then empties the list on the account.
+function confirmClear(show) {
+  setShown("recent-confirm", show);
+  if ($("recent-clear")) $("recent-clear").hidden = show;
+  if (show && $("recent-clear-yes")) $("recent-clear-yes").focus();
+}
+
+async function clearRecent() {
+  if (!account || !account.signedIn()) return;
+  const r = await account.api("DELETE", "/api/me/recent");
+  confirmClear(false);
+  if (r.status === 204) { recent = []; drawRecent(); }
+}
+
 async function saveRecent() {
   const c = currentChoice();
   if (!c || !account || !account.signedIn()) return;
@@ -1006,6 +1020,9 @@ function setupControls() {
     refreshAll();
   });
   if ($("activity-change")) $("activity-change").addEventListener("click", () => { setCollapsed(false); $("sport").focus(); });
+  if ($("recent-clear")) $("recent-clear").addEventListener("click", () => confirmClear(true));
+  if ($("recent-clear-no")) $("recent-clear-no").addEventListener("click", () => { confirmClear(false); $("recent-clear").focus(); });
+  if ($("recent-clear-yes")) $("recent-clear-yes").addEventListener("click", () => { clearRecent().catch(() => {}); });
   if ($("activity-done")) $("activity-done").addEventListener("click", () => {
     setCollapsed(true);
     $("activity-change").focus();
