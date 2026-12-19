@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # WSK_SHOW_PRIVATE_SPOTS: local testing only, also shows non-public spots. Never on the live server.
     WSK_PROVISIONAL_GUIDANCE: str = ""
     WSK_SHOW_PRIVATE_SPOTS: str = ""
+    # The quiet thunder record (services/thunder_record.py): "1" on Render only. It logs MET Norway's thunder forecast and NEA's
+    # lightning per public spot, for checking the forecast later. Shown to nobody.
+    WSK_THUNDER_RECORDER: str = ""
 
     # ---- Accounts (Phase 2) ----
     # off: no account endpoints (404). pilot: only the emails in WSK_PILOT_EMAILS can create an account. on: everyone.

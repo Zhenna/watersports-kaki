@@ -69,7 +69,8 @@ def model_for_day(details: dict) -> Optional[dict]:
         for key, (a, b) in COVERED.items():
             st = window_stats(kn, float(a), float(b - a))
             slots[key] = {"kn_low": st["min"], "kn_high": st["max"], "kn_avg": st["avg"], "from_hour": a, "to_hour": b}
-        return {"kind": "hourly", "kn": kn, "deg": {h: _direction(details.get(h)) for h in kn}, "slots": slots}
+        sky = {h: (details.get(h) or {}).get("sky") for h in kn}
+        return {"kind": "hourly", "kn": kn, "deg": {h: _direction(details.get(h)) for h in kn}, "sky": sky, "slots": slots}
     slots = {}
     for key, (a, b) in COVERED.items():
         # one value for a card: the model's own point nearest the middle of the hours it covers, inside the card's own time
@@ -102,7 +103,8 @@ def _outlook_block(day: dict, m: dict, window: Optional[dict], reason: Optional[
         "source": {"name": "MET Norway", "credit": CREDIT, "model_updated_at": updated, "fetched_at": fetched},
         "day": {"date": day["date"], "start_hour": DAY_START, "end_hour": DAY_END, "first_hour": DAY_START, "now_hour": None,
                 "hours": [{"hour": h, "kn": round(m["kn"][h], 1),
-                           "from_deg": round(m["deg"][h]) if m["deg"][h] is not None else None} for h in range(DAY_START, DAY_END + 1)]},
+                           "from_deg": round(m["deg"][h]) if m["deg"][h] is not None else None,
+                           "sky": m.get("sky", {}).get(h) if h < DAY_END else None} for h in range(DAY_START, DAY_END + 1)]},
         "window": window, "window_reason": reason, "preference": pref,
         "thunder": {"known": False, "slots": [], "overlaps_window": False}, "next_2_hours": None, "model_vs_measured": None,
         "provisional_choices": PROVISIONAL_CHOICES,

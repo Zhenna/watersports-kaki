@@ -7,6 +7,8 @@ What the real response looks like (checked against a saved sample for Pasir Ris)
   - properties.timeseries is a list of {time (UTC, "...Z"), data.instant.details.{wind_speed, wind_from_direction}}.
   - it starts at the CURRENT hour, so there are no values for hours already gone.
   - hourly for about the first 2.7 days, then every 6 hours. There are no gusts for Singapore.
+  - an hourly point also has data.next_1_hours.summary.symbol_code, the weather for that hour ("rainshowersandthunder_day",
+    "lightrain", "cloudy" ...). Only two things are taken from it: thunder, and rain of any kind (called showers).
 
 Rules this module follows (MET Norway terms of service):
   - an identifying User-Agent on every request, with a way to contact us,
@@ -61,11 +63,25 @@ def _utc(ts) -> Optional[datetime]:
     return dt.astimezone(timezone.utc) if dt.tzinfo is not None else None
 
 
+def sky_of(symbol) -> Optional[str]:
+    """"thunder" when MET's symbol for the hour names thunder, "showers" when it names rain or sleet, else None. Anything that is
+    not a symbol string is None, which means "nothing to show", never "dry"."""
+    if not isinstance(symbol, str) or not symbol:
+        return None
+    s = symbol.lower()
+    if "thunder" in s:
+        return "thunder"
+    if "rain" in s or "sleet" in s:
+        return "showers"
+    return None
+
+
 def parse_met(payload) -> Optional[dict]:
     """The wind points from a Locationforecast response, or None if the shape is not what we know.
 
     Returns {"model_updated_at": datetime (UTC) or None, "points": [{"t": datetime (UTC), "kn": float,
-    "from_deg": float or None}, ...]} sorted by time. A point with a missing, negative or absurd wind speed is
+    "from_deg": float or None, "sky": "thunder", "showers" or None}, ...]} sorted by time. sky is the weather for the hour
+    that starts at t, and is None for a point with no hourly summary (the 6-hourly ones). A point with a missing, negative or absurd wind speed is
     skipped. If the response says the wind speed is not in m/s, nothing is returned, because the numbers would be wrong.
     """
     if not isinstance(payload, dict):
@@ -89,7 +105,10 @@ def parse_met(payload) -> Optional[dict]:
         if t is None or ms is None or ms < 0 or ms > MAX_PLAUSIBLE_MS:
             continue
         deg = _num(details.get("wind_from_direction"))
-        by_time[t] = {"t": t, "kn": ms * MS_TO_KN, "from_deg": deg if deg is not None and 0 <= deg <= 360 else None}
+        n1 = data.get("next_1_hours") if isinstance(data.get("next_1_hours"), dict) else {}
+        summary = n1.get("summary") if isinstance(n1.get("summary"), dict) else {}
+        by_time[t] = {"t": t, "kn": ms * MS_TO_KN, "from_deg": deg if deg is not None and 0 <= deg <= 360 else None,
+                      "sky": sky_of(summary.get("symbol_code"))}
     points = [by_time[t] for t in sorted(by_time)]
     if len(points) < 2:
         return None
@@ -97,7 +116,7 @@ def parse_met(payload) -> Optional[dict]:
 
 
 def hourly_values(points, day: date) -> dict:
-    """The model's wind at each whole hour of a Singapore day: {hour: {"kn": ..., "from_deg": ...}}.
+    """The model's wind at each whole hour of a Singapore day: {hour: {"kn": ..., "from_deg": ..., "sky": ...}}.
 
     Only points that fall exactly on the hour are used. A day whose later hours are only every-6-hours (beyond about
     2.7 days) simply has gaps, and the caller treats a gap as "no hourly forecast".
@@ -106,7 +125,7 @@ def hourly_values(points, day: date) -> dict:
     for p in points or []:
         local = p["t"].astimezone(SGT)
         if local.date() == day and local.minute == 0 and local.second == 0:
-            out[local.hour] = {"kn": p["kn"], "from_deg": p["from_deg"]}
+            out[local.hour] = {"kn": p["kn"], "from_deg": p["from_deg"], "sky": p.get("sky")}
     return out
 
 

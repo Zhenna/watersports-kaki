@@ -459,7 +459,8 @@ class TestThunderAndComparison(unittest.TestCase):
         self.assertTrue(out["thunder"]["overlaps_window"])
 
     def test_unknown_thunder_is_reported_as_unknown_and_never_as_none(self):
-        self.assertEqual(build(FULL, level="beginner")["thunder"], {"known": False, "slots": [], "overlaps_window": False})
+        t = build(FULL, level="beginner")["thunder"]
+        self.assertEqual({k: t[k] for k in ("known", "slots", "overlaps_window")}, {"known": False, "slots": [], "overlaps_window": False})
         self.assertEqual(build(FULL, level="beginner", thunder={"known": False, "slots": []})["thunder"]["known"], False)
 
     def test_there_is_no_overlap_without_a_window(self):

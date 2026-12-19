@@ -420,7 +420,7 @@ test("an unknown afternoon is never described as no thunder, even beside a known
   const host = new FakeEl("div");
   oc.fillThunderOutlook(host, m);
   assert.doesNotMatch(textOf(host), /No thunder in today's forecast/);
-  assert.match(textOf(host), /Forecast: Cloudy\./);
+  assert.match(textOf(host), /(^| \| )Cloudy( \u00b7 [^|]+)?( \||$)/, "the word, with its time span when known");
   assert.equal(m.thunder.caution, false, "there is nothing known to caution against");
 });
 
@@ -566,7 +566,7 @@ test("the thunder section: the afternoon and the next two hours", () => {
   assert.match(t, /\u2601 Thundery showers/);
   assert.match(t, /Next 2 hours/);
   assert.match(t, /Pasir Ris area/);
-  assert.match(t, /Forecast: Cloudy\./);
+  assert.match(t, /(^| \| )Cloudy( \u00b7 [^|]+)?( \||$)/);
   assert.doesNotMatch(t, /No thunder is named/, "tucked into Details");
   assert.doesNotMatch(t, /NEA 2-hour forecast/, "tucked into Details");
   assert.match(t, /NEA \u00b7 Area forecast/);
@@ -620,13 +620,14 @@ test("a thundery next two hours is the amber box", () => {
   o.next_2_hours = { ...o.next_2_hours, text: "Thundery Showers", thundery: true };
   oc.fillThunderOutlook(host, oc.outlookModel(o));
   assert.equal(has(byClass(host, "ol-next")[0], "ol-next-warn"), true);
-  assert.match(textOf(host), /Thundery showers forecast\./);
+  assert.match(textOf(host), /Thundery showers \u00b7 /);
 });
 
 test("known fair weather", () => {
   const host = new FakeEl("div");
   oc.fillThunderOutlook(host, oc.outlookModel(NONE_GOOD));
-  assert.match(textOf(host), /No thunder in today's forecast/);
+  assert.match(textOf(host), /Thunder not named in today's forecasts/);
+  assert.doesNotMatch(textOf(host), /No thunder/, "never an all-clear");
   assert.equal(byClass(host, "ol-next").length, 0);
 });
 
@@ -812,4 +813,100 @@ test("a day ahead with no window to show draws nothing", () => {
   const n = aheadBlock();
   n.window = null; n.window_reason = "not_published";
   assert.equal(oc.outlookModel(n, { future: true, label: "Sat" }), null);
+});
+
+// ---------- showers and thunder by hour (MET Norway) ----------
+function wet(skies, extra = {}) {
+  const o = block({ first: 12, now: 12.2, window: { ...goodWindow(14, 16), rating: { band: "marginal", label: "Marginal", reason: null } }, ...extra });
+  for (const h of o.day.hours) h.sky = skies[h.hour] || null;
+  return o;
+}
+
+test("the line marks only wet hours, from the current hour on, and lights the window when thunder falls in it", () => {
+  const o = wet({ 10: "thunder", 12: "showers", 14: "thunder", 15: "thunder", 16: "showers", 17: "thunder" });
+  const geo = oc.outlookModel(o).wind.geo;
+  assert.deepEqual(geo.sky.map((m) => [m.hour, m.kind, m.inWindow]),
+    [[12, "showers", false], [14, "thunder", true], [15, "thunder", true], [16, "showers", false]], "10am has gone and 5pm is past the line");
+  assert.ok(geo.skyWindow, "thunder inside 2\u20134pm lights the window");
+  const host = new FakeEl("div");
+  oc.fillWindOutlook(host, oc.outlookModel(o));
+  assert.equal(byClass(host, "ol-sky-ic").length, 4);
+  assert.equal(byClass(host, "ol-sky-thunder").length, 2);
+  assert.equal(byClass(host, "ol-sky-win").length, 1);
+  assert.match(textOf(host), /Showers and thunder by hour/);
+  assert.doesNotMatch(textOf(host), /Thundery showers possible/, "no thunder words in the Wind card");
+  const lw = byClass(host, "ol-lw")[0];
+  assert.match(lw.attrs["aria-label"], /Thundery showers at 2pm, 3pm\. Showers at 12pm, 4pm\./);
+});
+
+test("a dry day has no row at all, and unknown sky words are ignored", () => {
+  const host = new FakeEl("div");
+  oc.fillWindOutlook(host, oc.outlookModel(wet({ 14: "cloudy", 15: "<b>" })));
+  assert.equal(byClass(host, "ol-sky").length, 0);
+  assert.doesNotMatch(textOf(host), /by hour/);
+});
+
+test("showers without thunder in the window do not light it", () => {
+  assert.equal(oc.outlookModel(wet({ 14: "showers" })).wind.geo.skyWindow, null);
+});
+
+const neaPm = (text, thundery = false) => ({ known: true, region: "east", slots: [{ slot: "PM", start_hour: 12, end_hour: 18, text, thundery }] });
+
+test("the model alone names thunder: the Lightning card says so, with NEA's own words beside it", () => {
+  const o = wet({ 14: "thunder", 15: "thunder" }, { thunder: { ...neaPm("Showers"), overlaps_window: false, model: { known: true, hours: [14, 15] } } });
+  const m = oc.outlookModel(o);
+  assert.deepEqual(m.thunder.model, ["2\u20134pm"]);
+  assert.equal(m.thunder.noThunder, false);
+  assert.equal(m.alerts.length, 0, "the full-width notice stays for NEA's own thunder only");
+  const host = new FakeEl("div");
+  oc.fillThunderOutlook(host, m);
+  const t = textOf(host);
+  assert.match(t, /Thundery showers possible around 2\u20134pm/);
+  assert.match(t, /MET Norway model, by hour\./);
+  assert.match(t, /NEA, East, this afternoon \(12\u20136pm\): +\| Showers\. \| +Thunder not named\./);
+  assert.match(t, /NEA \u00b7 MET Norway/);
+  assert.doesNotMatch(t, /Afternoon storms/, "the note is for when nothing names thunder");
+});
+
+test("nothing names thunder: 'not named', both sources, and the afternoon note", () => {
+  const o = wet({ 12: "showers" }, { thunder: { ...neaPm("Showers"), overlaps_window: false, model: { known: true, hours: [] } } });
+  const host = new FakeEl("div");
+  oc.fillThunderOutlook(host, oc.outlookModel(o));
+  const t = textOf(host);
+  assert.match(t, /Thunder not named in today's forecasts/);
+  assert.match(t, /MET Norway model: no thunder by hour\./);
+  assert.match(t, /Afternoon storms in Singapore often form with little warning/);
+  assert.doesNotMatch(t, /No thunder in/);
+});
+
+test("NEA naming thunder still leads, and the model is a line under it", () => {
+  const o = wet({ 15: "thunder" }, { thunder: { ...neaPm("Thundery Showers", true), overlaps_window: true, model: { known: true, hours: [15] } } });
+  const m = oc.outlookModel(o);
+  assert.equal(m.alerts[0].kind, "thunder");
+  const host = new FakeEl("div");
+  oc.fillThunderOutlook(host, m);
+  const t = textOf(host);
+  assert.match(t, /12\u20136pm \| \u2601 Thundery showers/);
+  assert.match(t, /MET Norway model: thundery showers possible around 3\u20134pm\./);
+  assert.doesNotMatch(t, /Afternoon storms/);
+});
+
+test("a model that could not be used says nothing about thunder by hour", () => {
+  const o = wet({}, { thunder: { ...neaPm("Cloudy"), overlaps_window: false, model: { known: false, hours: [] } } });
+  const host = new FakeEl("div");
+  oc.fillThunderOutlook(host, oc.outlookModel(o));
+  assert.doesNotMatch(textOf(host), /MET Norway/);
+  assert.match(textOf(host), /Thunder not named/);
+});
+
+test("hour ranges, the next 2 hours' span, and midnight", () => {
+  assert.deepEqual(oc.hourRanges([15, 14, 9, 14]), [{ start: 9, end: 10 }, { start: 14, end: 16 }]);
+  assert.equal(oc.sgtHour("2026-12-19T12:30:00+08:00"), 12.5);
+  assert.equal(oc.sgtHour("2026-12-19T04:00:00Z"), 12);
+  assert.equal(oc.sgtHour("nope"), null);
+  assert.equal(oc.hourLabel(0), "12am");
+  const host = new FakeEl("div");
+  const o = wet({}, { next: { area: "Bedok", text: "Showers", valid_from: "2026-12-19T12:00:00+08:00", valid_to: "2026-12-19T14:00:00+08:00" } });
+  oc.fillThunderOutlook(host, oc.outlookModel(o));
+  assert.match(textOf(host), /Showers \u00b7 12\u20132pm/);
 });

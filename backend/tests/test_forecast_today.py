@@ -45,9 +45,9 @@ class TestTodayThunder(unittest.TestCase):
         self.assertEqual([s["slot"] for s in today_thunder(h24(), "east", NOW)["slots"]], ["AM", "PM"])
 
     def test_no_forecast_or_an_old_one_is_unknown_not_fair(self):
-        self.assertEqual(today_thunder(None, "east", NOW), {"known": False, "slots": []})
+        self.assertEqual(today_thunder(None, "east", NOW), {"known": False, "region": "east", "slots": []})
         old = h24(issued="2026-11-15T22:00:00+08:00")                       # 12 hours old
-        self.assertEqual(today_thunder(old, "east", NOW), {"known": False, "slots": []})
+        self.assertEqual(today_thunder(old, "east", NOW), {"known": False, "region": "east", "slots": []})
 
     def test_the_edge_of_the_six_hour_limit(self):
         self.assertTrue(today_thunder(h24(), "east", datetime(2026, 11, 16, 11, 0, tzinfo=SGT))["known"])        # exactly 6 h
@@ -55,7 +55,7 @@ class TestTodayThunder(unittest.TestCase):
 
     def test_a_forecast_with_nothing_for_today_is_unknown(self):
         t = today_thunder(h24(issued="2026-11-17T05:00:00+08:00"), "east", datetime(2026, 11, 17, 10, 0, tzinfo=SGT))
-        self.assertEqual(t, {"known": False, "slots": []})
+        self.assertEqual((t["known"], t["slots"]), (False, []))
 
 
 if __name__ == "__main__":

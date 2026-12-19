@@ -140,7 +140,9 @@ class TestAddOutlookWithTheRealSamples(unittest.TestCase):
         self.assertEqual(out["source"]["credit"], "Weather data from MET Norway")
         self.assertEqual(out["next_2_hours"]["area"], "Pasir Ris")
         self.assertEqual((out["next_2_hours"]["text"], out["next_2_hours"]["thundery"]), ("Cloudy", False))
-        self.assertEqual(out["thunder"], {"known": False, "slots": [], "overlaps_window": False})      # no 24-hour forecast was given
+        t = out["thunder"]
+        self.assertEqual({k: t[k] for k in ("known", "slots", "overlaps_window")},
+                         {"known": False, "slots": [], "overlaps_window": False})      # no 24-hour forecast was given
         self.assertEqual(out["window_reason"], "none_left")                                            # 16:46
         self.assertEqual(out["model_vs_measured"]["measured_kn"], 4.6)
         self.assertFalse(out["model_vs_measured"]["differs"])

@@ -25,6 +25,30 @@ app.include_router(spot_conditions.router, prefix="/api/spots", tags=["spot-cond
 app.include_router(catalog.router, prefix="/api/catalog", tags=["catalog"])
 app.include_router(me.router, prefix="/api", tags=["account"])
 
+_background: set = set()          # keeps the recorder's task alive
+
+
+@app.on_event("startup")
+async def start_thunder_record():
+    """The quiet thunder record, only when WSK_THUNDER_RECORDER is "1" (on Render). See services/thunder_record.py."""
+    if str(settings.WSK_THUNDER_RECORDER or "").strip() != "1":
+        return
+    import asyncio
+    from services.nea import get_lightning
+    from services.nea_forecast import get_24h_forecast
+    from services.thunder_record import ThunderRecorder
+    from api.routes.spot_conditions import met_cache, met_feed
+
+    async def get_met(lat, lng):
+        met, _ = await met_cache.get(f"met:{lat:.4f},{lng:.4f}", lambda: met_feed.get(lat, lng))
+        return met
+
+    recorder = ThunderRecorder(get_lightning=get_lightning, get_met=get_met, get_24h=get_24h_forecast)
+    task = asyncio.create_task(recorder.run_forever())
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
 @app.get("/")
 def root():
     return {"status": "ok", "app": "Watersports Kaki"}

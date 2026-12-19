@@ -12,6 +12,8 @@ What it will not do:
   - show a value for an hour the forecast does not cover. The response starts at the current hour, so hours already gone,
     and any hour with a gap, simply have no value. A window needs every hour it touches.
   - rate on weather. Thunder is reported beside the window, never mixed into its rating.
+  - say "no thunder". MET Norway's hourly weather (showers or thunder) goes on each hour of the line and, for thunder, into
+    thunder["model"]; an hour with nothing marked is "not named", and a model we do not trust gives known: False.
   - go on when its inputs are old: a forecast fetched more than 3 hours ago, or a model run older than 12 hours, is "stale".
 
 PROVISIONAL CHOICES. These numbers are not in the site owner's rules. They are choices made while building this, they have
@@ -99,6 +101,13 @@ def _score(pref: str, avg: float, span: tuple) -> float:
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
     return dt.astimezone(SGT).isoformat() if dt else None
+
+
+def model_thunder_hours(details: dict, now_h: Optional[float]) -> list:
+    """The hours from 09:00 to 16:00 (each meaning that hour to the next) that MET Norway marks as thundery, from the current hour
+    on. now_h None means a day ahead, so every hour counts."""
+    first = DAY_START if now_h is None else max(DAY_START, math.floor(now_h + 1e-9))
+    return [h for h in range(first, DAY_END) if (details.get(h) or {}).get("sky") == "thunder"]
 
 
 def _overlaps_thunder(start: float, end: float, thunder: dict) -> bool:
@@ -217,7 +226,8 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
         day = {"date": local.date().isoformat(), "start_hour": DAY_START, "end_hour": DAY_END, "first_hour": first_hour,
                "now_hour": round(now_h, 2),
                "hours": [{"hour": h, "kn": round(values[h], 1) if h in values else None,
-                          "from_deg": (round(details[h]["from_deg"]) if h in details and details[h]["from_deg"] is not None else None)}
+                          "from_deg": (round(details[h]["from_deg"]) if h in details and details[h]["from_deg"] is not None else None),
+                          "sky": details[h].get("sky") if h in details and h < DAY_END else None}
                          for h in range(DAY_START, DAY_END + 1)]}
         if not publish:
             reason = "not_published"
@@ -234,6 +244,8 @@ def build_outlook(*, now: datetime, met: Optional[dict], fetched_at: Optional[da
 
     thunder = thunder if isinstance(thunder, dict) else {"known": False, "slots": []}
     thunder = dict(thunder, overlaps_window=bool(window and _overlaps_thunder(window["start_hour"], window["end_hour"], thunder)))
+    thunder["model"] = ({"known": True, "hours": model_thunder_hours(details, now_h)} if not problem
+                        else {"known": False, "hours": []})
     nowcast = nowcast if isinstance(nowcast, dict) else None
 
     # Nothing to show at all: say why, and let the page add nothing.

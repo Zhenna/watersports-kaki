@@ -158,14 +158,15 @@ def _thundery(*texts) -> bool:
 def today_thunder(h24, region, now: Optional[datetime] = None) -> dict:
     """Today's morning and afternoon weather text from the 24-hour forecast, for the spot's region when known.
 
-    {"known": bool, "slots": [{"slot": "AM" or "PM", "start_hour", "end_hour", "text", "thundery"}]}. Same slot rules as
+    {"known": bool, "region": the region asked for or None, "slots": [{"slot": "AM" or "PM", "start_hour", "end_hour", "text",
+    "thundery"}]}. Same slot rules as
     build_days: AM is 06:00 to 12:00 and PM is 12:00 to 18:00, Singapore time. known is False when there is no forecast,
     it is older than the 6-hour limit, or it holds no period for today. Absent is not the same as "no thunder", so the
     caller must not read an empty answer as fair weather.
     """
     now = now or datetime.now(timezone.utc)
     if not h24 or not _fresh(h24.get("issued_at"), now, H24_STALE_MIN):
-        return {"known": False, "slots": []}
+        return {"known": False, "region": region, "slots": []}
     today = now.astimezone(SGT).date().isoformat()
     slots = []
     for p in h24["periods"]:
@@ -177,7 +178,8 @@ def today_thunder(h24, region, now: Optional[datetime] = None) -> dict:
         slots.append({"slot": key[1], "start_hour": 6 if am else 12, "end_hour": 12 if am else 18,
                       "text": text, "thundery": _thundery(text)})
     slots.sort(key=lambda x: x["start_hour"])
-    return {"known": bool(slots), "slots": slots}
+    return {"known": bool(slots), "region": region if any(p["regions"].get(region) for p in h24["periods"]) else None,
+            "slots": slots}
 
 
 def build_days(four_day, h24, region, rules, activity_slug, level, wind_dependent, sectors,
