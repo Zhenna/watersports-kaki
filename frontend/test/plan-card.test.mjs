@@ -465,9 +465,11 @@ test("the bar sits straight under the two cards, labelled with the day, with no 
   assert.match(text(out), /3\u20135pm/);
   assert.doesNotMatch(text(out), /Today's|remaining/);
   assert.equal(byClass(out, "ol-now").length, 0);
-  assert.equal(byClass(out, "ol-past").length, 0);
-  assert.deepEqual(byClass(out, "ol-axis")[0].children.map((c) => text(c)), ["9am", "11am", "1pm", "3pm", "5pm"]);
-  assert.deepEqual(byClass(out, "ol-vals")[0].children.map((c) => text(c)), ["3.0", "3.9", "5.2", "6.8", "7.1"]);
+  assert.equal(byClass(out, "ol-gone").length, 0, "a day ahead has nothing grey");
+  assert.deepEqual(byClass(out, "ol-axis")[0].children.map((c) => text(c)), ["9am", "10am", "11am", "12pm", "1pm", "2pm", "3pm", "4pm", "5pm"]);
+  const vals = byClass(out, "ol-vals")[0].children.map((c) => text(c));
+  assert.equal(vals.length, 9);
+  assert.deepEqual([vals[0], vals[2], vals[4], vals[6], vals[8]], ["3.0", "3.9", "5.2", "6.8", "7.1"]);
 });
 
 test("a window outside the Good range is drawn with its own band, in the bar", () => {
