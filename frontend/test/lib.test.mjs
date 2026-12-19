@@ -618,7 +618,8 @@ test("Sources and limits: each fact once, in four parts", async () => {
   assert.equal(m.headline.meta, "Model updated 09:18 · fetched 10:21");
   assert.deepEqual(m.stations.rows.map((x) => x.tags), [["this spot", "direction"], []]);
   assert.equal(m.stations.note, SHELTERED_NOTE);
-  assert.match(m.outlook, /strongest window.*thick part is that window/);
+  assert.match(m.outlook, /strongest window.*blue band is that window, whatever its rating/);
+  assert.doesNotMatch(m.outlook, /dashed/);
   assert.deepEqual(m.limits, ["Gusts aren't assessed.", "Ranges and outlook settings are provisional, not yet reviewed by an instructor."]);
   assert.equal(m.sources, "Sources: NEA via data.gov.sg · Weather data from MET Norway");
   // MET Norway is credited once, however many parts mention it.
@@ -630,4 +631,13 @@ test("Sources and limits: each fact once, in four parts", async () => {
   assert.equal(plain.stations.note, null);
   assert.deepEqual(plain.limits, ["Gusts aren't assessed.", "Ranges are provisional, not yet reviewed by an instructor."]);
   assert.equal(plain.sources, "Sources: NEA via data.gov.sg");
+});
+
+test("Sources and limits names MET Norway when the card shows the stations, and the evening line is grey", async () => {
+  const lib = await import("../lib.js");
+  const v = { modelAt: null, wind: { rows: [] }, guidance: { limitFacts: { notAssessed: [], provisional: false } } };
+  const m = lib.sourcesModel(v, { info: { window: false, line: "evening" } });
+  assert.match(m.outlook, /^A forecast from MET Norway's model\./);
+  assert.match(m.outlook, /The grey line has no values: the hours from 9am to 5pm have gone\./);
+  assert.doesNotMatch(m.outlook, /same model|dashed/);
 });

@@ -830,11 +830,13 @@ export function sourcesModel(v, om) {
 
   let outlook = null;
   if (info) {
-    const parts = [info.window ? "The strongest window from the same model, rated with the same ranges." : "A forecast from the same model."];
+    // "the same model" only when the card above shows the model too; with the stations on the card, name the model.
+    const model = v.modelAt ? "the same model" : "MET Norway's model";
+    const parts = [info.window ? `The strongest window from ${model}, rated with the same ranges.` : `A forecast from ${model}.`];
     if (info.line === "line") parts.push(info.window
-      ? "On the line: knots above, hours below; the thick part is that window, the dashed part has no forecast yet."
-      : "On the line: knots above, hours below; the dashed part has no forecast yet.");
-    if (info.line === "evening") parts.push("The dashed line has no values: the hours from 9am to 5pm have gone.");
+      ? "On the line: knots above, hours below; the blue band is that window, whatever its rating. Grey hours have gone and have no values."
+      : "On the line: knots above, hours below. Grey hours have gone and have no values.");
+    if (info.line === "evening") parts.push("The grey line has no values: the hours from 9am to 5pm have gone.");
     if (info.expedition) parts.push("Wind for the area around the launch, not along the route.");
     outlook = parts.join(" ");
   }
