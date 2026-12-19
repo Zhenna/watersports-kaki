@@ -34,7 +34,7 @@ async def start_thunder_record():
     if str(settings.WSK_THUNDER_RECORDER or "").strip() != "1":
         return
     import asyncio
-    from services.nea import get_lightning
+    from services.nea import get_lightning, get_wind_direction, get_wind_speed
     from services.nea_forecast import get_24h_forecast
     from services.thunder_record import ThunderRecorder
     from api.routes.spot_conditions import met_cache, met_feed
@@ -43,7 +43,8 @@ async def start_thunder_record():
         met, _ = await met_cache.get(f"met:{lat:.4f},{lng:.4f}", lambda: met_feed.get(lat, lng))
         return met
 
-    recorder = ThunderRecorder(get_lightning=get_lightning, get_met=get_met, get_24h=get_24h_forecast)
+    recorder = ThunderRecorder(get_lightning=get_lightning, get_met=get_met, get_24h=get_24h_forecast,
+                               get_wind=get_wind_speed, get_direction=get_wind_direction)
     task = asyncio.create_task(recorder.run_forever())
     _background.add(task)
     task.add_done_callback(_background.discard)

@@ -1,10 +1,14 @@
 """
-The thunder record: a quiet log, shown to nobody, of what MET Norway said about thunder and what lightning NEA then saw.
+The thunder and wind record: a quiet log, shown to nobody, of what MET Norway forecast (thunder and wind) and what NEA then
+measured (lightning and wind).
 
 Every 10 minutes the recorder asks NEA for the lightning strikes of the last 30 minutes and keeps, per public spot and per
 hour, how many fell within 20 km (and the nearest). Once an hour it keeps, per public spot, MET Norway's sky for the hours
-1, 3, 6, 12 and 24 hours ahead, with whether NEA's 24-hour forecast named thunder for that half-day. After a few weeks,
-scripts/thunder_report.py scores one against the other.
+0 (this hour), 1, 3, 6, 12 and 24 hours ahead, and its wind for those hours, with whether NEA's 24-hour forecast named thunder
+for that half-day. Every 10 minutes it also keeps each public spot's station wind, from the same station the card uses
+(the mapped one, or the nearest). After a few weeks, scripts/thunder_report.py scores one against the other: thunder against
+lightning, and the forecast wind against the measured wind, which is what a short-term correction would be built on.
+wind_observations also takes readings from other sources (source "sensor"), at any time, for a sensor used now and then.
 
 The pure parts are at the top (no network, no database, no clock of their own) and are what the tests cover. The loop at the
 bottom only fetches, calls them and writes. It never raises: anything that goes wrong is logged and tried again next time.
@@ -19,11 +23,12 @@ from typing import Awaitable, Callable, Optional
 
 from services import forecast, met_hourly
 from services.conditions_rules import DEFAULT_LIGHTNING_RADIUS_KM
-from services.conditions_service import SGT, haversine_km
+from services.conditions_rules import KMH_PER_KNOT
+from services.conditions_service import SGT, build_observation, haversine_km, parse_iso
 
 log = logging.getLogger(__name__)
 
-LEADS = (1, 3, 6, 12, 24)                 # hours ahead that are kept from each hourly forecast
+LEADS = (0, 1, 3, 6, 12, 24)              # hours ahead that are kept from each hourly forecast; 0 is this hour
 POLL_SECONDS = 600                        # how often lightning is checked: the feed keeps 30 minutes of strikes
 FIRST_DELAY_SECONDS = 60                  # let the app finish starting first
 MAX_FETCH_AGE = timedelta(hours=3)        # a MET answer older than this is not recorded
@@ -92,7 +97,8 @@ def _nea_thundery(nea: Optional[dict], target: datetime, now: datetime) -> Optio
 def forecast_rows(spot_id, met: Optional[dict], fetched_at: Optional[datetime], now: datetime, nea: Optional[dict] = None) -> list:
     """MET Norway's sky for the hours LEADS ahead of this hour, for one spot. met is met_hourly.parse_met's output. Nothing is
     kept from a forecast fetched more than 3 hours ago, and an hour the forecast does not have is simply left out.
-    Returns [{"spot_id", "source", "made_at", "target_hour", "lead_hours", "sky", "model_updated_at", "nea_thundery"}]."""
+    Returns [{"spot_id", "source", "made_at", "target_hour", "lead_hours", "sky", "kn", "from_deg", "model_updated_at",
+    "nea_thundery"}]."""
     if not met or not met.get("points") or fetched_at is None or now - fetched_at > MAX_FETCH_AGE:
         return []
     made = hour_floor(now)
@@ -104,8 +110,32 @@ def forecast_rows(spot_id, met: Optional[dict], fetched_at: Optional[datetime], 
         if p is None:
             continue
         out.append({"spot_id": spot_id, "source": SOURCE, "made_at": made, "target_hour": target, "lead_hours": lead,
-                    "sky": p.get("sky"), "model_updated_at": met.get("model_updated_at"),
+                    "sky": p.get("sky"), "kn": round(p["kn"], 2) if p.get("kn") is not None else None,
+                    "from_deg": round(p["from_deg"]) if p.get("from_deg") is not None else None,
+                    "model_updated_at": met.get("model_updated_at"),
                     "nea_thundery": _nea_thundery(nea, target, now)})
+    return out
+
+
+def station_rows(wind, direction, spots, now: datetime) -> list:
+    """Each spot's station wind right now, chosen exactly as the card chooses it (the mapped station first, else the nearest).
+    A spot with no reading is left out. Returns [{"spot_id", "source", "station_id", "observed_at", "kn", "from_deg"}]."""
+    out = []
+    if not wind:
+        return out
+    for spot in spots or []:
+        try:
+            obs, meta = build_observation(wind, direction, None, float(spot["lat"]), float(spot["lng"]), now=now,
+                                          preferred_station_id=spot.get("station_id"))
+        except Exception:
+            continue
+        if obs.wind_kmh is None:
+            continue
+        at = parse_iso(meta.get("wind_observed_at")) or now
+        out.append({"spot_id": spot["id"], "source": "nea_station",
+                    "station_id": (meta.get("wind_station") or {}).get("station_id"),
+                    "observed_at": at.astimezone(timezone.utc), "kn": round(obs.wind_kmh / KMH_PER_KNOT, 2),
+                    "from_deg": round(obs.wind_from_deg) if obs.wind_from_deg is not None else None})
     return out
 
 
@@ -120,9 +150,15 @@ ON CONFLICT (spot_id, hour_start) DO UPDATE SET
 """
 
 FORECAST_SQL = """
-INSERT INTO thunder_forecasts (spot_id, source, made_at, target_hour, lead_hours, sky, model_updated_at, nea_thundery)
-VALUES (:spot_id, :source, :made_at, :target_hour, :lead_hours, :sky, :model_updated_at, :nea_thundery)
+INSERT INTO thunder_forecasts (spot_id, source, made_at, target_hour, lead_hours, sky, kn, from_deg, model_updated_at, nea_thundery)
+VALUES (:spot_id, :source, :made_at, :target_hour, :lead_hours, :sky, :kn, :from_deg, :model_updated_at, :nea_thundery)
 ON CONFLICT (spot_id, source, target_hour, lead_hours) DO NOTHING
+"""
+
+WIND_SQL = """
+INSERT INTO wind_observations (spot_id, source, station_id, observed_at, kn, from_deg)
+VALUES (:spot_id, :source, :station_id, :observed_at, :kn, :from_deg)
+ON CONFLICT (spot_id, source, observed_at) DO NOTHING
 """
 
 
@@ -130,8 +166,8 @@ def db_load_spots() -> list:
     from sqlalchemy import text
     from core.db import get_session
     with get_session() as db:
-        rows = db.execute(text("SELECT id, lat, lng, forecast_region FROM spots WHERE is_public")).all()
-    return [{"id": r[0], "lat": r[1], "lng": r[2], "region": r[3]} for r in rows]
+        rows = db.execute(text("SELECT id, lat, lng, forecast_region, nea_station_id FROM spots WHERE is_public")).all()
+    return [{"id": r[0], "lat": r[1], "lng": r[2], "region": r[3], "station_id": r[4]} for r in rows]
 
 
 def db_write(sql: str, rows: list) -> None:
@@ -147,13 +183,17 @@ def db_write(sql: str, rows: list) -> None:
 # ---------- the loop ----------
 class ThunderRecorder:
     """get_lightning: async, NEA's lightning (services.nea.get_lightning). get_met(lat, lng): async, MetFeed's result dict
-    ({"raw", "fetched_at"}) or None. get_24h: async, the raw 24-hour forecast or None. The database calls are passed in so
-    the tests can watch them; by default they are the ones above."""
+    ({"raw", "fetched_at"}) or None. get_24h: async, the raw 24-hour forecast or None. get_wind and get_direction: async, NEA's
+    wind speed and direction (services.nea), or None to record no station wind. The database calls are passed in so the
+    tests can watch them; by default they are the ones above."""
 
     def __init__(self, *, get_lightning: Callable[[], Awaitable[dict]], get_met: Callable[[float, float], Awaitable[Optional[dict]]],
-                 get_24h: Callable[[], Awaitable[Optional[dict]]], load_spots: Callable[[], list] = db_load_spots,
+                 get_24h: Callable[[], Awaitable[Optional[dict]]],
+                 get_wind: Optional[Callable[[], Awaitable[dict]]] = None, get_direction: Optional[Callable[[], Awaitable[dict]]] = None,
+                 load_spots: Callable[[], list] = db_load_spots,
                  write: Callable[[str, list], None] = db_write, clock: Optional[Callable[[], datetime]] = None):
         self.get_lightning, self.get_met, self.get_24h = get_lightning, get_met, get_24h
+        self.get_wind, self.get_direction = get_wind, get_direction
         self.load_spots, self.write = load_spots, write
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.last_forecast_hour: Optional[datetime] = None
@@ -161,7 +201,7 @@ class ThunderRecorder:
     async def tick(self) -> dict:
         """One check. Returns how many rows it wrote, for the logs and the tests. Never raises."""
         now = self.clock()
-        done = {"lightning": 0, "forecasts": 0}
+        done = {"lightning": 0, "forecasts": 0, "wind": 0}
         try:
             spots = await asyncio.to_thread(self.load_spots)
         except Exception:
@@ -174,6 +214,18 @@ class ThunderRecorder:
             done["lightning"] = len(rows)
         except Exception:                    # no row at all: the hour stays unchecked, never "quiet"
             log.warning("thunder record: lightning check failed", exc_info=True)
+        if self.get_wind is not None:
+            try:
+                wind = await self.get_wind()
+                try:
+                    direction = await self.get_direction() if self.get_direction else None
+                except Exception:
+                    direction = None
+                rows = station_rows(wind, direction, spots, now)
+                await asyncio.to_thread(self.write, WIND_SQL, rows)
+                done["wind"] = len(rows)
+            except Exception:
+                log.warning("thunder record: station wind failed", exc_info=True)
         if self.last_forecast_hour == hour_floor(now):
             return done
         try:

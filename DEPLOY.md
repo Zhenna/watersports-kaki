@@ -193,7 +193,7 @@ Put the same `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `WSK_BAN_KEY` in yo
 
 **Check-ins** (`/api/checkins`) answer 404 until they use the sign-in token; nothing in the app calls them.
 
-## Thunder record (quiet, shown to nobody)
+## Thunder and wind record (quiet, shown to nobody)
 
 The API can keep a record of MET Norway's hourly thunder forecast and NEA's lightning, per public spot, to check later how often the forecast was right. It writes about 1,200 small rows a day (well under 10 MB a month) and makes no extra request to MET Norway: it uses the same kept answer as the page.
 
@@ -201,6 +201,7 @@ The API can keep a record of MET Norway's hourly thunder forecast and NEA's ligh
 2. **Turn it on, on Render only:** open `wsk-api`, then **Environment**, add `WSK_THUNDER_RECORDER` with the value `1`, and choose **Save and deploy**. Leave it out of `backend/.env`, so your own computer doesn't record too.
 3. **Once a week:** `bash scripts/thunder_check.sh` (in the conda env). Each day should have rows, and "Last written" should be within the hour.
 4. **After 3 to 4 weeks:** `bash scripts/thunder_score.sh`, and paste the output into the chat.
+5. **Wind:** the same recorder also keeps each public spot's station wind every 10 minutes, and MET Norway's wind for each hour. `bash scripts/wind_score.sh` compares them, by hours ahead and by spot. Readings from your own sensor go in `wind_observations` with source `sensor`; they are listed separately.
 
 **To turn it off:** delete `WSK_THUNDER_RECORDER` in Render and deploy. The rows stay until you drop the tables.
 
