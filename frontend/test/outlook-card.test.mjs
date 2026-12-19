@@ -433,12 +433,10 @@ test("thundery is worked out from the words when the server does not say", () =>
 });
 
 // ---------- the alerts ----------
-test("thunder over the window raises the alert, and only with a window", () => {
+test("thunder over the window raises no alert: the Lightning card says it; the model gap still does, only with a window", () => {
   const m = oc.outlookModel(WINDOW);
-  assert.deepEqual(m.alerts.map((a) => a.kind), ["thunder", "differs"]);
-  assert.equal(m.alerts[0].title, "Thunder forecast overlaps the wind window");
-  assert.equal(m.alerts[0].text, "Monitor the nowcast closely. Do not launch if thunderstorms threaten.");
-  assert.equal(m.alerts[1].text, "They are 3.4 kn apart right now. Treat the wind window with caution.");
+  assert.deepEqual(m.alerts.map((a) => a.kind), ["differs"]);
+  assert.equal(m.alerts[0].text, "They are 3.4 kn apart right now. Treat the wind window with caution.");
   const none = block({ first: 9, reason: "none_good", over: true, compare: { differs: true, gap_kn: 5 } });
   assert.deepEqual(oc.outlookModel(none).alerts, []);
 });
@@ -513,10 +511,10 @@ test("the pill follows the band: green for Good, amber for Marginal, red for Not
   assert.match(css, /\.ol-pill-avoid\{background:#FDECEA;color:#8C1D18\}/);
 });
 
-test("a window outside the Good range still raises the thunder and the model alerts", () => {
+test("a window outside the Good range still raises the model alert", () => {
   for (const band of ["marginal", "not_suitable"]) {
     const o = block({ first: 9, window: rated(band, "Not Good"), over: true, compare: { differs: true, gap_kn: 4 } });
-    assert.deepEqual(oc.outlookModel(o).alerts.map((a) => a.kind), ["thunder", "differs"], band);
+    assert.deepEqual(oc.outlookModel(o).alerts.map((a) => a.kind), ["differs"], band);
   }
 });
 
@@ -635,8 +633,8 @@ test("alerts are rebuilt every time, never stacked", () => {
   const host = new FakeEl("div");
   oc.renderOutlookAlerts(host, oc.outlookModel(WINDOW));
   oc.renderOutlookAlerts(host, oc.outlookModel(WINDOW));
-  assert.equal(host.children.length, 2);
-  assert.match(textOf(host), /Thunder forecast overlaps the wind window/);
+  assert.equal(host.children.length, 1);
+  assert.doesNotMatch(textOf(host), /Thunder forecast overlaps/);
   assert.match(textOf(host), /The model and the measured wind differ/);
   oc.renderOutlookAlerts(host, null);
   assert.equal(host.children.length, 0);
@@ -733,12 +731,10 @@ test("when the model heads the card there is no warning about the stations, with
   assert.deepEqual(oc.outlookModel(w).alerts, []);
 });
 
-test("the thunder alert is untouched, and nothing else is added beside it", () => {
+test("with the model heading the card, thunder over the window adds no alert either", () => {
   const o = clone(WINDOW);
   o.model_vs_measured = shownCompare();
-  const m = oc.outlookModel(o);
-  assert.deepEqual(m.alerts.map((a) => a.kind), ["thunder"]);
-  assert.equal(m.alerts[0].title, "Thunder forecast overlaps the wind window");
+  assert.deepEqual(oc.outlookModel(o).alerts, []);
 });
 
 test("no text about the model differing from the stations is left in the card code", () => {
@@ -748,8 +744,8 @@ test("no text about the model differing from the stations is left in the card co
 
 test("without model_hour the warning is the old one, and only with a window", () => {
   const withWindow = oc.outlookModel(WINDOW);
-  assert.equal(withWindow.alerts[1].title, "The model and the measured wind differ");
-  assert.match(withWindow.alerts[1].text, /apart right now\. Treat the wind window with caution\./);
+  assert.equal(withWindow.alerts[0].title, "The model and the measured wind differ");
+  assert.match(withWindow.alerts[0].text, /apart right now\. Treat the wind window with caution\./);
   const o = clone(LIVE);
   o.model_vs_measured = shownCompare({ model_hour: undefined });
   assert.deepEqual(oc.outlookModel(o).alerts, []);
@@ -759,7 +755,7 @@ test("an hour or a value that does not add up gives the old warning with a windo
   for (const bad of [{ model_hour: 24 }, { model_hour: 1.5 }, { model_hour: "15" }, { model_hour: null }, { model_kn: "7" }, { measured_kn: null }]) {
     const w = clone(WINDOW);
     w.model_vs_measured = shownCompare(bad);
-    assert.equal(oc.outlookModel(w).alerts[1].title, "The model and the measured wind differ", JSON.stringify(bad));
+    assert.equal(oc.outlookModel(w).alerts[0].title, "The model and the measured wind differ", JSON.stringify(bad));
     const l = clone(LIVE);
     l.model_vs_measured = shownCompare(bad);
     assert.deepEqual(oc.outlookModel(l).alerts, [], JSON.stringify(bad));
@@ -857,7 +853,7 @@ test("the model alone names thunder: the Lightning card says so, with NEA's own 
   const m = oc.outlookModel(o);
   assert.deepEqual(m.thunder.model, ["2\u20134pm"]);
   assert.equal(m.thunder.noThunder, false);
-  assert.equal(m.alerts.length, 0, "the full-width notice stays for NEA's own thunder only");
+  assert.equal(m.alerts.length, 0);
   const host = new FakeEl("div");
   oc.fillThunderOutlook(host, m);
   const t = textOf(host);
@@ -882,7 +878,7 @@ test("nothing names thunder: 'not named', both sources, and the afternoon note",
 test("NEA naming thunder still leads, and the model is a line under it", () => {
   const o = wet({ 15: "thunder" }, { thunder: { ...neaPm("Thundery Showers", true), overlaps_window: true, model: { known: true, hours: [15] } } });
   const m = oc.outlookModel(o);
-  assert.equal(m.alerts[0].kind, "thunder");
+  assert.deepEqual(m.alerts, [], "no banner: the Lightning card leads with NEA's thunder");
   const host = new FakeEl("div");
   oc.fillThunderOutlook(host, m);
   const t = textOf(host);

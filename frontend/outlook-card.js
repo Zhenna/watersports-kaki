@@ -36,8 +36,6 @@ export const TEXT = {
   areaModel: "NEA \u00b7 MET Norway",
   nextTitle: "Next 2 hours",
   stillApplies: "No thunder is named for the next 2 hours. The outlook above still applies.",
-  overlapTitle: "Thunder forecast overlaps the wind window",
-  overlapText: "Monitor the nowcast closely. Do not launch if thunderstorms threaten.",
   differTitle: "The model and the measured wind differ",
 };
 
@@ -296,9 +294,7 @@ export function outlookModel(o, opts = {}) {
   // the water, so a gap between them and the model is expected and there is no warning for it: "Sources and limits" explains it instead.
   // Without model_hour (the stations head the card) the old warning, about the window, is as it always was.
   const modelHeads = Number.isInteger(c && c.model_hour) && c.model_hour >= 0 && c.model_hour <= 23 && num(c.model_kn) && num(c.measured_kn);
-  if (wind && wind.kind === "window" && o.thunder && o.thunder.overlaps_window === true) {
-    alerts.push({ kind: "thunder", title: TEXT.overlapTitle, text: TEXT.overlapText });
-  }
+  // No thunder alert: the Lightning card's thunder outlook says what NEA and the model forecast, so a third box said it twice.
   if (differs && !modelHeads && wind && wind.kind === "window") {
     alerts.push({ kind: "differs", title: TEXT.differTitle, text: `They are ${c.gap_kn.toFixed(1)} kn apart right now. Treat the wind window with caution.` });
   }
