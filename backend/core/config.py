@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     WSK_PILOT_EMAILS: str = ""                  # comma-separated, lower case
     # The Supabase project, e.g. https://abcd1234.supabase.co. Tokens are checked against its published keys.
     SUPABASE_URL: str = ""
+    # Supabase's custom domain, e.g. https://auth.watersportskaki.sg, once it's active. Tokens from it are accepted as
+    # well as tokens from SUPABASE_URL (the same project). SUPABASE_URL itself stays the project's own address.
+    SUPABASE_AUTH_DOMAIN: str = ""
     # Server only (Render). Used to read a user's Google identity and to delete a sign-in. Never sent to the app.
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     # Only for older Supabase projects that still sign tokens with a shared secret (HS256). Leave empty otherwise.

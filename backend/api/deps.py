@@ -53,8 +53,10 @@ def current_identity(authorization: Optional[str] = Header(None), _=Depends(requ
         except jwt.PyJWTError:
             raise AuthError("Your sign-in isn't valid. Sign in again.")
         keys = _keyset().get(kid) if kid else {}
-        return verify_token(token, keys=keys, issuer=issuer_for(settings.SUPABASE_URL),
-                            hs_secret=settings.SUPABASE_JWT_SECRET)
+        issuers = [issuer_for(settings.SUPABASE_URL)]
+        if settings.SUPABASE_AUTH_DOMAIN:
+            issuers.append(issuer_for(settings.SUPABASE_AUTH_DOMAIN))
+        return verify_token(token, keys=keys, issuer=issuers, hs_secret=settings.SUPABASE_JWT_SECRET)
     except AuthError as e:
         raise HTTPException(status_code=401, detail=str(e), headers={"WWW-Authenticate": "Bearer"})
 

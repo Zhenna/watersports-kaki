@@ -64,9 +64,12 @@ def parse_jwks(doc: dict) -> dict:
     return keys
 
 
-def verify_token(token: str, *, keys: dict, issuer: str, now: Optional[float] = None,
+def verify_token(token: str, *, keys: dict, issuer, now: Optional[float] = None,
                  hs_secret: str = "") -> Identity:
-    """The Identity in a valid token, or AuthError. keys = parse_jwks(); hs_secret only for HS256 projects."""
+    """The Identity in a valid token, or AuthError. keys = parse_jwks(); hs_secret only for HS256 projects.
+    issuer: one issuer, or several (a custom auth domain issues tokens under its own name, the project's address under
+    the default one; both are the same project, with the same keys)."""
+    issuers = (issuer,) if isinstance(issuer, str) else tuple(i for i in issuer if i)
     try:
         header = jwt.get_unverified_header(token)
     except jwt.PyJWTError:
@@ -82,10 +85,14 @@ def verify_token(token: str, *, keys: dict, issuer: str, now: Optional[float] = 
     else:
         raise AuthError("Your sign-in isn't valid. Sign in again.")
     # Signature, issuer and audience are PyJWT's; the times are checked below against one clock, so tests can set it.
-    options = {"require": ["exp", "sub", "iss", "aud"], "verify_exp": False, "verify_nbf": False, "verify_iat": False}
+    # The issuer is checked here, against the list, so it works the same on every PyJWT version.
+    options = {"require": ["exp", "sub", "iss", "aud"], "verify_exp": False, "verify_nbf": False, "verify_iat": False,
+               "verify_iss": False}
     try:
-        claims = jwt.decode(token, key=key, algorithms=[alg], audience=AUDIENCE, issuer=issuer, options=options)
+        claims = jwt.decode(token, key=key, algorithms=[alg], audience=AUDIENCE, options=options)
     except jwt.PyJWTError:
+        raise AuthError("Your sign-in isn't valid. Sign in again.")
+    if not issuers or claims.get("iss") not in issuers:
         raise AuthError("Your sign-in isn't valid. Sign in again.")
     t = time.time() if now is None else now
     try:

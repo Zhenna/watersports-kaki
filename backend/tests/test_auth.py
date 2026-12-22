@@ -82,6 +82,18 @@ class Refused(unittest.TestCase):
         self.assertRefused(token(iss="https://evil.supabase.co/auth/v1"))
         self.assertRefused(token(role="service_role"))
 
+    def test_a_custom_auth_domain_is_accepted_only_when_listed(self):
+        custom = "https://auth.watersportskaki.sg/auth/v1"
+        tok = token(iss=custom)
+        self.assertRefused(tok)                                          # one issuer: the project's own
+        got = auth.verify_token(tok, keys=KEYS, issuer=[ISS, custom], now=NOW)
+        self.assertTrue(got.auth_user_id)
+        self.assertTrue(auth.verify_token(token(), keys=KEYS, issuer=[ISS, custom], now=NOW).auth_user_id)
+        with self.assertRaises(auth.AuthError):
+            auth.verify_token(token(iss="https://evil.supabase.co/auth/v1"), keys=KEYS, issuer=[ISS, custom], now=NOW)
+        with self.assertRaises(auth.AuthError):
+            auth.verify_token(token(), keys=KEYS, issuer=[], now=NOW)    # no issuer configured: nothing passes
+
     def test_missing_claims(self):
         self.assertRefused(token(sub=None))
         self.assertRefused(token(exp=None))
