@@ -10,7 +10,7 @@ export const CONFIG = {
   SUPABASE_KEY: "sb_publishable_hbZXuQg8mJ2xcIHlO1zLYw_qK8Onnrh",
   // "preview": account screens show on localhost, or in a browser that opened the app once with ?accounts=1
   // (?accounts=0 turns that off). "on": for everyone. The backend's WSK_ACCOUNTS and pilot list are the real gate.
-  ACCOUNTS: "preview",
+  ACCOUNTS: "on",
   // Where "I'm interested" leads until in-app rooms exist.
   INTEREST_URL: "https://forms.gle/a8mwPQpaSkaex2w37",
   // The form behind the "Never tried" card. The page fills in the sport, the place and the time the visitor picks.
