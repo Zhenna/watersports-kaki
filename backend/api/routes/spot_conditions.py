@@ -179,8 +179,9 @@ async def spot_forecast(
         forecast_cache.get("four-day-outlook", get_four_day_outlook),
         forecast_cache.get("twenty-four-hr-forecast", get_24h_forecast),
         tide_feed.get(),
-        # MET Norway's wind for the days ahead. Only with WSK_WIND_SOURCE=model (and the outlook on); otherwise None at once.
-        outlook_service.fetch_met(outlook_service.model_drives_wind(settings), ctx.lat, ctx.lng, met_cache=met_cache, met_feed=met_feed),
+        # MET Norway's wind for the days ahead, whenever the hourly outlook is on. Stations can't forecast, so this doesn't
+        # depend on WSK_WIND_SOURCE, which only decides the wind Right now shows. Off: None at once.
+        outlook_service.fetch_met(outlook_service.enabled(settings), ctx.lat, ctx.lng, met_cache=met_cache, met_feed=met_feed),
     )
     four = parse_four_day(four_raw) if four_raw else None
     h24 = parse_24h(h24_raw) if h24_raw else None
