@@ -6,10 +6,29 @@
 
 // The card does not show a height for right now: it is a curve fitted between two predicted tides, not a prediction
 // for this minute. Set this to true to show "Now about 0.9 m (estimate)" beside the marker again.
+import { factsGroup } from "./outlook-card.js";
+
 export const SHOW_HEIGHT_NOW = false;
 
 export const NEA_TIDE_URL = "https://www.nea.gov.sg/corporate-functions/weather/tide-timings";
 const NS = "http://www.w3.org/2000/svg";
+
+// The small print in Details, as labelled rows like the Lightning card.
+export const TIDE_FACTS = {
+  noChart: "Every high and low today: not available right now",
+  heights: "Metres above Chart Datum, not water depth at the launch",
+  timing: "Other sources can differ by about 15 to 20 minutes; NEA doesn't name the station",
+  notShown: "Current direction and strength",
+};
+
+export function tideFactRows(view) {
+  const rows = [];
+  if (!view.chartOk) rows.push(["Day chart", TIDE_FACTS.noChart]);
+  rows.push(["Heights", TIDE_FACTS.heights], ["Timing", TIDE_FACTS.timing]);
+  rows.push(["Source", view.source + (view.fetchedTime ? ` \u00b7 read ${view.fetchedTime}` : "")]);
+  rows.push(["Not shown", TIDE_FACTS.notShown]);
+  return rows;
+}
 const W = 400;
 const FULL = { h: 150, x0: 36, x1: 392, ytop: 16, ybase: 120, tickY: 139 };   // the labelled chart, inside Details
 const STRIP = { h: 70, x0: 6, x1: 394, ytop: 24, ybase: 50, topRow: 13, bottomRow: 65 };                        // the small strip that stays visible
@@ -303,12 +322,8 @@ function buildCard(host, opts) {
       drawChart(full, chartGeometry(view, FULL), true);
       more.appendChild(full);
       more.appendChild(htmlEl("p", "small td-row", "Shaded: the current rise or fall, from one tide to the next. Dashed line: now."));
-    } else {
-      more.appendChild(htmlEl("p", "small td-row", "The day's chart isn't available right now."));
     }
-    more.appendChild(htmlEl("p", "small td-row", "This card shows tide height only. Current direction and strength aren't shown."));
-    const src = `Source: ${view.source}.` + (view.fetchedTime ? ` Table read at ${view.fetchedTime}.` : "");
-    more.appendChild(htmlEl("p", "small td-row", `${view.note} ${src}`.trim()));
+    for (const n of factsGroup("Tide", tideFactRows(view))) more.appendChild(n);
     if (opts && typeof opts.onDetailsOpened === "function" && typeof more.addEventListener === "function") {
       more.addEventListener("toggle", () => { if (more.open) opts.onDetailsOpened(); });
     }

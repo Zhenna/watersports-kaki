@@ -131,7 +131,8 @@ test("an older API without chart points still shows the strip, and no day chart"
     const t = textOf(host);
     assert.match(t, /Rising tide/);
     assert.match(t, /Next high 2.7 m · 14:20/);
-    assert.match(t, /chart isn't available/);
+    assert.match(t, /Day chart\s*Every high and low today: not available right now/);
+    assert.deepEqual(find(find(host, "details")[0], "dt").map(textOf), ["Day chart", "Heights", "Timing", "Source", "Not shown"]);
   } finally { globalThis.document = saved; }
 });
 
@@ -277,10 +278,8 @@ test("the card shows the tide, and hides itself for an older API", () => {
     assert.match(t, /Last low 1.7 m · 08:50/);
     assert.match(t, /Predicted \(NEA\), not measured/);
     assert.doesNotMatch(t, /about 2\.5|estimate/);                              // no height is shown for right now
-    assert.match(t, /tide height only/);
-    assert.match(t, /Current direction and strength aren't shown/);
-    assert.match(t, /Source: NEA, from MPA predictions/);
-    assert.match(t, /Table read at 09:30/);
+    assert.match(t, /Not shown\s*Current direction and strength/);
+    assert.match(t, /Source\s*NEA, from MPA predictions · read 09:30/);
     assert.doesNotMatch(t, /Showing the last tide table/);
     card.update(undefined);
     assert.equal(host.hidden, true);
@@ -306,15 +305,19 @@ test("the explanations are tucked into a closed Details, and the key facts stay 
     assert.equal(textOf(details[0].children[0]), "Details");
     const inside = textOf(details[0]);
     assert.match(inside, /Shaded: the current rise or fall/);
-    assert.match(inside, /tide height only/);
-    assert.match(inside, /Source: NEA, from MPA predictions/);
-    assert.match(inside, /Chart Datum, not water depth/);
+    assert.match(inside, /Not shown\s*Current direction and strength/);
+    assert.match(inside, /Source\s*NEA, from MPA predictions/);
+    assert.match(inside, /Heights\s*Metres above Chart Datum, not water depth/);
+    assert.match(inside, /Timing\s*Other sources can differ by about 15 to 20 minutes/);
+    assert.doesNotMatch(inside, /Day chart/, "no 'not available' row when the chart is there");
+    const dts = find(details[0], "dt").map(textOf);
+    assert.deepEqual(dts, ["Heights", "Timing", "Source", "Not shown"]);
     const outside = textOf(host).replace(inside, "");
     assert.match(outside, /Rising tide/);
     assert.match(outside, /Next high 2.7 m · 14:20/);
     assert.doesNotMatch(outside, /about 2\.5|estimate/);
     assert.match(outside, /Predicted \(NEA\), not measured/);
-    assert.doesNotMatch(outside, /Chart Datum|Source:|Shaded/);
+    assert.doesNotMatch(outside, /Chart Datum|Source|Shaded/);
     assert.equal(find(host, "svg").length, 2);                           // the small strip, and the full chart inside Details
     assert.equal(find(details[0], "svg").length, 1);
   } finally { globalThis.document = saved; }
