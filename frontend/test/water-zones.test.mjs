@@ -247,3 +247,67 @@ test("Jurong Lake Gardens: the card shows the area, restricted water, the island
   // Bedok has no island
   assert.equal(tagged(waterZonesSvg(BR, "kayak", "star_1", { animate: false }), "island").length, 0);
 }));
+
+const MR = "marina-reservoir-bay-east-car-park";
+
+test("Marina Reservoir: no cert, 1 Star, and 2 Star and above each get their own area", () => {
+  assert.equal(zoneMode(MR, "kayak", "no_cert"), "noCert");
+  assert.equal(zoneMode(MR, "kayak", "star_1"), "oneStar");
+  for (const lv of ["star_2", "star_3_plus"]) assert.equal(zoneMode(MR, "kayak", lv), "twoStar", lv);
+  assert.equal(zoneMode(MR, "kayak", "made_up"), null);
+  assert.equal(zoneMode(MR, "sup", "star_1"), null);
+});
+
+test("Marina Reservoir: the areas lie on the water, nest inside each other, and the launch is the owner's pin", () => {
+  const z = WATER_ZONES[MR];
+  assert.deepEqual(z.marks[0].slice(0, 3), ["Launch", 1.294986, 103.866214]);
+  const { noCert, oneStar, twoStar } = z.zones;
+  // each mode's label spot is inside its own area and on the water
+  for (const m of Object.values(z.modes)) {
+    assert.ok(insidePoly(z.zones[m.zone], m.labelAt) && insidePoly(z.water, m.labelAt), m.zone);
+  }
+  // the smaller areas sit inside the bigger ones: the no-cert lagoon and the middle of the basin are open to every
+  // higher level, and the channel under the ECP only to 2 Star
+  const lagoon = z.modes.noCert.labelAt, basin = z.modes.oneStar.labelAt, channel = z.modes.twoStar.labelAt;
+  assert.ok(insidePoly(oneStar, lagoon) && insidePoly(twoStar, lagoon));
+  assert.ok(!insidePoly(noCert, basin) && insidePoly(twoStar, basin));
+  assert.ok(!insidePoly(noCert, channel) && !insidePoly(oneStar, channel));
+  // only 2 Star reaches down Marina Channel to the barrage; Marina Bay is restricted for everyone
+  const southOf = (a) => Math.min(...a.map((p) => p[0]));
+  assert.ok(southOf(noCert) > 1.293 && southOf(oneStar) > 1.293 && southOf(twoStar) < 1.283);
+  for (const a of [noCert, oneStar, twoStar]) assert.ok(!insidePoly(a, [1.2872, 103.8598]), "Marina Bay");
+  assert.ok(insidePoly(z.water, [1.2872, 103.8598]));
+});
+
+test("Marina Reservoir: no cert and 1 Star show the basin close-up, 2 Star the whole reservoir", () => withDom(() => {
+  const box = (lv) => waterZonesSvg(MR, "kayak", lv, { animate: false }).attrs.viewBox;
+  assert.equal(box("no_cert"), box("star_1"));
+  assert.notEqual(box("star_1"), box("star_2"));
+  const h = (lv) => Number(box(lv).split(" ")[3]);
+  assert.ok(h("star_2") > h("star_1"), "the whole reservoir is the taller picture");
+  // the other areas maps keep their one frame
+  assert.equal(waterZonesSvg(BR, "kayak", "no_cert", { animate: false }).attrs.viewBox, waterZonesSvg(BR, "kayak", "star_1", { animate: false }).attrs.viewBox);
+}));
+
+test("Marina Reservoir: each card has its own wording, legend and credit", () => withDom(() => {
+  const host = new El("section");
+  const text = (level) => { renderWaterZones(host, { spot: MR, activity: "kayak", level, wind: { from_deg: 30, knots: 6 } }); return host.textContent; };
+  const nc = text("no_cert");
+  assert.match(nc, /Stay inside the no-cert zone/);
+  assert.match(nc, /Without a certificate, paddle only a rented sit-on-top kayak\./);
+  assert.match(nc, /No-cert zone/);
+  assert.match(nc, /Zones simplified from PAssion Wave's Marina Bay paddling maps\. Map data © OpenStreetMap contributors\. Not for navigation\./);
+  const one = text("star_1");
+  assert.match(one, /Stay inside Kallang Basin/);
+  assert.match(one, /channel south under the ECP/);
+  assert.doesNotMatch(one, /sit-on-top/);
+  const two = text("star_3_plus");
+  assert.match(two, /Kallang Basin and Marina Channel/);
+  assert.match(two, /Turn back at the floats by the barrage/);
+  assert.match(two, /Launch.*Duck Tour Ramp.*Water Fountain.*National Stadium.*Singapore Flyer/s);
+  assert.doesNotMatch(two, /Pasir Ris|Bedok|Jurong|barrier|Gap|PAssion Wave @/);
+  const svg = waterZonesSvg(MR, "kayak", "star_2", { animate: false });
+  assert.equal(tagged(svg, "closed").length, 1);
+  assert.equal(tagged(svg, "zone").length, 1);
+  assert.equal(tagged(svg, "mark").length, 5);
+}));
