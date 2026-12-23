@@ -589,17 +589,25 @@ test("the small print only says the times it knows", () => {
   assert.match(only({}), /Weather data from MET Norway\./, "the credit is there even if the server forgot it");
 });
 
-test("the two notes about the next 2 hours go to the Details fold", () => {
-  const notes = (o) => oc.thunderDetailElements(oc.outlookModel(o)).map((p) => textOf(p));
-  assert.deepEqual(notes(LIVE), ["No thunder is named for the next 2 hours. The outlook above still applies.", "NEA 2-hour forecast, 17:00 to 19:00, updated 17:21."]);
+test("the next 2 hours' small print goes to the Details fold as labelled rows", () => {
+  const rows = (o) => {
+    const out = oc.thunderDetailElements(oc.outlookModel(o));
+    if (!out.length) return out;
+    assert.equal(textOf(out[0]), "Next 2 hours");
+    const dl = out[1];
+    const pairs = [];
+    for (let i = 0; i < dl.children.length; i += 2) pairs.push([dl.children[i].textContent, dl.children[i + 1].textContent]);
+    return pairs;
+  };
+  assert.deepEqual(rows(LIVE), [["Forecast", "NEA, Pasir Ris area, 17:00 to 19:00"], ["Updated", "17:21"],
+    ["Thunder", "Not named for these 2 hours. The outlook above still applies."]]);
   const thundery = clone(LIVE);
   thundery.next_2_hours = { ...thundery.next_2_hours, text: "Thundery Showers", thundery: true };
-  assert.deepEqual(notes(thundery), ["NEA 2-hour forecast, 17:00 to 19:00, updated 17:21."], "the reminder is only for a quiet next 2 hours beside a thundery day");
-  assert.ok(oc.thunderDetailElements(oc.outlookModel(LIVE)).every((p) => p.className === "small"));
+  assert.deepEqual(rows(thundery).map((r) => r[0]), ["Forecast", "Updated"], "the reminder is only for a quiet next 2 hours beside a thundery day");
   const bare = clone(LIVE);
   bare.next_2_hours = { area: "Pasir Ris", text: "Cloudy", thundery: false };
-  assert.deepEqual(notes(bare), ["No thunder is named for the next 2 hours. The outlook above still applies."], "no times, so no times are made up");
-  assert.deepEqual(oc.thunderDetailElements(oc.outlookModel(NONE_GOOD)), [], "no next 2 hours, no notes");
+  assert.deepEqual(rows(bare), [["Forecast", "NEA, Pasir Ris area"], ["Thunder", "Not named for these 2 hours. The outlook above still applies."]], "no times, so no times are made up");
+  assert.deepEqual(oc.thunderDetailElements(oc.outlookModel(NONE_GOOD)), [], "no next 2 hours, no rows");
   assert.deepEqual(oc.thunderDetailElements(null), []);
 });
 

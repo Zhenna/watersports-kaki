@@ -451,6 +451,27 @@ export function formHint(day, slotKeys) {
 const LIGHTNING_SOURCE =
   "Source: NEA lightning observations via data.gov.sg. Each point is a detected strike, not a station.";
 
+// The same facts as label and value rows, for the Details fold: what it covers, when it was checked, where it comes from.
+const LIGHTNING_FACT_SOURCE = "NEA lightning observations, data.gov.sg. Each point is a detected strike.";
+const LIGHTNING_LAG = "Lightning data can lag by a few minutes.";
+
+function checkedAt(li) {
+  const t = formatTimeSGT(li.fetched_at);
+  const ago = agoText(li.age_min);
+  return [t, ago].filter(Boolean).join(", ") || null;
+}
+
+function lightningFacts(li, spotName, lead, strikesRow) {
+  const rows = [];
+  if (strikesRow) rows.push(["Strikes", strikesRow]);
+  else if (li.nearest_km != null) rows.push(["Nearest", `${li.nearest_km} km from the spot`]);
+  const checked = checkedAt(li);
+  if (checked) rows.push(["Checked", checked]);
+  rows.push(["Area", `${li.radius_km} km around ${spotName}`]);
+  rows.push(["Source", LIGHTNING_FACT_SOURCE]);
+  return { lead, rows, note: LIGHTNING_LAG };
+}
+
 function lightningCard(li, spotName = "this spot") {
   const a = buildAlert(li);
   if (a && a.kind === "lightning") {
@@ -467,6 +488,8 @@ function lightningCard(li, spotName = "this spot") {
         withAge("Checked", li.fetched_at, li.age_min),
         LIGHTNING_SOURCE,
       ].filter(Boolean),
+      facts: lightningFacts(li, spotName, "Follow official advisories and your operator's procedures.",
+        `${n} within ${li.radius_km} km, last ${li.lookback_min} min${li.nearest_km != null ? ` \u00b7 nearest ${li.nearest_km} km` : ""}`),
     };
   }
   if (a) {
@@ -485,6 +508,8 @@ function lightningCard(li, spotName = "this spot") {
       "Lightning data can lag by a few minutes.",
       LIGHTNING_SOURCE,
     ].filter(Boolean),
+    // The headline and badge already say "no strikes, not an all-clear", so the rows don't repeat it.
+    facts: lightningFacts(li, spotName, null, null),
   };
 }
 

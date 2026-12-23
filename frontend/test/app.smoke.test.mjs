@@ -228,10 +228,13 @@ test("lightning has its own panel: a short neutral summary, with the details tuc
   assert.match(v, /Within 20 km of this spot, last 30 min/);
   assert.doesNotMatch(v, /Nearest strike|Checked|lag/);
   const d = detailsOf(panel).textContent;
-  assert.match(d, /No strikes within 20 km of East Coast Parkway \(Carpark E5\) in the last 30 minutes\. This is not an all-clear\./);
-  assert.match(d, /Nearest strike: 44 km from the spot\./);
-  assert.match(d, /Source: NEA lightning observations via data\.gov\.sg\. Each point is a detected strike, not a station\./);
-  assert.match(d, /Lightning data can lag by a few minutes\./);
+  // Grouped label and value rows; the headline's "not an all-clear" isn't repeated.
+  assert.match(d, /Lightning/);
+  assert.match(d, /Nearest44 km from the spot/);
+  assert.match(d, /Area20 km around East Coast Parkway \(Carpark E5\)/);
+  assert.match(d, /SourceNEA lightning observations, data\.gov\.sg\. Each point is a detected strike\./);
+  assert.match(d, /Lightning data can lag by a few minutes\.$/, "the lag note comes last");
+  assert.doesNotMatch(d, /This is not an all-clear/);
   assert.doesNotMatch(panel.textContent, /Gentle breeze|kn/, "wind does not belong in the lightning panel");
 });
 

@@ -225,3 +225,11 @@ dialog.sheet input.field{width:100%;box-sizing:border-box;min-height:48px;margin
 .link-btn:focus-visible{outline:3px solid #2196F3;outline-offset:2px;border-radius:6px}
 .recent-confirm[hidden]{display:none}
 .recent-confirm{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .5rem;margin:0}
+
+/* Labelled rows in a Details fold (Lightning) */
+.facts-title{margin:.9rem 0 .35rem;font-size:.68rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mist)}
+.facts-title:first-child{margin-top:.3rem}
+.facts{display:grid;grid-template-columns:4.6rem 1fr;gap:.3rem .7rem;margin:0;font-size:.8rem;line-height:1.45}
+.facts dt{color:var(--mist)}
+.facts dd{margin:0;color:var(--ink,#243b5e)}
+.facts-note{margin-top:.7rem;font-size:.74rem;color:var(--mist)}

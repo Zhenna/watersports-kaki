@@ -35,7 +35,7 @@ export const TEXT = {
   area: "NEA \u00b7 Area forecast",
   areaModel: "NEA \u00b7 MET Norway",
   nextTitle: "Next 2 hours",
-  stillApplies: "No thunder is named for the next 2 hours. The outlook above still applies.",
+  stillApplies: "Not named for these 2 hours. The outlook above still applies.",
   differTitle: "The model and the measured wind differ",
 };
 
@@ -482,16 +482,28 @@ export function fillThunderOutlook(host, model) {
   return true;
 }
 
-// The two notes that belong with the next 2 hours, as paragraphs for the Lightning card's Details fold: the reminder that
-// the outlook above still applies, and which NEA forecast this is.
+// The next 2 hours' small print for the Lightning card's Details fold, as one labelled group: which NEA forecast this is,
+// when it was updated, and (when NEA names thunder for the half-day but not these 2 hours) that the outlook still applies.
 export function thunderDetailElements(model) {
   const t = model && model.thunder;
   if (!t || !t.next) return [];
-  const out = [];
-  if (t.caution) out.push(el("p", "small", TEXT.stillApplies));
+  const rows = [];
   const when = t.next.from && t.next.to ? `${t.next.from} to ${t.next.to}` : null;
-  const upd = t.next.updated ? `updated ${t.next.updated}` : null;
-  if (when || upd) out.push(el("p", "small", `NEA 2-hour forecast${when ? `, ${when}` : ""}${upd ? `, ${upd}` : ""}.`));
+  rows.push(["Forecast", ["NEA", t.next.area ? `${t.next.area} area` : null, when].filter(Boolean).join(", ")]);
+  if (t.next.updated) rows.push(["Updated", t.next.updated]);
+  if (t.caution) rows.push(["Thunder", TEXT.stillApplies]);
+  return factsGroup("Next 2 hours", rows);
+}
+
+// A small heading and label and value rows.
+export function factsGroup(title, rows) {
+  const out = [el("p", "facts-title", title)];
+  const dl = el("dl", "facts");
+  for (const [k, v] of rows) {
+    dl.appendChild(el("dt", null, k));
+    dl.appendChild(el("dd", null, v));
+  }
+  out.push(dl);
   return out;
 }
 
