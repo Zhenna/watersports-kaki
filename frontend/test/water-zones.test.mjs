@@ -191,3 +191,59 @@ test("Bedok Reservoir: the card shows the zone, restricted water, landmarks and 
   assert.match(host.textContent, /Stay inside the certified area/);
   assert.match(host.textContent, /Supervised groups use this area too/);
 }));
+
+const JL = "jurong-lake-gardens-north-car-park";
+const insidePoly = (poly, [lat, lng]) => {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+
+test("Jurong Lake Gardens: every kayak level has the one paddling area; no cert is told sit-on-top only", () => {
+  assert.equal(zoneMode(JL, "kayak", "no_cert"), "noCert");
+  for (const lv of ["star_1", "star_2", "star_3_plus"]) assert.equal(zoneMode(JL, "kayak", lv), "certified", lv);
+  assert.equal(zoneMode(JL, "kayak", "made_up"), null);
+  assert.equal(zoneMode(JL, "dragon_boat", "anything"), null, "the race lanes wait until dragon boat is an activity here");
+  const z = WATER_ZONES[JL];
+  assert.equal(z.modes.noCert.zone, z.modes.certified.zone, "one area for everyone");
+  assert.deepEqual(Object.keys(z.zones), ["paddling"]);
+});
+
+test("Jurong Lake Gardens: the area is on the lake, off Chinese Garden's island, and the launch is the owner's pin", () => {
+  const z = WATER_ZONES[JL];
+  assert.deepEqual(z.marks[0].slice(0, 3), ["Launch", 1.339721, 103.727239]);
+  const pts = z.zones.paddling;
+  const sample = pts.filter((_, i) => i % 3 === 0);
+  // every corner of the area lies on or just inside the lake outline, never on the island
+  for (const p of sample) assert.ok(!z.islands.some((isl) => insidePoly(isl, p)), `${p} on the island`);
+  // the middle of the lake is in the area; the west arm by the Floating Boardwalk is not
+  assert.ok(insidePoly(pts, [1.3420, 103.7280]) && insidePoly(z.water, [1.3420, 103.7280]));
+  assert.ok(insidePoly(z.water, [1.3433, 103.7238]) && !insidePoly(pts, [1.3433, 103.7238]));
+  // the frame holds the area and the launch
+  for (const [lat, lng] of [...pts, z.marks[0].slice(1, 3)]) {
+    assert.ok(lat < z.frame.north && lat > z.frame.south && lng > z.frame.west && lng < z.frame.east, `${lat},${lng}`);
+  }
+});
+
+test("Jurong Lake Gardens: the card shows the area, restricted water, the island, landmarks and its own wording", () => withDom(() => {
+  const host = new El("section");
+  assert.equal(renderWaterZones(host, { spot: JL, activity: "kayak", level: "no_cert", wind: { from_deg: 30, knots: 6 } }), true);
+  const t = host.textContent;
+  assert.match(t, /Stay inside the paddling area/);
+  assert.match(t, /Without a certificate, paddle only a rented sit-on-top kayak\./);
+  assert.match(t, /Launch.*Water Wall Court.*Rainforest Pavilion/s);
+  assert.match(t, /Zones simplified from PAssion Wave's Jurong Lake Gardens paddling map\. Map data © OpenStreetMap contributors\. Not for navigation\./);
+  assert.doesNotMatch(t, /Pasir Ris|Bedok|barrier|Gap|PAssion Wave @/);
+  const svg = waterZonesSvg(JL, "kayak", "star_2", { animate: false });
+  assert.equal(tagged(svg, "closed").length, 1);
+  assert.equal(tagged(svg, "zone").length, 1);
+  assert.equal(tagged(svg, "island").length, 1);
+  assert.equal(tagged(svg, "mark").length, 3);
+  renderWaterZones(host, { spot: JL, activity: "kayak", level: "star_2" });
+  assert.match(host.textContent, /Everyone paddles in this area, with or without a certificate\./);
+  // Bedok has no island
+  assert.equal(tagged(waterZonesSvg(BR, "kayak", "star_1", { animate: false }), "island").length, 0);
+}));
