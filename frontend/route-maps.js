@@ -20,6 +20,8 @@
 // route is confirmed, outlines from open map data, with the licence checked, would replace them.
 
 import { arrowAt, arrowField, norm, vec } from "./wind-diagram.js";
+import { geoRouteSvg, isGeoRoute } from "./route-geo.js";
+export { isGeoRoute };
 
 const SEA = "#e3f2fd", ISLAND = "#d9efd6", ISLAND_EDGE = "#7cae86", COAST = "#f6ead2";
 const ROUTE = "#1565c0", ARROW = "#2a6fdb", LABEL = "#5b6b86", INK = "#0d2c5b";
@@ -233,6 +235,12 @@ const NS = "http://www.w3.org/2000/svg";
 //   animate  false holds the arrows still.
 // A reading with no direction, or under one knot, draws no arrows, as the wind direction card does.
 export function routeMapSvg(slug, opts) {
+  return isGeoRoute(slug) ? geoRouteSvg(slug, opts) : artRouteSvg(slug, opts);     // the real coast (route-geo.js) where there is one
+}
+
+// The hand-drawn picture, turned to the sea bearing. Pasir Ris's routes now use the real coast; their pictures stay here
+// unused, with their tests, until they are removed.
+export function artRouteSvg(slug, opts) {
   const art = Object.prototype.hasOwnProperty.call(ROUTE_MAPS, slug) ? ROUTE_MAPS[slug] : null;
   if (!art || typeof document === "undefined" || typeof document.createElementNS !== "function") return null;
   const { fromDeg, knots, seaDeg, animate = true } = opts || {};

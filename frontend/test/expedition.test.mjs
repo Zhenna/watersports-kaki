@@ -606,7 +606,8 @@ test("the plan card shows the legs after the wind forecast, from the forecast di
   assert.match(t, /Route, with the forecast wind/);
   assert.match(t, /Wind forecast from NNE \(23\u00b0\) \u00b7 2\.7\u20138\.1 kn/);
   assert.match(t, /Blowing toward SSW \(203\u00b0\)\. One island-wide forecast for the day\. Not measured\./);
-  assert.match(t, /Conceptual illustration, not for navigation and not to scale\./);
+  assert.match(t, /Approximate, not for navigation\. Coast \u00a9 OpenStreetMap contributors/);
+  assert.doesNotMatch(t, /not to scale/);
   assert.match(t, /Illustrative route \u00b7 Pending operator verification/);
   assert.doesNotMatch(t, /At the launch/);                                          // the launch tag belongs to the live reading only
   assert.ok(t.indexOf("Wind forecast") < t.indexOf("Route, with the forecast wind") && t.indexOf("Route, with the forecast wind") < t.indexOf("Forecast wind on the route") && t.indexOf("Forecast wind on the route") < t.indexOf("Tide during your window"));
@@ -615,12 +616,11 @@ test("the plan card shows the legs after the wind forecast, from the forecast di
   assert.match(t, /Each leg/);
 });
 
-test("the picture is turned by the route's sea bearing, and left as drawn when the route has none", () => {
+test("a Pasir Ris route is drawn north up on the real coast, whatever its sea bearing", () => {
   const pointsOf = (host) => all(host, (x) => x.tag === "polygon")[1].attrs.points;
-  const flat = withSvg(() => draw({ route: { ...ROUTE_LEGS, slug: "pulau-ubin-via-pulau-ketam" } }).host);
-  const turned = withSvg(() => draw({ route: { ...ROUTE_LEGS, slug: "pulau-ubin-via-pulau-ketam", sea_bearing_deg: 42 } }).host);
-  assert.notEqual(pointsOf(flat), pointsOf(turned));
-  assert.match(pointsOf(flat), /^55\.0,112\.0 150\.0,88\.0/);
+  const plain = withSvg(() => draw({ route: { ...ROUTE_LEGS, slug: "pulau-ubin-via-pulau-ketam" } }).host);
+  const withBearing = withSvg(() => draw({ route: { ...ROUTE_LEGS, slug: "pulau-ubin-via-pulau-ketam", sea_bearing_deg: 42 } }).host);
+  assert.equal(pointsOf(plain), pointsOf(withBearing));
 });
 
 test("a route with no legs shows no legs card, and a route with no picture shows no map, and neither shows an empty box", () => {

@@ -8,7 +8,7 @@
 // It makes no network requests. All state (the chosen day, the start time) is kept by the page and handed in.
 
 import { forecastDates, ratingView, weatherTitle } from "./lib.js";
-import { routeMapSvg } from "./route-maps.js";
+import { isGeoRoute, routeMapSvg } from "./route-maps.js";
 import { OG_DESCRIPTION, OG_IMAGE_URL, OG_TITLE } from "./session-share.js";
 
 // ---------- pure helpers ----------
@@ -437,7 +437,9 @@ function mapSection(route, w, title) {
   if (w.launchTag) main.appendChild(el("span", "wsk-ex-pill", w.launchTag));
   sec.appendChild(main);
   sec.appendChild(el("p", "wsk-ex-small", cap.sub));
-  sec.appendChild(el("p", "wsk-ex-small", "Conceptual illustration, not for navigation and not to scale."));
+  sec.appendChild(el("p", "wsk-ex-small", isGeoRoute(route.slug)
+    ? "Approximate, not for navigation. Coast © OpenStreetMap contributors; zones simplified from PAssion Wave's demarcated area map."
+    : "Conceptual illustration, not for navigation and not to scale."));
   const f = routeFacts(route);
   if (f.status) sec.appendChild(el("p", "wsk-ex-small", f.status));
   return sec;

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 import { REF_W, arrowField, arrowLengthPx, arrowSpeedPx } from "../wind-diagram.js";
-import { ROUTE_MAPS, STILL_AT, arrowPlan, arrowPose, bearing, orient, pointInPolygon, routeMapSvg, routePaths } from "../route-maps.js";
+import { ROUTE_MAPS, STILL_AT, arrowPlan, arrowPose, bearing, orient, pointInPolygon, artRouteSvg, routeMapSvg, routePaths } from "../route-maps.js";
 
 const SLUG = "pulau-ubin-via-pulau-ketam";
 const ART = ROUTE_MAPS[SLUG];
@@ -158,16 +158,16 @@ test("with no page that can draw SVG, or an unknown route, there is no picture a
   for (const slug of ["__proto__", "constructor", "toString", "hasOwnProperty"]) assert.equal(withPage({}, () => routeMapSvg(slug, { fromDeg: 90, knots: 3 })), null);
   const saved = globalThis.document;
   globalThis.document = { createElement: () => new El("x") };
-  assert.equal(routeMapSvg(SLUG, { fromDeg: 90, knots: 3 }), null);
+  assert.equal(artRouteSvg(SLUG, { fromDeg: 90, knots: 3 }), null);
   globalThis.document = undefined;
-  assert.equal(routeMapSvg(SLUG, { fromDeg: 90, knots: 3 }), null);
+  assert.equal(artRouteSvg(SLUG, { fromDeg: 90, knots: 3 }), null);
   globalThis.document = saved;
-  assert.equal(withPage({}, () => { globalThis.document = { createElementNS: () => { throw new Error("no svg"); } }; return routeMapSvg(SLUG, { fromDeg: 90, knots: 3 }); }), null);
+  assert.equal(withPage({}, () => { globalThis.document = { createElementNS: () => { throw new Error("no svg"); } }; return artRouteSvg(SLUG, { fromDeg: 90, knots: 3 }); }), null);
 });
 
 test("the picture has the sea, the coast, both islands, the route, the three points, the names and north", () => {
   withPage({ requestAnimationFrame: undefined }, () => {
-    const svg = routeMapSvg(SLUG, { fromDeg: 83, knots: 2.2, seaDeg: SEA });
+    const svg = artRouteSvg(SLUG, { fromDeg: 83, knots: 2.2, seaDeg: SEA });
     assert.equal(svg.tag, "svg");
     assert.equal(svg.attrs.viewBox, "0 0 547 360");
     assert.equal(svg.attrs.role, "img");
@@ -183,7 +183,7 @@ test("the picture has the sea, the coast, both islands, the route, the three poi
 test("the turned picture really is drawn turned, and the flat one as it was", () => {
   withPage({ requestAnimationFrame: undefined }, () => {
     const pointsOf = (svg) => all(svg, (x) => x.tag === "polygon")[1].attrs.points;
-    const flat = routeMapSvg(SLUG, { fromDeg: 83, knots: 2.2 }), turned = routeMapSvg(SLUG, { fromDeg: 83, knots: 2.2, seaDeg: SEA });
+    const flat = artRouteSvg(SLUG, { fromDeg: 83, knots: 2.2 }), turned = artRouteSvg(SLUG, { fromDeg: 83, knots: 2.2, seaDeg: SEA });
     assert.notEqual(pointsOf(flat), pointsOf(turned));
     assert.match(pointsOf(flat), /^55\.0,112\.0 150\.0,88\.0/);
   });
@@ -191,7 +191,7 @@ test("the turned picture really is drawn turned, and the flat one as it was", ()
 
 test("with the page not moving, the arrows are drawn once, at the moment the card holds still at", () => {
   withPage({ requestAnimationFrame: undefined }, () => {
-    const svg = routeMapSvg(SLUG, { fromDeg: 83, knots: 2.2, seaDeg: SEA });
+    const svg = artRouteSvg(SLUG, { fromDeg: 83, knots: 2.2, seaDeg: SEA });
     const plan = arrowPlan(ART, 263, 2.2);
     arrowNodes(svg).forEach((n, i) => {
       const p = arrowPose(plan, plan.arrows[i], STILL_AT);
@@ -204,7 +204,7 @@ test("with the page not moving, the arrows are drawn once, at the moment the car
 test("the arrows move: each frame puts them somewhere new, and they keep moving", () => {
   const f = queue();
   withPage({ requestAnimationFrame: f.raf, matchMedia: () => ({ matches: false }) }, () => {
-    const svg = routeMapSvg(SLUG, { fromDeg: 83, knots: 2.2, seaDeg: SEA });
+    const svg = artRouteSvg(SLUG, { fromDeg: 83, knots: 2.2, seaDeg: SEA });
     const snap = () => arrowNodes(svg).map((n) => n.attrs.transform).join("|");
     const first = snap();
     f.run(0);
@@ -224,7 +224,7 @@ test("a stronger wind moves them faster", () => {
   const dist = (knots) => {
     const f = queue();
     return withPage({ requestAnimationFrame: f.raf, matchMedia: () => ({ matches: false }) }, () => {
-      const svg = routeMapSvg(SLUG, { fromDeg: 83, knots });
+      const svg = artRouteSvg(SLUG, { fromDeg: 83, knots });
       f.run(0); f.run(1000);
       const x1 = arrowNodes(svg).map((n) => Number(/translate\(([-\d.]+)/.exec(n.attrs.transform)[1]));
       return x1;
@@ -237,7 +237,7 @@ test("a stronger wind moves them faster", () => {
 test("it stops for good when the page draws something else in its place", () => {
   const f = queue();
   withPage({ requestAnimationFrame: f.raf, matchMedia: () => ({ matches: false }) }, () => {
-    const svg = routeMapSvg(SLUG, { fromDeg: 83, knots: 2.2 });
+    const svg = artRouteSvg(SLUG, { fromDeg: 83, knots: 2.2 });
     f.run(0);
     assert.equal(f.q.length, 1);
     svg.isConnected = false;
@@ -249,7 +249,7 @@ test("it stops for good when the page draws something else in its place", () => 
 test("a hidden pane costs nothing: nothing is moved while it cannot be seen, and it picks up when it can", () => {
   const f = queue();
   withPage({ requestAnimationFrame: f.raf, matchMedia: () => ({ matches: false }) }, () => {
-    const svg = routeMapSvg(SLUG, { fromDeg: 83, knots: 2.2 });
+    const svg = artRouteSvg(SLUG, { fromDeg: 83, knots: 2.2 });
     f.run(0);
     const before = arrowNodes(svg).map((n) => n.attrs.transform).join("|");
     svg.getClientRects = () => [];
@@ -266,7 +266,7 @@ test("a reader who asks for reduced motion, or a call that asks for no animation
   for (const [label, extra, opts] of [["reduced motion", { matchMedia: () => ({ matches: true }) }, {}], ["animate false", { matchMedia: () => ({ matches: false }) }, { animate: false }]]) {
     const f = queue();
     withPage({ requestAnimationFrame: f.raf, ...extra }, () => {
-      const svg = routeMapSvg(SLUG, { fromDeg: 83, knots: 2.2, ...opts });
+      const svg = artRouteSvg(SLUG, { fromDeg: 83, knots: 2.2, ...opts });
       assert.equal(f.q.length, 0, label);
       assert.ok(arrowNodes(svg).length > 20 && arrowNodes(svg).every((n) => n.attrs.transform), label);
     });
@@ -277,12 +277,12 @@ test("a calm, missing or unusable reading draws the picture with no arrows", () 
   for (const [label, opts] of [["calm", { fromDeg: 83, knots: 0.9 }], ["no speed", { fromDeg: 83 }], ["no direction", { knots: 3 }], ["NaN direction", { fromDeg: NaN, knots: 3 }], ["text speed", { fromDeg: 83, knots: "3" }], ["nothing", undefined]]) {
     const f = queue();
     withPage({ requestAnimationFrame: f.raf }, () => {
-      const svg = routeMapSvg(SLUG, opts);
+      const svg = artRouteSvg(SLUG, opts);
       assert.equal(arrowNodes(svg).length, 0, label);
       assert.equal(f.q.length, 0, label);
       assert.equal(all(svg, (x) => x.tag === "polygon").length, 3, label);
     });
   }
   const f = queue();
-  withPage({ requestAnimationFrame: f.raf }, () => assert.ok(arrowNodes(routeMapSvg(SLUG, { fromDeg: 83, knots: 1 })).length > 0));    // exactly one knot is not calm
+  withPage({ requestAnimationFrame: f.raf }, () => assert.ok(arrowNodes(artRouteSvg(SLUG, { fromDeg: 83, knots: 1 })).length > 0));    // exactly one knot is not calm
 });
