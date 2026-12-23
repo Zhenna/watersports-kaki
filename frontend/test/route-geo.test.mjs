@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { GEO_ROUTES, geoProjector, geoRouteSvg, isGeoRoute } from "../route-geo.js";
+import { GEO_ROUTES, demarcatedLabelAt, geoProjector, geoRouteSvg, isGeoRoute } from "../route-geo.js";
 import { WATER_ZONES } from "../water-zones.js";
 import { pointInPolygon, routeMapSvg } from "../route-maps.js";
 
@@ -78,4 +78,38 @@ test("no page, or no SVG, draws nothing", () => {
   assert.equal(geoRouteSvg("pulau-ubin-via-pulau-ketam", {}), null);
   globalThis.document = before;
   assert.equal(geoRouteSvg("not-a-route", {}), null);
+});
+
+test("the Demarcated area label sits clear of the route points and the route line on every map", () => withSvg(() => {
+  for (const slug of Object.keys(GEO_ROUTES)) {
+    const svg = geoRouteSvg(slug, { fromDeg: 90, knots: 8, animate: false });
+    const label = all(svg, (n) => n.tag === "text" && n.textContent === "Demarcated area")[0];
+    assert.ok(label, slug);
+    const lx = Number(label.attrs.x), ly = Number(label.attrs.y);
+    const points = all(svg, (n) => n.tag === "circle" && n.attrs["data-z"] === "point");
+    assert.ok(points.length >= 2, slug);
+    for (const p of points) {
+      const px = Number(p.attrs.cx), py = Number(p.attrs.cy);
+      const overlaps = Math.abs(px - lx) < 48 + 10 && py > ly - 12 - 10 && py < ly + 10;
+      assert.ok(!overlaps, `${slug}: label at ${lx},${ly} over a point at ${px},${py}`);
+    }
+    const pj = geoProjector(GEO_ROUTES[slug].frame);
+    const line = GEO_ROUTES[slug].line.map((p) => pj.at(p));
+    for (let i = 1; i < line.length; i++) for (let k = 0; k <= 20; k++) {
+      const x = line[i - 1][0] + ((line[i][0] - line[i - 1][0]) * k) / 20, y = line[i - 1][1] + ((line[i][1] - line[i - 1][1]) * k) / 20;
+      assert.ok(Math.abs(x - lx) > 48 || y < ly - 12 || y > ly + 3, `${slug}: route line through the label at ${x.toFixed(0)},${y.toFixed(0)}`);
+    }
+  }
+}));
+
+test("with a point in the way, the label moves along the beach; with no clear place it still shows", () => {
+  const pj = { w: 400, h: 300, at: ([y, x]) => [x, y] };
+  const beach = [[200, 40], [200, 120], [200, 200], [200, 280], [200, 360]];
+  assert.deepEqual(demarcatedLabelAt(beach, [], pj), { x: "200.0", y: "214.0" });
+  assert.deepEqual(demarcatedLabelAt(beach, [[200, 210]], pj), { x: "200.0", y: "176.0" });     // above the beach instead
+  const moved = demarcatedLabelAt(beach, [[200, 210], [200, 180]], pj);                          // both ways blocked: along it
+  assert.notEqual(moved.x, "200.0");
+  assert.deepEqual(demarcatedLabelAt(beach, [], pj, [[150, 205], [250, 205]]), { x: "200.0", y: "176.0" });   // off the route line too
+  const stuck = demarcatedLabelAt([[295, 200]], [[200, 280]], pj);
+  assert.deepEqual(stuck, { x: "200.0", y: "271.0" });
 });

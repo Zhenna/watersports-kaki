@@ -8,6 +8,7 @@
 // It makes no network requests. All state (the chosen day, the start time) is kept by the page and handed in.
 
 import { forecastDates, ratingView, weatherTitle } from "./lib.js";
+import { factsGroup } from "./outlook-card.js";
 import { isGeoRoute, routeMapSvg } from "./route-maps.js";
 import { OG_DESCRIPTION, OG_IMAGE_URL, OG_TITLE } from "./session-share.js";
 
@@ -92,10 +93,10 @@ export function closingNote(returnH, closing, windowHours) {
 export function routeFacts(route) {
   if (!route) return { facts: "", status: null };
   const facts = `${route.distance_km} km \u00b7 Allow about ${hoursWord(route.window_hours)}, depending on your group's pace \u00b7 Minimum ${route.min_paddlers} paddlers`;
-  const pending = route.status !== "verified", illustrative = route.geometry !== "verified";
+  const pending = route.status !== "verified", illustrative = route.geometry !== "verified" && !isGeoRoute(route.slug);
   let status = null;
   if (pending && illustrative) status = "Illustrative route \u00b7 Pending operator verification";
-  else if (pending) status = "Pending operator verification";
+  else if (pending) status = "Route pending operator verification";
   else if (illustrative) status = "Illustrative route";
   return { facts, status };
 }
@@ -228,7 +229,7 @@ export function legSummary(route, fromDeg, speed) {
     const d = ((((fromDeg - leg.heading_deg + 540) % 360) - 180) * Math.PI) / 180;
     return { leg, i, cos: Math.cos(d), sin: Math.sin(d), last: i === route.legs.length - 1 && route.legs.length > 1 };
   });
-  const name = (x) => `${x.leg.label} (${x.leg.name.toLowerCase()})`;
+  const name = (x) => `${x.leg.label} (${x.leg.name})`;                 // as written: place names keep their capitals
   const head = legs.filter((x) => x.cos >= HEAD_COS).sort((a, b) => b.cos - a.cos)[0];
   if (head) {
     const kn = knWhole([speed[0] * head.cos, hi * head.cos]);
@@ -276,6 +277,27 @@ export function windCaptionFor(w) {
   if (num(w.knots) === null) sub += " Speed unavailable, so no arrows.";
   else if (w.knots < 1) sub += " Calm, so no arrows.";
   return { main, sub };
+}
+
+// The small print about the wind and the map, as labelled rows for the Details fold: where the wind blows to, where the
+// direction and speed come from, what is measured on the route, and what the map is. why is the forecast's own caveat.
+export function routeFactRows(route, w) {
+  const to = (w.fromDeg + 180) % 360;
+  let blowing = `Toward ${compass16(to)} (${Math.round(to)}\u00b0)`;
+  if (num(w.knots) === null) blowing += ". Speed unavailable, so no arrows";
+  else if (w.knots < 1) blowing += ". Calm, so no arrows";
+  const wind = [["Blowing", blowing]];
+  if (w.forecast) wind.push(["Source", "One island-wide forecast for the day, not measured. Its direction is coarse (16 compass points)"]);
+  else {
+    if (w.directionStation) wind.push(["Direction", w.directionStation]);
+    wind.push(["Speed", w.stationCount > 1 ? `${w.stationCount} nearby stations` : "The nearest station"]);
+  }
+  const approx = route.geometry !== "verified" ? ". Leg headings are approximate until the route is verified" : "";
+  wind.push(["On the route", `Not measured: every leg uses the same reading${approx}`]);
+  const map = isGeoRoute(route.slug)
+    ? [["Use", "Approximate, not for navigation"], ["Sources", "Coast \u00a9 OpenStreetMap contributors \u00b7 zones simplified from PAssion Wave's demarcated area map"]]
+    : [["Use", "Conceptual illustration, not for navigation and not to scale"]];
+  return { wind, map };
 }
 
 // The one tag the hidden launch card carried: how the wind meets the shore at the launch. From the card's own direction state.
@@ -360,6 +382,9 @@ const BASE_RULES = `
 .wsk-ex-map svg{display:block;width:100%;height:auto;border-radius:12px;margin-top:8px}
 .wsk-ex-leg{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #edf1f7}
 .wsk-ex-leg:first-of-type{border-top:none}
+.wsk-ex-details{margin-top:14px;padding-top:10px;border-top:1px solid #e6ecf5}
+.wsk-ex-details>summary{cursor:pointer;font-size:.85rem;font-weight:600;color:#1565c0}
+.wsk-ex-details .facts{grid-template-columns:5.6rem 1fr}
 .wsk-ex-lt{flex:1;display:flex;flex-direction:column;font-size:.9rem;color:#0d2c5b}
 .wsk-ex-lt small{color:#5b6b86;font-size:.78rem}
 .wsk-ex-lr{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:.88rem;text-align:right;color:#0d2c5b}
@@ -436,10 +461,6 @@ function mapSection(route, w, title) {
   main.appendChild(el("span", null, cap.main));
   if (w.launchTag) main.appendChild(el("span", "wsk-ex-pill", w.launchTag));
   sec.appendChild(main);
-  sec.appendChild(el("p", "wsk-ex-small", cap.sub));
-  sec.appendChild(el("p", "wsk-ex-small", isGeoRoute(route.slug)
-    ? "Approximate, not for navigation. Coast © OpenStreetMap contributors; zones simplified from PAssion Wave's demarcated area map."
-    : "Conceptual illustration, not for navigation and not to scale."));
   const f = routeFacts(route);
   if (f.status) sec.appendChild(el("p", "wsk-ex-small", f.status));
   return sec;
@@ -467,9 +488,17 @@ function legsSection(route, fromDeg, speed, title, why) {
     }
     sec.appendChild(details);
   }
-  const approx = route.geometry !== "verified" ? " Leg headings are approximate until the route is verified." : "";
-  sec.appendChild(el("p", "wsk-ex-small", `${why} One reading for the whole route.${approx}`));
   return sec;
+}
+
+// The small print for the route cards, folded away: the wind and the map as labelled rows.
+function routeDetails(route, w) {
+  const rows = routeFactRows(route, w);
+  const details = el("details", "wsk-ex-legs wsk-ex-details");
+  details.appendChild(el("summary", null, "Details"));
+  for (const n of factsGroup("Wind", rows.wind)) details.appendChild(n);
+  for (const n of factsGroup("Map", rows.map)) details.appendChild(n);
+  return details;
 }
 
 // "Create a session": the box that opens an invitation to share. The time is the start the person set, not a choice.
@@ -714,6 +743,7 @@ export function createExpeditionView(host, h) {
       if (map) dyn.appendChild(map);
       const legs = knots < 1 ? null : legsSection(m.route, fromDeg, [lo, hi], "Forecast wind on the route", "From the day\u2019s forecast, whose direction is coarse (16 compass points).");
       if (legs) dyn.appendChild(legs);
+      if (map || legs) dyn.appendChild(routeDetails(m.route, { fromDeg, knots, low: lo, high: hi, forecast: true }));
     }
 
     const tide = section("Tide during your window");
@@ -785,6 +815,7 @@ export function createExpeditionNowView(before, after) {
       const calm = num(w.knots) !== null && w.knots < 1;
       const legs = calm ? null : legsSection(m.route, w.fromDeg, speed, "Wind on the route", "From the wind measured now.");
       if (legs) before.appendChild(legs);
+      if (map || legs) before.appendChild(routeDetails(m.route, { ...w, forecast: false }));
     } else {
       const sec = section("Route");
       sec.appendChild(el("p", "wsk-ex-small", "The route picture and the wind on the route appear when there is a current wind reading with a direction."));

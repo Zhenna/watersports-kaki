@@ -72,6 +72,36 @@ export function geoProjector(frame) {
 
 // The picture as an SVG element, or null when the route has none here or the page cannot draw SVG.
 //   fromDeg  where the wind blows from. knots  its speed. animate  false holds the arrows still.
+const LABEL_HALF_W = 48, LABEL_H = 12, POINT_R = 10;
+
+// Points every few pixels along a drawn line, so a label can keep off it.
+function alongLine(line) {
+  const out = [];
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1], [bx, by] = line[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 4));
+    for (let k = 0; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]);
+  }
+  return out;
+}
+
+// Where the "Demarcated area" label goes: x, y (the text baseline) on the beach, inside the frame and clear of the route
+// points (A, B ...) and the route line, and of the barrier too where there is room. Tries the middle of the beach first,
+// then places either side of it, below the beach and then above.
+export function demarcatedLabelAt(beachEdge, pointsXY, pj, lineXY = [], barriersXY = []) {
+  const n = beachEdge.length, mid = Math.floor(n / 2);
+  const order = [mid];
+  for (let k = 1; k < n; k++) { if (mid + k < n) order.push(mid + k); if (mid - k >= 0) order.push(mid - k); }
+  const route = alongLine(lineXY), barrier = barriersXY.flatMap(alongLine);
+  const off = (pts, x, y) => pts.every(([px, py]) => px < x - LABEL_HALF_W - 3 || px > x + LABEL_HALF_W + 3 || py < y - LABEL_H - 3 || py > y + 4);
+  const clear = (x, y) => x - LABEL_HALF_W >= 4 && x + LABEL_HALF_W <= pj.w - 4 && y - LABEL_H >= 4 && y <= pj.h - 6 &&
+    pointsXY.every(([px, py]) => px < x - LABEL_HALF_W - POINT_R - 2 || px > x + LABEL_HALF_W + POINT_R + 2 || py < y - LABEL_H - POINT_R - 2 || py > y + POINT_R + 2) &&
+    off(route, x, y);
+  const spots = order.flatMap((i) => { const [x, y] = pj.at(beachEdge[i]); return [[x, y + 14], [x, y - 24]]; });
+  const best = spots.find(([x, y]) => clear(x, y) && off(barrier, x, y)) || spots.find(([x, y]) => clear(x, y));
+  const [x, y] = best || spots.find(([, y]) => y <= pj.h - 6) || pj.at(beachEdge[mid]);
+  return { x: x.toFixed(1), y: y.toFixed(1) };
+}
+
 export function geoRouteSvg(slug, opts) {
   if (!isGeoRoute(slug) || typeof document === "undefined" || typeof document.createElementNS !== "function") return null;
   const r = GEO_ROUTES[slug];
@@ -106,11 +136,9 @@ export function geoRouteSvg(slug, opts) {
       const [x, y] = xy(gp);
       make("circle", { cx: x, cy: y, r: 5, fill: "#ffffff", stroke: C.barrier, "stroke-width": 2, "data-z": "gap" }, null, g);
     }
-    // the label sits on the beach, below the middle of the demarcated area
-    const mid = z.beachEdge[Math.floor(z.beachEdge.length / 2)];
-    const [lx, ly] = pj.at(mid);
-    const labelY = ly + 14 > pj.h - 6 ? ly - 24 : ly + 14;        // below the beach, or above it where the frame ends
-    make("text", { x: lx.toFixed(1), y: labelY.toFixed(1), "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: C.demarcatedLabel }, "Demarcated area", g);
+    // the label sits on the beach, below the middle of the demarcated area, or above it where the frame ends; if that puts it
+    // over a route point, it moves along the beach to the first place clear of the points
+    make("text", { ...demarcatedLabelAt(z.beachEdge, r.points.map((p) => pj.at([p[1], p[2]])), pj, r.line.map((p) => pj.at(p)), [z.barrierWest, z.barrier].filter(Boolean).map((b) => b.map((p) => pj.at(p)))), "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: C.demarcatedLabel }, "Demarcated area", g);
     for (const [name, lat, lon] of r.labels) {
       const [x, y] = xy([lat, lon]);
       make("text", { x, y, "text-anchor": "middle", "font-size": 12, "font-weight": 600, fill: C.label }, name, g);
