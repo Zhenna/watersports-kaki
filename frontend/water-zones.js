@@ -201,7 +201,7 @@ export function waterZonesSvg(spotSlug, activitySlug, level, opts) {
     if (typeof fromDeg === "number" && Number.isFinite(fromDeg) && typeof knots === "number" && Number.isFinite(knots) && knots >= 1) {
       const plan = arrowPlan({ viewBox: [pj.w, pj.h] }, norm(fromDeg + 180), knots);
       const nodes = plan.arrows.map(() => make("path", {
-        d: `M${-plan.len},0H0M-4,-3L0,0L-4,3`, fill: "none", stroke: C.arrow, "stroke-width": 1.3, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke",
+        d: `M${-plan.len},0H0M${-plan.head},${-0.75 * plan.head}L0,0L${-plan.head},${0.75 * plan.head}`, fill: "none", stroke: C.arrow, "stroke-width": 1.3, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke",
       }, null, flow));
       const draw = (sec) => plan.arrows.forEach((a, i) => {
         const p = arrowPose(plan, a, sec);
@@ -234,13 +234,16 @@ function el(tag, cls, text) {
   return e;
 }
 
-// The card into host: the tag, the picture, the heading, what to stay out of or how to get out, a legend and the credit.
-// Hides host and returns false when there is nothing to show.
-export function renderWaterZones(host, { spot, activity, level, wind }) {
-  if (!host) return false;
+const liveWind = (wind) => wind && wind.stale !== true && Number.isFinite(wind.from_deg) ? wind : null;
+
+// The card's pieces, or null when there is nothing to show: top is the tag and the picture, bottom is the heading,
+// what to stay out of or how to get out, a legend and the credit. The wind card can carry them (see app.js).
+export function waterZonesParts({ spot, activity, level, wind } = {}) {
   const mode = zoneMode(spot, activity, level);
-  const svg = mode ? waterZonesSvg(spot, activity, level, { fromDeg: wind && wind.from_deg, knots: wind && wind.knots, animate: true }) : null;
-  if (!mode || !svg) { host.replaceChildren(); host.hidden = true; return false; }
+  if (!mode) return null;
+  const w = liveWind(wind);
+  const svg = waterZonesSvg(spot, activity, level, { fromDeg: w && w.from_deg, knots: w && w.knots, animate: true });
+  if (!svg) return null;
   const m = MODES[mode];
   const wrap = el("div", "wz-map");
   wrap.appendChild(svg);
@@ -254,8 +257,18 @@ export function renderWaterZones(host, { spot, activity, level, wind }) {
     item.appendChild(el("span", null, label));
     legend.appendChild(item);
   }
-  host.replaceChildren(el("span", "wz-tag", wind && Number.isFinite(wind.from_deg) ? "Water zones, with the wind now" : "Water zones"),
-    wrap, el("h3", "wz-title", m.title), p, legend, el("p", "wz-credit", WATER_ZONES[spot].credit));
+  return {
+    top: [el("span", "wz-tag", w ? "Water zones, with the wind now" : "Water zones"), wrap],
+    bottom: [el("h3", "wz-title", m.title), p, legend, el("p", "wz-credit", WATER_ZONES[spot].credit)],
+  };
+}
+
+// The card on its own into host. Hides host and returns false when there is nothing to show.
+export function renderWaterZones(host, opts) {
+  if (!host) return false;
+  const parts = waterZonesParts(opts || {});
+  if (!parts) { host.replaceChildren(); host.hidden = true; return false; }
+  host.replaceChildren(...parts.top, ...parts.bottom);
   host.hidden = false;
   return true;
 }

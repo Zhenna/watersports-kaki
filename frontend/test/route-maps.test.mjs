@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { arrowLengthPx, arrowSpeedPx } from "../wind-diagram.js";
-import { LANE_GAP, PER_LANE, ROUTE_MAPS, STILL_AT, arrowPlan, arrowPose, bearing, orient, pointInPolygon, routeMapSvg, routePaths } from "../route-maps.js";
+import { REF_W, arrowField, arrowLengthPx, arrowSpeedPx } from "../wind-diagram.js";
+import { ROUTE_MAPS, STILL_AT, arrowPlan, arrowPose, bearing, orient, pointInPolygon, routeMapSvg, routePaths } from "../route-maps.js";
 
 const SLUG = "pulau-ubin-via-pulau-ketam";
 const ART = ROUTE_MAPS[SLUG];
@@ -28,11 +28,9 @@ test("a bearing is a compass bearing with north up the page", () => {
   for (const [q, want] of [[[0, -1], 0], [[1, 0], 90], [[0, 1], 180], [[-1, 0], 270], [[1, -1], 45]]) assert.ok(Math.abs(bearing([0, 0], q) - want) < 1e-9, String(want));
 });
 
-test("the lane spacing and arrows per lane are the wind direction card's own", () => {
-  const src = readFileSync(join(here, "..", "wind-diagram.js"), "utf8");
-  const m = /const LANE_GAP = (\d+), PER_LANE = (\d+);/.exec(src);
-  assert.ok(m, "wind-diagram.js no longer declares LANE_GAP and PER_LANE the way this test reads them");
-  assert.deepEqual([LANE_GAP, PER_LANE], [Number(m[1]), Number(m[2])]);
+test("the route map's arrows are the wind direction card's own field, scaled to the picture's width", () => {
+  const [w, h] = ART.viewBox;
+  assert.deepEqual(arrowPlan(ART, 200, 6), arrowField(w, h, 200, 6));
 });
 
 test("the flat picture is well formed: the route points are on the water and inside the frame", () => {
@@ -111,13 +109,13 @@ test("the route is one straight leg and two curves, as numbers a page can draw",
   for (const p of paths) for (const n of p.match(/-?[\d.]+/g)) assert.ok(Number.isFinite(Number(n)));
 });
 
-test("the arrow pool is the card's: lanes across the wind, three to a lane, their length and speed from the card's own rules", () => {
+test("the arrow pool: lanes across the wind, spaced by distance, length and speed from the card's rules, scaled to the picture", () => {
   const plan = arrowPlan(ART, 263, 2.2);
-  assert.equal(plan.len, arrowLengthPx(2.2));
-  assert.equal(plan.speed, arrowSpeedPx(2.2));
-  assert.equal(plan.arrows.length % PER_LANE, 0);
-  assert.ok(plan.arrows.length >= 20 * PER_LANE && plan.arrows.length <= 25 * PER_LANE, String(plan.arrows.length));   // a west-bound wind over 360 px of height
-  assert.ok(Math.abs(plan.arrows[PER_LANE].offset - plan.arrows[0].offset - LANE_GAP) < 1e-9);
+  const k = ART.viewBox[0] / REF_W;
+  assert.ok(Math.abs(plan.len - arrowLengthPx(2.2) * k) < 1e-9);
+  assert.ok(Math.abs(plan.speed - arrowSpeedPx(2.2) * k) < 1e-9);
+  assert.equal(plan.arrows.length % plan.perLane, 0);
+  assert.ok(Math.abs(plan.arrows[plan.perLane].offset - plan.arrows[0].offset - plan.gap) < 1e-9);
   assert.deepEqual([plan.cx, plan.cy], [273.5, 180]);
   assert.ok(arrowPlan(ART, 263, 8).speed > arrowPlan(ART, 263, 2).speed);          // stronger wind, faster arrows
   assert.ok(arrowPlan(ART, 263, 8).len > arrowPlan(ART, 263, 2).len);              // and longer

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { norm, compass, vec, angularSpread, diagramState, arrowSpeedPx, arrowLengthPx, createWindDiagram, shoreState, labelCorners, directionState } from "../wind-diagram.js";
+import { REF_W, arrowField, norm, compass, vec, angularSpread, diagramState, arrowSpeedPx, arrowLengthPx, createWindDiagram, shoreState, labelCorners, directionState } from "../wind-diagram.js";
 
 // Shape copied from a real /api/spots/<slug>/conditions response.
 const wind = (over = {}) => ({
@@ -236,4 +236,63 @@ test("offshore cautions travel with the direction card, cleaned", async () => {
   assert.deepEqual(cleanNotes(undefined), []);
   assert.deepEqual(diagramState(null, null, null, [ok]).notes, [ok]);
   assert.deepEqual(diagramState(null, null, null).notes, []);
+});
+
+test("how crowded the arrows look does not depend on the wind's direction", () => {
+  // arrows per unit of area, from the north (down the short side) and from the ENE (across the long side)
+  const density = (deg) => { const f = arrowField(480, 150, deg, 6); return f.arrows.length / ((f.cycle) * (f.arrows.length / f.perLane) * f.gap); };
+  const n = density(180), ene = density(246);
+  assert.ok(Math.abs(n - ene) / n < 0.25, `${n} vs ${ene}`);   // was three times as crowded from the north
+  const along = (deg) => { const f = arrowField(480, 150, deg, 6); return f.cycle / f.perLane; };
+  assert.ok(Math.abs(along(180) - along(246)) < 25, "about the same distance between arrows along a lane");
+});
+
+test("one reading looks the same on a 480-wide card and a 547-wide map shown at the same width", () => {
+  const a = arrowField(480, 150, 200, 9), b = arrowField(547, 360, 200, 9);
+  for (const key of ["len", "speed", "gap", "head"]) assert.ok(Math.abs(a[key] / 480 - b[key] / 547) < 1e-12, key);
+  assert.equal(REF_W, 480);
+});
+
+test("another card's picture and words can take the wind card's place, and come out again", () => {
+  class E {
+    constructor(t) { this.tagName = t; this.children = []; this.attrs = {}; this.style = {}; this.hidden = false; this._t = ""; this.className = ""; this.classList = { add() {} }; }
+    set textContent(v) { this._t = String(v); this.children = []; }
+    get textContent() { return this._t + this.children.map((c) => c.textContent).join(""); }
+    appendChild(c) { this.children.push(c); return c; }
+    append(...cs) { for (const c of cs) this.children.push(c); }
+    replaceChildren(...cs) { this.children = cs; this._t = ""; }
+    setAttribute(k, v) { this.attrs[k] = v; }
+    getAttribute(k) { return this.attrs[k]; }
+    addEventListener() {}
+  }
+  const before = { document: globalThis.document, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame };
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.document = { createElement: (t) => new E(t), createElementNS: (_n, t) => new E(t), addEventListener() {}, hidden: false };
+  globalThis.requestAnimationFrame = () => 0;
+  try {
+    const host = new E("section");
+    const d = createWindDiagram(host);
+    assert.equal(d.merge([new E("div")]), false, "nothing to merge into before the card is drawn");
+    assert.equal(d.update({ from_deg: 66, knots: 6, kmh: 11, stale: false, readings: [] }, null, null, []), true);
+    const all = (n, out = []) => { out.push(n); for (const c of n.children || []) all(c, out); return out; };
+    const arrowsNow = () => all(host).filter((n) => n.attrs && n.attrs.class === "wd-arrow").length;
+    assert.ok(arrowsNow() > 0);
+    const pic = new E("div"); pic.textContent = "ZONES PICTURE";
+    const words = new E("p"); words.textContent = "ZONES WORDS";
+    assert.equal(d.merge([pic], [words]), true);
+    const [tagrow, svg, top, live, bottom] = host.children;
+    assert.equal(tagrow.hidden, true);
+    assert.equal(tagrow.style.display, "none");
+    assert.equal(svg.style.display, "none");
+    assert.equal(top.textContent, "ZONES PICTURE");
+    assert.equal(bottom.textContent, "ZONES WORDS");
+    assert.match(live.textContent, /Wind from ENE \(66°\)/, "the wind's own words stay");
+    assert.equal(arrowsNow(), 0, "the hidden picture draws no arrows");
+    assert.equal(d.merge(null), false);
+    assert.equal(tagrow.hidden, false);
+    assert.equal(tagrow.style.display, "");
+    assert.equal(svg.style.display, "");
+    assert.equal(top.children.length + bottom.children.length, 0);
+    assert.ok(arrowsNow() > 0, "back to its own picture");
+  } finally { globalThis.document = before.document; globalThis.requestAnimationFrame = before.raf; globalThis.cancelAnimationFrame = before.caf; }
 });

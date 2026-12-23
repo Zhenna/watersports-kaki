@@ -8,7 +8,10 @@
 
 const NS = "http://www.w3.org/2000/svg";
 const W = 480, H = 150, CX = 240, CY = 80, R = 56;
-const LANE_GAP = 18, PER_LANE = 3;
+const LANE_GAP = 18, ARROW_SPACING = 100;
+// Arrow sizes are set for a picture REF_W units wide. A wider picture shown at the same width on the page scales them up
+// by its own width over REF_W, so one reading looks the same on every card: the same length, speed and spacing.
+export const REF_W = 480;
 const P16 = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
 
 export function norm(d) { return ((d % 360) + 360) % 360; }
@@ -31,6 +34,35 @@ export function angularSpread(degs) {
 
 export function arrowSpeedPx(knots) { return clamp(14 + knots * 4.5, 14, 110); }
 export function arrowLengthPx(knots) { return clamp(10 + knots * 1.8, 12, 34); }
+
+// The flowing arrows for a w by h picture: lanes LANE_GAP apart across the wind, and arrows ARROW_SPACING apart along
+// each lane, so how crowded they look does not depend on the wind's direction. Everything is scaled by w / REF_W.
+// Each arrow has an offset across the wind and a phase along its lane; arrowAt says where it is at a moment.
+export function arrowField(w, h, toDeg, knots) {
+  const k = w / REF_W;
+  const [dx, dy] = vec(toDeg), px = -dy, py = dx;
+  const alongExtent = Math.abs(dx) * w + Math.abs(dy) * h;
+  const perpExtent = Math.abs(px) * w + Math.abs(py) * h;
+  const gap = LANE_GAP * k;
+  const lanes = Math.ceil(perpExtent / gap) + 1;
+  const len = arrowLengthPx(knots) * k;
+  const cycle = alongExtent + 2 * len;
+  const perLane = Math.max(1, Math.round(cycle / (ARROW_SPACING * k)));
+  const arrows = [];
+  for (let i = 0; i < lanes; i++) {
+    // each lane is shifted by a different fraction of the spacing, so neighbouring lanes never line up into stripes
+    for (let j = 0; j < perLane; j++) arrows.push({ offset: (i - (lanes - 1) / 2) * gap, phase: (((i * 0.618) % 1) + j) / perLane });
+  }
+  return { toDeg, len, head: 4 * k, cycle, speed: arrowSpeedPx(knots) * k, gap, perLane, arrows, cx: w / 2, cy: h / 2 };
+}
+
+// Where one arrow of a field is, how it is turned and how faint it is, sec seconds in. It fades in, crosses and fades out.
+export function arrowAt(field, arrow, sec) {
+  const [dx, dy] = vec(field.toDeg), px = -dy, py = dx;
+  const f = ((sec * field.speed) / field.cycle + arrow.phase) % 1;
+  const s = (f - 0.5) * field.cycle;
+  return { x: field.cx + dx * s + px * arrow.offset, y: field.cy + dy * s + py * arrow.offset, rot: field.toDeg - 90, opacity: Math.sin(Math.PI * f) * 0.95 };
+}
 
 // Turns observations.wind into what the diagram should show.
 function windState(wind) {
@@ -199,7 +231,11 @@ function buildDiagram(host) {
   const live = htmlEl("div");
   live.setAttribute("aria-live", "polite");
   live.append(main, notesEl, details);
-  host.append(tagrow, svg, live);
+  // Another card's picture can take this card's place (merge): its top goes above the words and its bottom below,
+  // and this card's own tag and picture are hidden. The words, cautions and Details stay as they are.
+  const top = htmlEl("div", "wd-top"), bottom = htmlEl("div", "wd-bottom");
+  host.append(tagrow, svg, top, live, bottom);
+  let merged = false;
 
   let arrows = [];
   let current = null;
@@ -208,40 +244,19 @@ function buildDiagram(host) {
 
   function stop() { if (raf != null) cancelAnimationFrame(raf); raf = null; }
 
+  let field = null;
   function buildPool(toDeg, knots) {
     flow.replaceChildren();
-    const [dx, dy] = vec(toDeg);
-    const px = -dy, py = dx;
-    const alongExtent = Math.abs(dx) * W + Math.abs(dy) * H;
-    const perpExtent = Math.abs(px) * W + Math.abs(py) * H;
-    const lanes = Math.ceil(perpExtent / LANE_GAP) + 1;
-    const len = arrowLengthPx(knots);
-    const cycle = alongExtent + 2 * len;
-    arrows = [];
-    for (let i = 0; i < lanes; i++) {
-      for (let k = 0; k < PER_LANE; k++) {
-        const node = svgEl("path", { class: "wd-arrow", d: `M${-len},0H0M-4,-3L0,0L-4,3` }, flow);
-        arrows.push({
-          node, cycle,
-          offset: (i - (lanes - 1) / 2) * LANE_GAP,
-          phase: ((i * 0.37) % 1 + k / PER_LANE) % 1,
-        });
-      }
-    }
+    field = arrowField(W, H, toDeg, knots);
+    const { len, head: hd } = field;
+    arrows = field.arrows.map((a) => ({ ...a, node: svgEl("path", { class: "wd-arrow", d: `M${-len},0H0M${-hd},${-0.75 * hd}L0,0L${-hd},${0.75 * hd}` }, flow) }));
   }
 
   function frameAt(sec) {
-    const [dx, dy] = vec(current.toDeg);
-    const px = -dy, py = dx;
-    const speed = arrowSpeedPx(current.knots);
-    const rot = current.toDeg - 90;
     for (const a of arrows) {
-      const f = ((sec * speed) / a.cycle + a.phase) % 1;
-      const s = (f - 0.5) * a.cycle;
-      const x = CX + dx * s + px * a.offset;
-      const y = CY + dy * s + py * a.offset;
-      a.node.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot})`);
-      a.node.setAttribute("opacity", (Math.sin(Math.PI * f) * 0.95).toFixed(2));
+      const p = arrowAt(field, a, sec);
+      a.node.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${p.rot})`);
+      a.node.setAttribute("opacity", p.opacity.toFixed(2));
     }
   }
 
@@ -254,7 +269,7 @@ function buildDiagram(host) {
   function render() {
     stop();
     host.hidden = false;
-    const showArrows = current.status === "ok";
+    const showArrows = current.status === "ok" && !merged;
     const showDot = current.status === "ok" || current.status === "calm" || current.status === "no_speed";
     flow.replaceChildren();
     otherDots.replaceChildren();
@@ -325,6 +340,15 @@ function buildDiagram(host) {
     // cautions to show under the headline. Any may be missing.
     update(wind, launchPoint, direction, notes) { current = diagramState(wind, launchPoint, direction, notes); render(); },
     clear() { stop(); current = null; flow.replaceChildren(); scene.replaceChildren(); host.hidden = true; },
+    merge(topNodes, bottomNodes) {
+      merged = !!(topNodes && topNodes.length);
+      tagrow.hidden = merged;
+      tagrow.style.display = merged ? "none" : "";          // .tagrow sets display, which would beat hidden
+      svg.style.display = merged ? "none" : "";
+      top.replaceChildren(...(merged ? topNodes : []));
+      bottom.replaceChildren(...(merged && bottomNodes ? bottomNodes : []));
+      if (current) render();
+    },
     destroy() {
       stop();
       if (typeof document.removeEventListener === "function") document.removeEventListener("visibilitychange", onVisibility);
@@ -364,6 +388,12 @@ export function createWindDiagram(host) {
       try { d.update(wind, launchPoint, direction, notes); return true; } catch (err) { disable(err); return false; }
     },
     clear() { if (inner) { try { inner.clear(); } catch (err) { disable(err); } } },
+    // Put another card's picture (top) and words (bottom) in this card, or take them out again with nothing.
+    // true when they went in.
+    merge(topNodes, bottomNodes) {
+      if (!inner || off) return false;
+      try { inner.merge(topNodes, bottomNodes); return !!(topNodes && topNodes.length); } catch (err) { disable(err); return false; }
+    },
     destroy() { if (inner) { try { inner.destroy(); } catch (err) { /* already gone */ } } inner = null; },
   };
 }

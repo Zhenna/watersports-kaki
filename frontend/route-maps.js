@@ -19,14 +19,12 @@
 // The shapes are hand-drawn to show what a route looks like (an island, a beach, a loop), not where anything is. When the
 // route is confirmed, outlines from open map data, with the licence checked, would replace them.
 
-import { arrowLengthPx, arrowSpeedPx, norm, vec } from "./wind-diagram.js";
+import { arrowAt, arrowField, norm, vec } from "./wind-diagram.js";
 
 const SEA = "#e3f2fd", ISLAND = "#d9efd6", ISLAND_EDGE = "#7cae86", COAST = "#f6ead2";
 const ROUTE = "#1565c0", ARROW = "#2a6fdb", LABEL = "#5b6b86", INK = "#0d2c5b";
 
-// The wind direction card's own lane spacing and arrows per lane (LANE_GAP and PER_LANE in wind-diagram.js). They are not
-// exported there, so they are repeated here, and a test fails if they ever stop matching.
-export const LANE_GAP = 18, PER_LANE = 3;
+// The arrows are the wind direction card's own (arrowField in wind-diagram.js), scaled to this picture's width.
 export const STILL_AT = 0.35;      // the moment the card holds still at for reduced motion
 const MARGIN = 26;                 // how far in from the frame the islands, points and names stay
 
@@ -222,25 +220,11 @@ export function routePaths(o) {
 // starts in its lane. Copies the wind direction card's pool, over this picture's size.
 export function arrowPlan(art, toDeg, knots) {
   const [w, h] = art.viewBox;
-  const [dx, dy] = vec(toDeg), px = -dy, py = dx;
-  const alongExtent = Math.abs(dx) * w + Math.abs(dy) * h;
-  const perpExtent = Math.abs(px) * w + Math.abs(py) * h;
-  const lanes = Math.ceil(perpExtent / LANE_GAP) + 1;
-  const len = arrowLengthPx(knots);
-  const arrows = [];
-  for (let i = 0; i < lanes; i++) {
-    for (let k = 0; k < PER_LANE; k++) arrows.push({ offset: (i - (lanes - 1) / 2) * LANE_GAP, phase: (((i * 0.37) % 1) + k / PER_LANE) % 1 });
-  }
-  return { toDeg, len, cycle: alongExtent + 2 * len, speed: arrowSpeedPx(knots), arrows, cx: w / 2, cy: h / 2 };
+  return arrowField(w, h, toDeg, knots);
 }
 
 // Where one arrow is, how it is turned and how faint it is, sec seconds in. It fades in, crosses the picture and fades out.
-export function arrowPose(plan, arrow, sec) {
-  const [dx, dy] = vec(plan.toDeg), px = -dy, py = dx;
-  const f = ((sec * plan.speed) / plan.cycle + arrow.phase) % 1;
-  const s = (f - 0.5) * plan.cycle;
-  return { x: plan.cx + dx * s + px * arrow.offset, y: plan.cy + dy * s + py * arrow.offset, rot: plan.toDeg - 90, opacity: Math.sin(Math.PI * f) * 0.95 };
-}
+export function arrowPose(plan, arrow, sec) { return arrowAt(plan, arrow, sec); }
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -289,7 +273,7 @@ export function routeMapSvg(slug, opts) {
     if (typeof fromDeg === "number" && Number.isFinite(fromDeg) && typeof knots === "number" && Number.isFinite(knots) && knots >= 1) {
       const plan = arrowPlan(art, norm(fromDeg + 180), knots);
       const nodes = plan.arrows.map(() => make("path", {
-        d: `M${-plan.len},0H0M-4,-3L0,0L-4,3`, fill: "none", stroke: ARROW, "stroke-width": 1.3, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke",
+        d: `M${-plan.len},0H0M${-plan.head},${-0.75 * plan.head}L0,0L${-plan.head},${0.75 * plan.head}`, fill: "none", stroke: ARROW, "stroke-width": 1.3, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke",
       }, null, flow));
       const draw = (sec) => plan.arrows.forEach((a, i) => {
         const p = arrowPose(plan, a, sec);
