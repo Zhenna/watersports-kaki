@@ -144,3 +144,50 @@ test("two pictures on one page never share a clip or hatching id", () => withDom
   assert.equal(a.length, 2);
   assert.equal(a.filter((x) => b.includes(x)).length, 0);
 }));
+
+const BR = "bedok-reservoir-car-park-a";
+
+test("Bedok Reservoir: no cert gets the no-cert zone, every star level the certified area, nothing else has a rule", () => {
+  assert.equal(zoneMode(BR, "kayak", "no_cert"), "noCert");
+  for (const lv of ["star_1", "star_2", "star_3_plus"]) assert.equal(zoneMode(BR, "kayak", lv), "certified", lv);
+  assert.equal(zoneMode(BR, "kayak", "made_up"), null);
+  assert.equal(zoneMode(BR, "dragon_boat", "anything"), null, "the race course waits until dragon boat is an activity here");
+});
+
+test("Bedok Reservoir: the zones lie on the water and the launch is the owner's pin", () => {
+  const z = WATER_ZONES[BR];
+  const inside = (poly, [lat, lng]) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [yi, xi] = poly[i], [yj, xj] = poly[j];
+      if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const centre = (poly) => poly.reduce(([a, b], [y, x]) => [a + y / poly.length, b + x / poly.length], [0, 0]);
+  for (const k of ["noCert", "certified"]) assert.ok(inside(z.water, centre(z.zones[k])), `${k} is on the water`);
+  // the race course: both short ends on the water
+  assert.ok(inside(z.water, [(z.zones.raceCourse[1][0] + z.zones.raceCourse[2][0]) / 2, (z.zones.raceCourse[1][1] + z.zones.raceCourse[2][1]) / 2]));
+  assert.deepEqual(z.marks[0].slice(0, 3), ["Launch", 1.340761, 103.932776]);
+  // PAssion Wave is at the east end: the water runs west from the launch
+  assert.ok(Math.max(...z.water.map((p) => p[1])) < 103.9332 && Math.min(...z.water.map((p) => p[1])) < 103.922);
+});
+
+test("Bedok Reservoir: the card shows the zone, restricted water, landmarks and its own wording and credit", () => withDom(() => {
+  const host = new El("section");
+  assert.equal(renderWaterZones(host, { spot: BR, activity: "kayak", level: "no_cert", wind: { from_deg: 60, knots: 6 } }), true);
+  const t = host.textContent;
+  assert.match(t, /Stay inside the no-cert zone/);
+  assert.match(t, /rented sit-on-top kayak/);
+  assert.match(t, /No-cert zone/);
+  assert.match(t, /Launch.*Boat Shed.*Canoe Polo Court/s);
+  assert.match(t, /Zones simplified from PAssion Wave's Bedok Reservoir paddling map\. Not for navigation\./);
+  assert.doesNotMatch(t, /Pasir Ris|barrier|Gap/);
+  const svg = waterZonesSvg(BR, "kayak", "star_1", { animate: false });
+  assert.equal(tagged(svg, "closed").length, 1);
+  assert.equal(tagged(svg, "zone").length, 1);
+  assert.equal(tagged(svg, "mark").length, 3);
+  renderWaterZones(host, { spot: BR, activity: "kayak", level: "star_2" });
+  assert.match(host.textContent, /Stay inside the certified area/);
+  assert.match(host.textContent, /Supervised groups use this area too/);
+}));

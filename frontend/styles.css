@@ -247,3 +247,5 @@ dialog.sheet input.field{width:100%;box-sizing:border-box;min-height:48px;margin
 .wz-sw-crossing{height:0;border-top:3px dashed #2e9d57;border-radius:0}
 .wz-sw-restricted{background:repeating-linear-gradient(45deg,#f3d9ec 0 3px,#c77db3 3px 5px)}
 .wz-credit{margin:.6rem 0 0;font-size:.72rem;color:var(--mist)}
+.wz-sw-zone{background:#7cc4ef;border:1px dashed #1565c0}.wz-sw-closed{background:#b9c4d4}
+.wz-sw-marks{width:9px;height:9px;border-radius:50%;background:#0d2c5b}
