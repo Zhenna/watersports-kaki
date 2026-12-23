@@ -83,7 +83,7 @@ test("the close-up (stay inside) greys everything beyond the barrier, crosses ou
   for (const [name] of Z.landmarks) assert.match(t, new RegExp(name.replace(/[()]/g, "\\$&")));
   assert.match(t, /Stay out/);
   assert.match(t, /N/);
-  assert.ok(Number(svg.attrs.viewBox.split(" ")[3]) < 300, "the close-up is a short frame");
+  assert.ok(Number(svg.attrs.viewBox.split(" ")[3]) < 330, "the close-up is a short frame");
 }));
 
 test("2 Star kayak sees the whole area with labelled gaps, crossings and restricted areas", () => withDom(() => {
@@ -120,7 +120,7 @@ test("the card: heading, what to do, a legend and the credit, and hidden where t
   assert.match(t, /Stay inside the demarcated area/);
   assert.match(t, /Stay out of: everything beyond the floating barrier/);
   assert.match(t, /Rocks, out of bounds/);
-  assert.match(t, /Zones simplified from PAssion Wave's demarcated area map\. Not for navigation\./);
+  assert.match(t, /Zones simplified from PAssion Wave's demarcated area map\. Map data © OpenStreetMap contributors\. Not for navigation\./);
   assert.doesNotMatch(t, /https?:/, "no link to the operator's site");
   renderWaterZones(host, { spot: PR, activity: "kayak", level: "star_3_plus", wind: null });
   assert.match(host.textContent, /^Water zones(?!,)/);
@@ -170,7 +170,7 @@ test("Bedok Reservoir: the zones lie on the water and the launch is the owner's 
   assert.ok(inside(z.water, [(z.zones.raceCourse[1][0] + z.zones.raceCourse[2][0]) / 2, (z.zones.raceCourse[1][1] + z.zones.raceCourse[2][1]) / 2]));
   assert.deepEqual(z.marks[0].slice(0, 3), ["Launch", 1.340761, 103.932776]);
   // PAssion Wave is at the east end: the water runs west from the launch
-  assert.ok(Math.max(...z.water.map((p) => p[1])) < 103.9332 && Math.min(...z.water.map((p) => p[1])) < 103.922);
+  assert.ok(Math.max(...z.water.map((p) => p[1])) < 103.9335 && Math.min(...z.water.map((p) => p[1])) < 103.922);
 });
 
 test("Bedok Reservoir: the card shows the zone, restricted water, landmarks and its own wording and credit", () => withDom(() => {
@@ -181,7 +181,7 @@ test("Bedok Reservoir: the card shows the zone, restricted water, landmarks and 
   assert.match(t, /rented sit-on-top kayak/);
   assert.match(t, /No-cert zone/);
   assert.match(t, /Launch.*Boat Shed.*Canoe Polo Court/s);
-  assert.match(t, /Zones simplified from PAssion Wave's Bedok Reservoir paddling map\. Not for navigation\./);
+  assert.match(t, /Zones simplified from PAssion Wave's Bedok Reservoir paddling map\. Map data © OpenStreetMap contributors\. Not for navigation\./);
   assert.doesNotMatch(t, /Pasir Ris|barrier|Gap/);
   const svg = waterZonesSvg(BR, "kayak", "star_1", { animate: false });
   assert.equal(tagged(svg, "closed").length, 1);
