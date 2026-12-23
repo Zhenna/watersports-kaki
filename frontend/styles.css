@@ -167,6 +167,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{
 .ol-src{margin-top:.6rem;font-size:.74rem;color:var(--mist)}
 .ol-alerts{display:flex;flex-direction:column;gap:.7rem;margin-top:.9rem}
 .ol-alerts:empty{display:none}
+.grid .ol-alerts{margin-top:0}
 .ol-alert{padding:.8rem 1rem;border-radius:14px;background:#FFF4DB;border:1px solid #E0A100;border-left:6px solid #D98E04;color:#4A3000}
 .ol-alert .small{color:#6B4A00}
 .ol-alert-title{font-weight:700;font-size:.92rem}

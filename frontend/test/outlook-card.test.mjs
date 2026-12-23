@@ -688,7 +688,7 @@ test("index.html has the alerts element and preloads the new file", () => {
   const html = read("../index.html");
   assert.match(html, /<div id="outlook-alerts" class="ol-alerts"><\/div>/);
   assert.match(html, /<link rel="modulepreload" href="outlook-card\.js">/);
-  assert.ok(html.indexOf('id="lightning-panel"') < html.indexOf('id="outlook-alerts"') && html.indexOf('id="outlook-alerts"') < html.indexOf('id="wind-diagram-panel"'), "the alerts sit under the two cards");
+  assert.ok(html.indexOf('id="wind-panel"') < html.indexOf('id="outlook-alerts"') && html.indexOf('id="outlook-alerts"') < html.indexOf('id="lightning-panel"'), "the alerts sit right under the Wind card, before Lightning");
 });
 
 test("every class the outlook code creates is styled, and nothing it styles clashes with the old names", () => {

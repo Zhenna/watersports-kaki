@@ -500,7 +500,7 @@ export function aboutElements(model) {
   return model && model.about ? model.about.map((l) => el("p", "small", l)) : [];
 }
 
-// The full-width alerts under the two cards. Clears the host first, so a refresh never stacks them.
+// The alerts under the Wind card (they are about the wind). Clears the host first, so a refresh never stacks them.
 export function renderOutlookAlerts(host, model) {
   if (!host) return;
   host.replaceChildren();
