@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { MODES, WATER_ZONES, outsideShape, projector, renderWaterZones, waterZonesSvg, zoneMode } from "../water-zones.js";
+
+const PR = "pasir-ris-beach-carpark-e";
+const Z = WATER_ZONES[PR];
+
+class El {
+  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.className = ""; this._text = ""; this.hidden = false; }
+  set textContent(t) { this._text = String(t); this.children = []; }
+  get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
+  appendChild(c) { this.children.push(c); return c; }
+  replaceChildren(...cs) { this.children = cs; this._text = ""; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  getAttribute(k) { return this.attrs[k]; }
+}
+function withDom(fn) {
+  const before = globalThis.document;
+  globalThis.document = { createElement: (t) => new El(t), createElementNS: (_ns, t) => new El(t) };
+  try { return fn(); } finally { globalThis.document = before; }
+}
+const all = (n, out = []) => { out.push(n); for (const c of n.children || []) all(c, out); return out; };
+const tagged = (svg, z) => all(svg).filter((n) => n.attrs && n.attrs["data-z"] === z);
+
+test("each activity and level at Pasir Ris gets the agreed mode", () => {
+  assert.equal(zoneMode(PR, "kayak", "no_cert"), "inside");
+  assert.equal(zoneMode(PR, "kayak", "star_1"), "inside");
+  assert.equal(zoneMode(PR, "kayak", "star_2"), "beyond");
+  assert.equal(zoneMode(PR, "kayak", "star_3_plus"), "beyond");
+  for (const lv of ["beginner", "intermediate", "advanced", "anything"]) assert.equal(zoneMode(PR, "sup", lv), "inside", lv);
+  for (const lv of ["dinghy_1", "dinghy_2", "anything"]) assert.equal(zoneMode(PR, "sailing", lv), "sail", lv);
+});
+
+test("no zones where there is no rule: another spot, another activity or an unknown kayak level", () => {
+  assert.equal(zoneMode("sembawang-jalan-mempurong", "kayak", "star_1"), null);
+  assert.equal(zoneMode(PR, "windsurf", "beginner"), null);
+  assert.equal(zoneMode(PR, "kayak", "made_up"), null);
+  assert.equal(zoneMode(undefined, undefined, undefined), null);
+  assert.equal(zoneMode(PR, "constructor", "x"), null);
+});
+
+test("the projection puts north up and the frame's corners at the picture's corners", () => {
+  const pj = projector(Z.frames.area);
+  assert.equal(pj.w, 547);
+  const [x0, y0] = pj.at([Z.frames.area.north, Z.frames.area.west]);
+  const [x1, y1] = pj.at([Z.frames.area.south, Z.frames.area.east]);
+  assert.ok(Math.abs(x0) < 1e-9 && Math.abs(y0) < 1e-9);
+  assert.ok(Math.abs(x1 - pj.w) < 1e-6 && Math.abs(y1 - pj.h) < 1);
+  const [, yn] = pj.at([1.40, 103.95]), [, ys] = pj.at([1.39, 103.95]);
+  assert.ok(yn < ys, "further north is higher up the page");
+});
+
+test("the zones are where the official map puts them", () => {
+  const within = (f, [lat, lon]) => lat < f.north && lat > f.south && lon > f.west && lon < f.east;
+  for (const p of [...Z.barrier, ...Z.beachEdge, ...Z.gaps]) assert.ok(within(Z.frames.beach, p), `close-up frame misses ${p}`);
+  for (const [name, lat, lon] of Z.landmarks) assert.ok(within(Z.frames.beach, [lat, lon]), name);
+  // every barrier point is on the sea side of the beach edge (further north at the same longitude)
+  const edgeAt = (lon) => {
+    const e = Z.beachEdge.slice().sort((a, b) => a[1] - b[1]);
+    for (let i = 1; i < e.length; i++) if (lon <= e[i][1]) { const t = (lon - e[i - 1][1]) / (e[i][1] - e[i - 1][1]); return e[i - 1][0] + t * (e[i][0] - e[i - 1][0]); }
+    return e[e.length - 1][0];
+  };
+  for (const [lat, lon] of Z.barrier) assert.ok(lat > edgeAt(lon), `barrier point ${lat},${lon} is not offshore`);
+  // the gaps sit on the barrier, a little west and at the east end
+  assert.equal(Z.gaps.length, 2);
+  assert.ok(Z.gaps[0][1] < 103.945 && Z.gaps[1][1] > 103.96);
+  // the stay-out shape starts and ends beyond the frame, on the barrier's line
+  const out = outsideShape(Z.barrier);
+  assert.ok(out[0][1] < Z.frames.beach.west && out[1][1] > Z.frames.beach.east);
+});
+
+test("the close-up (stay inside) greys everything beyond the barrier, crosses out the gaps and shows rocks and landmarks", () => withDom(() => {
+  const svg = waterZonesSvg(PR, "kayak", "star_1", { fromDeg: 56, knots: 6.5, animate: false });
+  assert.ok(svg);
+  assert.equal(tagged(svg, "out").length, 1);
+  assert.equal(tagged(svg, "gap").length, 2);
+  assert.equal(tagged(svg, "gap")[0].tagName, "path", "a cross, not a circle");
+  assert.equal(tagged(svg, "rocks").length, 2);
+  assert.equal(tagged(svg, "sailing").length, 0);
+  assert.equal(tagged(svg, "crossing").length, 0);
+  const t = svg.textContent;
+  for (const [name] of Z.landmarks) assert.match(t, new RegExp(name.replace(/[()]/g, "\\$&")));
+  assert.match(t, /Stay out/);
+  assert.match(t, /N/);
+  assert.ok(Number(svg.attrs.viewBox.split(" ")[3]) < 300, "the close-up is a short frame");
+}));
+
+test("2 Star kayak sees the whole area with labelled gaps, crossings and restricted areas", () => withDom(() => {
+  const svg = waterZonesSvg(PR, "kayak", "star_2", { fromDeg: 56, knots: 6.5, animate: false });
+  assert.equal(tagged(svg, "out").length, 0);
+  assert.equal(tagged(svg, "gap").filter((n) => n.tagName === "circle").length, 2);
+  assert.equal(tagged(svg, "crossing").length, 3);
+  assert.equal(tagged(svg, "restricted").length, 3);
+  assert.equal(tagged(svg, "sailing").length, 1);
+  assert.match(svg.textContent, /Gap/);
+  assert.match(svg.textContent, /Pulau Ubin/);
+}));
+
+test("sailing picks out the sailing zone and shows no kayak crossings", () => withDom(() => {
+  const svg = waterZonesSvg(PR, "sailing", "dinghy_1", { fromDeg: 56, knots: 6.5, animate: false });
+  assert.equal(tagged(svg, "sailing")[0].attrs.stroke, "#4a5fc1");
+  assert.equal(tagged(svg, "crossing").length, 0);
+  assert.match(svg.textContent, /Sail here/);
+}));
+
+test("no wind, or under a knot, draws no arrows but still draws the zones", () => withDom(() => {
+  const arrows = (svg) => all(svg).filter((n) => n.attrs && typeof n.attrs.d === "string" && n.attrs.d.startsWith("M-") && n.attrs.transform).length;
+  assert.ok(arrows(waterZonesSvg(PR, "sup", "beginner", { fromDeg: 56, knots: 6.5, animate: false })) > 0);
+  assert.equal(arrows(waterZonesSvg(PR, "sup", "beginner", { fromDeg: null, knots: 6.5, animate: false })), 0);
+  assert.equal(arrows(waterZonesSvg(PR, "sup", "beginner", { fromDeg: 56, knots: 0.4, animate: false })), 0);
+}));
+
+test("the card: heading, what to do, a legend and the credit, and hidden where there is nothing to show", () => withDom(() => {
+  const host = new El("section");
+  assert.equal(renderWaterZones(host, { spot: PR, activity: "kayak", level: "no_cert", wind: { from_deg: 56, knots: 6 } }), true);
+  assert.equal(host.hidden, false);
+  const t = host.textContent;
+  assert.match(t, /Water zones, with the wind now/);
+  assert.match(t, /Stay inside the demarcated area/);
+  assert.match(t, /Stay out of: everything beyond the floating barrier/);
+  assert.match(t, /Rocks, out of bounds/);
+  assert.match(t, /Zones simplified from PAssion Wave's demarcated area map\. Not for navigation\./);
+  assert.doesNotMatch(t, /https?:/, "no link to the operator's site");
+  renderWaterZones(host, { spot: PR, activity: "kayak", level: "star_3_plus", wind: null });
+  assert.match(host.textContent, /^Water zones(?!,)/);
+  assert.match(host.textContent, /You may go beyond the barrier/);
+  assert.match(host.textContent, /Way out: only through a gap/);
+  assert.equal(renderWaterZones(host, {}), false);
+  assert.equal(host.hidden, true);
+  assert.equal(host.children.length, 0);
+  assert.equal(renderWaterZones(host, { spot: PR, activity: "windsurf", level: "beginner" }), false);
+}));
+
+test("every mode has a title, a lead, text and a legend", () => {
+  for (const [k, m] of Object.entries(MODES)) {
+    assert.ok(m.title && m.lead && m.text && m.legend.length >= 4, k);
+  }
+});
+
+test("two pictures on one page never share a clip or hatching id", () => withDom(() => {
+  const ids = (svg) => all(svg).filter((n) => n.attrs && n.attrs.id).map((n) => n.attrs.id);
+  const a = ids(waterZonesSvg(PR, "kayak", "star_2", { animate: false })), b = ids(waterZonesSvg(PR, "kayak", "star_2", { animate: false }));
+  assert.equal(a.length, 2);
+  assert.equal(a.filter((x) => b.includes(x)).length, 0);
+}));

@@ -19,6 +19,7 @@ import {
   thunderCounted, windowKey,
 } from "./expedition.js";
 import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./session-share.js";
+import { renderWaterZones } from "./water-zones.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
 const $ = (id) => document.getElementById(id);
@@ -222,6 +223,7 @@ function clearNow() {
   $("lightning-panel").className = "card";
   renderOutlookAlerts($("outlook-alerts"), null);
   windDiagram.clear();
+  renderWaterZones($("water-zones-panel"), {});
   tideCard.clear();
   state.nowWind = null;
   state.nowDirection = null;
@@ -894,6 +896,9 @@ async function loadConditions() {
     renderNow(view, { activityName: state.activity.name, spotName: state.spot.name, outlook: payload.outlook, directionCard });
     showSpotNote();
     const obs = payload.observations || {};
+    // Water zones go with a recreational trip only: an expedition shows its route map instead.
+    renderWaterZones($("water-zones-panel"), isExpedition() ? {}
+      : { spot: state.spot.slug, activity: state.activity.slug, level: state.level, wind: obs.wind || null });
     if (spotShowsTide() || isExpedition()) tideCard.update("tide" in obs ? obs.tide : undefined, obs.tide_message, payload.generated_at);
     else { tideCard.clear(); $("tide-panel").hidden = true; }
     state.nowWind = obs.wind || null;
