@@ -65,7 +65,9 @@ class SessionMember(Base):
     sit_on_top_ok   = Column(Boolean, nullable=True)
     level_stated_at = Column(DateTime(timezone=True), nullable=True)
     is_lead         = Column(Boolean, nullable=False, default=False)
+    is_sweep        = Column(Boolean, nullable=False, default=False)      # expeditions; never the Lead
     checks_with_operator = Column(Boolean, nullable=False, default=False)
+    up_for_food     = Column(Boolean, nullable=False, default=False)      # members see only the count
     join_route      = Column(String(20), nullable=False, default="listing")
     invited_by      = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     joined_at       = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

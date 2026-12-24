@@ -32,6 +32,28 @@ LEVEL_NAMES = {"no_cert": "No cert", "star_1": "1 Star", "star_2": "2 Star", "st
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 JOIN_ROUTES = ("organiser", "listing", "link", "code", "past_kaki_invite")
 
+# What "enough ... for everyone" means for each sport, in "Check with the operator" and the size note.
+EQUIPMENT = {
+    "kayak": "kayaks",
+    "sup": "boards",
+    "windsurf": "boards and sails in the right sizes",
+    "kitesurfing": "kites and boards in the right sizes",
+    "foil": "wings and boards in the right sizes",
+    "sailing": "boats",
+    "wakeboard": "time on the boat or cable",
+    "wakesurf": "time on the boat",
+}
+
+
+def equipment(sport):
+    return EQUIPMENT.get(sport, "equipment")
+
+
+def operator_check(sport):
+    """The words of the Check with the operator role, for this sport."""
+    return (f"Before the day, checks the operator is open, has enough {equipment(sport)} for everyone, "
+            "and lets each member pay for themselves. Please don't pay for others.")
+
 
 class Refused(Exception):
     """An action that isn't allowed. The message is the reason, for the log; screens show their own wording."""
@@ -72,7 +94,9 @@ class Member:
     level: str | None = None             # expedition: the level ticked; recreational: their level if not sit-on-top
     sit_on_top_ok: bool | None = None
     lead: bool = False
+    sweep: bool = False
     checks_with_operator: bool = False
+    up_for_food: bool = False
     route: str = "listing"               # listing, link, code, past_kaki_invite
     checked_in: bool = False
 
@@ -428,13 +452,13 @@ class Session:
             if not self.locked_at:
                 self.say(when, f"{who} (organiser): I'm out before anyone is going → cancels the session")
                 return self._cancel(when, who)
-            m.state, m.lead, m.checks_with_operator = "out", False, False
+            m.state, m.lead, m.sweep, m.checks_with_operator = "out", False, False, False
             self.organiser_out = True
             self.say(when, f"{who} (organiser): I'm out → the group carries on without an organiser")
             self.after_loss(when)
             return
         was_lead = m.lead
-        m.state, m.lead, m.checks_with_operator = "out", False, False
+        m.state, m.lead, m.sweep, m.checks_with_operator = "out", False, False, False
         self.say(when, f"{who}: I'm out{' (was the Lead)' if was_lead else ''}")
         self.lost_lead(when, was_lead)
         self.after_loss(when)
@@ -446,7 +470,7 @@ class Session:
         m = self.members.get(who)
         if not m or not m.active: raise Refused("not in the session")
         was_lead = m.lead
-        m.state, m.lead, m.checks_with_operator = "left", False, False
+        m.state, m.lead, m.sweep, m.checks_with_operator = "left", False, False, False
         self.say(when, f"{who} leaves{' (was the Lead)' if was_lead else ''}")
         self.lost_lead(when, was_lead)
         self.after_loss(when)
@@ -472,7 +496,11 @@ class Session:
         for o in self.members.values():
             o.lead = False
         m.lead = True
-        self.say(when, f"{who}: I'll lead")
+        note = ""
+        if m.sweep:
+            m.sweep = False
+            note = " (no longer Sweep: the Lead and the Sweep are different people)"
+        self.say(when, f"{who}: I'll lead{note}")
         self.announce_formed(when)
         if self.cutoff_done and self.formed():
             self.say(when, "Requirements met again")
@@ -484,6 +512,34 @@ class Session:
             o.checks_with_operator = False
         m.checks_with_operator = True
         self.say(when, f"{who}: I'll check with the operator")
+
+    def _sweep(self, when, who):
+        """Optional, expeditions only: paddles at the back. A member who is going, never the Lead."""
+        if self.kind != "expedition": raise Refused("Sweep is for expeditions")
+        if self.stage != "open": raise Refused("session closed")
+        m = self.members.get(who)
+        if not m or m.state != "going": raise Refused("only a member who is going can sweep")
+        if m.lead: raise Refused("the Lead can't also be the Sweep")
+        for o in self.members.values():
+            o.sweep = False
+        m.sweep = True
+        self.say(when, f"{who}: I'll sweep")
+
+    def _step_down(self, when, who, role):
+        m = self.members.get(who)
+        attr = {"lead": "lead", "sweep": "sweep", "operator": "checks_with_operator"}[role]
+        if not m or not getattr(m, attr): raise Refused(f"not the {role}")
+        setattr(m, attr, False)
+        self.say(when, f"{who} steps down as {role}")
+        if role == "lead":
+            self.lost_lead(when, True)
+
+    def _food(self, when, who, on=True):
+        """Up for food or drinks after. Members see only the count."""
+        m = self.members.get(who)
+        if not m or not m.active: raise Refused("not in the session")
+        m.up_for_food = on
+        self.say(when, f"{who} {'is' if on else 'is no longer'} up for food after")
 
     def _guide_booked(self, when, who):
         if not self.is_organiser(who): raise Refused("only the organiser")
@@ -572,5 +628,13 @@ class Session:
         bits.append(f"{g['woman']} female, {g['man']} male, {g['']} not specified")
         bits.append(" · ".join(f"{k}: {v}" for k, v in sorted(ages.items())))
         bits.append(" · ".join(f"{v} × {k}" for k, v in sorted(lv.items())))
+        food = sum(1 for n in act if self.members[n].up_for_food)
+        if food:
+            bits.append(f"{food} up for food after")
+        roles = [f"{label}: {n}" for label, attr in (("Lead", "lead"), ("Sweep", "sweep"),
+                                                      ("Checks with operator", "checks_with_operator"))
+                 for n, m in self.members.items() if m.active and getattr(m, attr)]
+        if roles:
+            bits.append(", ".join(roles))
         line = self.organiser_line()
         return " | ".join(bits) + (f" | {line}" if line else "")

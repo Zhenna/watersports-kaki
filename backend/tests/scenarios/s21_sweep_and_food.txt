@@ -1,0 +1,28 @@
+# 21. Expedition roles: Sweep (never the Lead), Check with the operator, and the food tick
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: expedition ubin-via-ketam (2 Star), min 3, max 5, public
+Wed 10:00  Ann joins via listing (ticks 2 Star) · 2/5
+Wed 11:00  Ben joins via listing (ticks 2 Star) · 3/5
+Wed 12:00  Cat joins via listing (ticks 2 Star) · 4/5
+Wed 13:00  Ben: I'll check with the operator
+Wed 14:00  ✗ Ann sweep: refused — only a member who is going can sweep
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Cat, Org
+Fri 09:00  Org: I'm going → roster LOCKED (1 going of 4)
+Fri 10:00  Ann: I'm going (2 going of 4)
+Fri 10:30  Ann is up for food after
+Fri 11:00  Ben: I'm going (3 going of 4)
+Fri 11:30  Cat: I'm going (4 going of 4)
+Fri 11:45  Cat is up for food after
+Fri 13:00  Ann: I'll sweep
+Fri 13:05  Ann: I'll lead (no longer Sweep: the Lead and the Sweep are different people)
+Fri 13:05  ✉ Group formed · KAYAK-0109-0800-K7P → Ann, Ben, Cat, Org
+Fri 13:10  ✗ Ann sweep: refused — the Lead can't also be the Sweep
+Fri 13:15  Cat: I'll sweep
+Fri 14:00  Cat is no longer up for food after
+Fri 15:00  Cat steps down as sweep
+Fri 15:30  Ben: I'll sweep
+Fri 16:00  Org sees: Group formed | 4 going of 4 | 0 female, 0 male, 4 not specified | 20s: 1 · 30s: 1 · 40s: 1 · not specified: 1 | 4 × 2 Star | 1 up for food after | Lead: Ann, Sweep: Ben, Checks with operator: Ben
+
+At Fri 16:00, KAYAK-0109-0800-K7P: Group formed
+Check with the operator (kayak): Before the day, checks the operator is open, has enough kayaks for everyone, and lets each member pay for themselves. Please don't pay for others.
+Check with the operator (windsurf): Before the day, checks the operator is open, has enough boards and sails in the right sizes for everyone, and lets each member pay for themselves. Please don't pay for others.

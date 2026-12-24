@@ -330,4 +330,31 @@ def s20_invite_only():
                        f"Find {s.code} as Ann: {w.find(s.code, 'Ann')}"])
 
 
+def s21_sweep_and_food():
+    w = World(); people(w, "Org", "Ann", "Ben", "Cat")
+    s = w.create(WED(9), "Org", start=SAT8, kind="expedition", route="ubin-via-ketam", level_required="star_2",
+                 duration=5 * H, minimum=3, level="star_2")
+    for n, h in (("Ann", 10), ("Ben", 11), ("Cat", 12)):
+        s.act(WED(h), n, "join", level="star_2")
+    s.act(WED(13), "Ben", "check_with_operator")
+    s.act(WED(14), "Ann", "sweep")
+    s.act(FRI(9), "Org", "going")
+    s.act(FRI(10), "Ann", "going")
+    s.act(FRI(10, 30), "Ann", "food")
+    s.act(FRI(11), "Ben", "going")
+    s.act(FRI(11, 30), "Cat", "going")
+    s.act(FRI(11, 45), "Cat", "food")
+    s.act(FRI(13), "Ann", "sweep")
+    s.act(FRI(13, 5), "Ann", "lead")
+    s.act(FRI(13, 10), "Ann", "sweep")
+    s.act(FRI(13, 15), "Cat", "sweep")
+    s.act(FRI(14), "Cat", "food", on=False)
+    s.act(FRI(15), "Cat", "step_down", "sweep")
+    s.act(FRI(15, 30), "Ben", "sweep")
+    s.look(FRI(16), "Org")
+    return transcript("21. Expedition roles: Sweep (never the Lead), Check with the operator, and the food tick", w, [s],
+                      [f"Check with the operator (kayak): {__import__('services.sessions.engine', fromlist=['x']).operator_check('kayak')}",
+                       f"Check with the operator (windsurf): {__import__('services.sessions.engine', fromlist=['x']).operator_check('windsurf')}"])
+
+
 SCENARIOS = {name: fn for name, fn in sorted(globals().items()) if name.startswith("s") and name[1:3].isdigit()}
