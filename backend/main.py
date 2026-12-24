@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from api.routes import weather, users, checkins, spots, spot_conditions, catalog, me
+from api.routes import weather, users, checkins, spots, spot_conditions, catalog, me, groups
 from core.config import settings
 
 app = FastAPI(
@@ -24,6 +24,7 @@ app.include_router(spots.router, prefix="/api/spots", tags=["spots"])
 app.include_router(spot_conditions.router, prefix="/api/spots", tags=["spot-conditions"])
 app.include_router(catalog.router, prefix="/api/catalog", tags=["catalog"])
 app.include_router(me.router, prefix="/api", tags=["account"])
+app.include_router(groups.router, prefix="/api", tags=["groups"])
 
 _background: set = set()          # keeps the recorder's task alive
 

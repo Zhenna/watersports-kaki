@@ -55,6 +55,13 @@ def operator_check(sport):
             "and lets each member pay for themselves. Please don't pay for others.")
 
 
+def random_suffixes():
+    """An endless supply of random 3-character code endings, from CODE_ALPHABET (no 0, O, 1, I or L)."""
+    import secrets
+    while True:
+        yield "".join(secrets.choice(CODE_ALPHABET) for _ in range(3))
+
+
 class Refused(Exception):
     """An action that isn't allowed. The message is the reason, for the log; screens show their own wording."""
 
@@ -63,9 +70,10 @@ class Refused(Exception):
 
 @dataclass
 class Person:
-    name: str
+    name: str                            # in the app, the user's id; in the scenarios, a first name
     gender: str = ""                     # woman, man or "" (not specified)
     birth_year: int | None = None
+    display: str = ""                    # the display name; screens show short_name(display)
 
 
 @dataclass
@@ -110,7 +118,9 @@ class Member:
 class World:
     """Everyone and every session, with one clock and one outbox. Tests drive it; the app will drive one session."""
 
-    def __init__(self):
+    def __init__(self, suffixes=None):
+        """suffixes: where the 3 random characters of new codes come from. The scenarios use a fixed list so their
+        transcripts never change; the app passes random_suffixes()."""
         self.people: dict[str, Person] = {}
         self.sessions: dict[str, Session] = {}
         self.blocks: set[tuple[str, str]] = set()
@@ -119,11 +129,20 @@ class World:
         self.log: list[tuple[datetime, str]] = []
         self.outbox: list[tuple[datetime, str, str, str]] = []      # when, kind, to, session code
         self._digest: dict[tuple[str, object], list[str]] = {}
-        self._suffixes = itertools.cycle(["K7P", "M4R", "X2D", "Q9H", "B3T", "W6N", "C8J", "Z5F"])
+        self._suffixes = suffixes or itertools.cycle(["K7P", "M4R", "X2D", "Q9H", "B3T", "W6N", "C8J", "Z5F"])
+
+    def __deepcopy__(self, memo):
+        """A copy for trying an action (views.can). The code supply is shared, not copied: it's an endless generator."""
+        import copy as _copy
+        new = World.__new__(World)
+        memo[id(self)] = new
+        for k, v in self.__dict__.items():
+            setattr(new, k, v if k == "_suffixes" else _copy.deepcopy(v, memo))
+        return new
 
     # people
-    def person(self, name, gender="", birth_year=None):
-        self.people[name] = Person(name, gender, birth_year)
+    def person(self, name, gender="", birth_year=None, display=""):
+        self.people[name] = Person(name, gender, birth_year, display or name)
         return self.people[name]
 
     def say(self, when, text):
