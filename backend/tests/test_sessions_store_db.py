@@ -49,7 +49,7 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         self.db.execute(self.text(
             "INSERT INTO users (id, display_name, gender, account_status, sports_doing, sports_want_try, levels, "
             "preferred_spots, preferred_times, is_active) VALUES (:id, :n, :g, 'active', '{}', '{}', '{}', '{}', '{}', true)"),
-            {"id": uid, "n": name, "g": gender})
+            {"id": uid, "n": name, "g": gender or None})          # blank is stored as NULL, never ""
         return uid
 
     def create(self, **kw):
@@ -151,8 +151,8 @@ class StoreAgainstTheDatabase(unittest.TestCase):
 
     def test_an_expedition_needs_the_level_tick(self):
         with self.assertRaises(self.actions.Refusal):
-            self.start_group(kind="expedition", route="ubin-via-ketam")
-        page = self.start_group(kind="expedition", route="ubin-via-ketam", level="star_2")
+            self.start_group(kind="expedition", route="pulau-ubin-via-pulau-ketam")
+        page = self.start_group(kind="expedition", route="pulau-ubin-via-pulau-ketam", level="star_2")
         self.assertEqual((page["minimum"], page["level_required"]), (3, "star_2"))
         with self.assertRaises(self.actions.Refusal):
             self.actions.join(self.db, page["code"], self.ben, {"level": "star_1"}, self.now)
