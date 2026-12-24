@@ -30,6 +30,7 @@ CHECKIN_OPENS = 1 * H
 LEVELS = ("no_cert", "star_1", "star_2", "star_3_plus")
 LEVEL_NAMES = {"no_cert": "No cert", "star_1": "1 Star", "star_2": "2 Star", "star_3_plus": "3 Star and above"}
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+JOIN_ROUTES = ("organiser", "listing", "link", "code", "past_kaki_invite")
 
 
 class Refused(Exception):
