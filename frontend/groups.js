@@ -15,6 +15,9 @@ export const FIRST_START = 7 * 60;          // 7:00am
 export const LAST_START = 17 * 60;          // 5:00pm
 export const STEP = 30;                     // minutes between start times offered
 
+export const STATUS_LABELS = { gathering: "Gathering", confirming: "Confirming", formed: "Group formed", needs_lead: "Needs a Lead",
+  didnt_form: "Didn't form", cancelled: "Cancelled", completed: "Completed" };
+
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -85,8 +88,7 @@ export function groupLine(card, { routes, spots, withDay = false, withSpot = fal
   const what = card.kind === "expedition" ? (routeOf(routes, card.route) || {}).name || "Expedition" : "Recreational";
   const head = [withDay ? dayTitle(card.start) : null, timeText(card.start), withSpot ? spotName(spots, card.spot) : what]
     .filter(Boolean).join(" \u00b7 ");
-  const status = { gathering: "Gathering", are_you_going: "Are you going?", formed: "Group formed",
-    needs_lead: "Needs a Lead" }[card.status];
+  const status = STATUS_LABELS[card.status];
   const sub = [withSpot && status ? status : null, `${card.joined} of ${card.maximum} joined`,
     withSpot ? null : card.started_by ? `started by ${card.started_by}` : null].filter(Boolean).join(" \u00b7 ");
   return { code: card.code, day: (card.start || "").slice(0, 10), head, sub, womenOnly: !!card.women_only };
@@ -401,6 +403,9 @@ function sheet(doc, id, title, sub) {
   return { d, inner, el };
 }
 function show(d) { if (!d.open) d.showModal(); }
+
+/** The sheet's building blocks, for group-page.js. */
+export const ui = { sheet, show, seg, tick, button, mk, injectCss, sitOnTopBlock };
 
 function seg(el, options, value, fn) {
   const s = el("div", "wsk-gs-seg");

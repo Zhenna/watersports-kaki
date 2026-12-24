@@ -22,6 +22,7 @@ import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./sessio
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
 import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
   problemText, renderGroupsCard, sgtNowIso, GROUP_SPORTS } from "./groups.js";
+import { openGroupPage, openMyDetails, openOpenToList } from "./group-page.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
 const $ = (id) => document.getElementById(id);
@@ -721,8 +722,64 @@ function openTo() {
     { api: account.api, onSaved: () => track("open_to_saved") });
 }
 
-// The group's own page comes with the next patch; until then this opens the app at the group's link.
-function openGroup(code) { location.href = groupLink(location.href, code); }
+// A group's own page, over the conditions page. ?group=CODE (and &t= for an invite-only link) opens it on arrival.
+let groupPage = null;
+function spotNameFor(slug) { const s = (state.spots || []).find((x) => x.slug === slug); return s ? s.name : slug; }
+function openGroup(code, token = null) {
+  if (!account) return;
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("group", code);
+    if (token) u.searchParams.set("t", token); else u.searchParams.delete("t");
+    history.replaceState(null, "", u);
+  } catch { /* the address bar just doesn't follow */ }
+  track("group_page_opened");
+  groupPage = openGroupPage({
+    code, token, sportName: state.activity ? state.activity.name : "Kayak", spotName: spotNameFor,
+    routes: (expeditionSettings() || {}).routes || [], levels: state.levels, nowIso: sgtNowIso,
+  }, {
+    api: account.api,
+    link: (c, t) => groupLink(location.href, c, t),
+    onJoin: async (pg, t) => {
+      const det = await account.api("GET", "/api/me/details");
+      openJoinSheet(pg, { levels: state.levels, gender: det.ok && det.json ? det.json.gender : null, nowIso: sgtNowIso(),
+        sportName: state.activity ? state.activity.name : "Kayak", spotName: spotNameFor(pg.spot), routes: (expeditionSettings() || {}).routes || [] },
+      { api: account.api, onJoined: () => { track("group_joined", { via: t ? "link" : "page" }); forgetGroups(); renderGroups(); groupPage && groupPage.reload(); },
+        onDetails: () => openMyDetails({ api: account.api }) }, { token: t });
+    },
+    onChanged: (action) => { track("group_action", { action }); forgetGroups(); renderGroups(); },
+    onClose: () => {
+      try {
+        const u = new URL(location.href);
+        u.searchParams.delete("group");
+        u.searchParams.delete("t");
+        history.replaceState(null, "", u);
+      } catch { /* fine */ }
+    },
+  });
+}
+
+// Arriving with ?group=CODE: open it once signed in; ask to sign in if not.
+const arriving = (() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    const code = (q.get("group") || "").trim().toUpperCase();
+    return /^[A-Z]{2,12}-\d{4}-\d{4}-[2-9A-HJKMNP-Z]{3}$/.test(code) ? { code, token: q.get("t") } : null;
+  } catch { return null; }
+})();
+let arrivalAsked = false, arrivalOpened = false, arrivalWaits = 0;
+function openArrival() {
+  if (!arriving || !account || arrivalOpened) return;
+  if (account.signedIn()) {
+    if (!state.spots.length && arrivalWaits++ < 20) { setTimeout(openArrival, 300); return; }   // names come from the catalog
+    arrivalOpened = true;
+    openGroup(arriving.code, arriving.token);
+  } else if (!arrivalAsked) {
+    arrivalAsked = true;
+    const b = $("account-btn");
+    if (b) b.click();
+  }
+}
 
 // ---------- expedition ----------
 // A trip is offered where the catalog says the spot has one for this sport, for skill levels from the route's minimum.
@@ -1204,7 +1261,18 @@ init();
 // Sign-in (Phase 2). Shows nothing unless accounts are on (account.js accountsOn); a failure never affects conditions.
 try {
   account = initAccount();
-  if (account) account.onChange(() => { loadRecent().catch(() => {}); forgetGroups(); renderGroups(); });
+  if (account) account.onChange((signedIn) => {
+    loadRecent().catch(() => {});
+    forgetGroups();
+    renderGroups();
+    if (signedIn) openArrival(); else if (arriving) setTimeout(openArrival, 0);
+  });
+  const det = $("details-btn"), ot = $("opento-btn");
+  if (account && det) det.addEventListener("click", () => { $("profile-dialog").close(); openMyDetails({ api: account.api }); });
+  if (account && ot) ot.addEventListener("click", () => {
+    $("profile-dialog").close();
+    openOpenToList({ api: account.api, sportName: (slug) => ((state.activities || []).find((a) => a.slug === slug) || { name: slug }).name, spotName: (slug) => spotShort(spotNameFor(slug)) });
+  });
 } catch { /* the conditions page works without it */ }
 setInterval(() => { if (document.visibilityState === "visible") loadConditions(); }, 120000);
 document.addEventListener("visibilitychange", () => {

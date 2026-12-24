@@ -79,12 +79,15 @@ class SessionPage(unittest.TestCase):
         self.assertFalse(p["actions"]["going"])                                # no button before the 24-hour mark
         self.assertTrue(p["actions"]["take_operator"])
         self.assertNotIn("reschedule", p["actions"])                           # organiser only
+        self.assertFalse(any("level" in m or "member" in m for m in p["members"]))   # levels and keys: the organiser's alone
 
     def test_the_organiser_gets_their_own_actions(self):
         p = V.session_page(self.s, WED(12), "org")
         self.assertTrue(p["actions"]["reschedule"])
         self.assertEqual(p["actions"]["remove"], [{"member": "ben", "name": "Ben K."}, {"member": "cat", "name": "Cat"}])
         self.assertTrue(p["actions"]["close"])
+        self.assertEqual([m["level"] for m in p["members"]], ["Sit-on-top is fine", "2 Star", "Sit-on-top is fine"])
+        self.assertEqual([m["member"] for m in p["members"]], ["org", "ben", "cat"])
 
     def test_in_the_window_members_show_not_answered_and_can_answer(self):
         p = V.session_page(self.s, FRI(9), "ben")

@@ -1,0 +1,228 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { countLine, nextLine, openGroupPage, openMyDetails, openOpenToList, openToLine, totalsLines, whatLine, yearProblem } from "../group-page.js";
+
+// ---- a small fake page
+function node(tag) {
+  const n = { tag, children: [], attrs: {}, listeners: {}, style: {}, dataset: {}, className: "", _t: "", open: false, hidden: false, parent: null };
+  Object.defineProperty(n, "textContent", { get: () => n._t + n.children.map((c) => c.textContent).join(""), set: (v) => { n._t = v ?? ""; n.children = []; } });
+  Object.defineProperty(n, "innerHTML", { set() { throw new Error("innerHTML must not be used"); }, get() { throw new Error("innerHTML must not be used"); } });
+  n.classList = { add: (c) => { if (!n.className.split(" ").includes(c)) n.className = `${n.className} ${c}`.trim(); } };
+  n.setAttribute = (k, v) => { n.attrs[k] = String(v); };
+  n.getAttribute = (k) => n.attrs[k] ?? null;
+  n.appendChild = (c) => { n.children.push(c); c.parent = n; return c; };
+  n.replaceChildren = (...cs) => { n.children = [...cs]; };
+  n.remove = () => { if (n.parent) n.parent.children = n.parent.children.filter((c) => c !== n); };
+  n.addEventListener = (t, f) => { (n.listeners[t] ||= []).push(f); };
+  n.click = () => (n.listeners.click || []).forEach((f) => f({ target: n }));
+  n.fire = (t) => (n.listeners[t] || []).forEach((f) => f({ target: n }));
+  n.showModal = () => { n.open = true; };
+  n.close = () => { n.open = false; };
+  n.querySelector = (sel) => (sel === "small.wsk-gc" ? find(n, (x) => x !== n && x.tag === "small" && x.className === "wsk-gc")[0] || null : null);
+  return n;
+}
+const find = (n, pred, out = []) => { if (pred(n)) out.push(n); n.children.forEach((c) => find(c, pred, out)); return out; };
+const buttons = (n) => find(n, (x) => x.tag === "button");
+const button = (n, label) => buttons(n).find((b) => b.textContent === label);
+function page() {
+  const head = node("head"), body = node("body");
+  const doc = {
+    createElement: node, createTextNode: (t) => { const x = node("#text"); x.textContent = t; return x; },
+    head, body, getElementById: (id) => find(head, (n) => n.id === id)[0] || find(body, (n) => n.id === id)[0] || null,
+  };
+  return { doc, host: node("section") };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+
+const LEVELS = [{ key: "no_cert", label: "No cert" }, { key: "star_1", label: "1 Star" }, { key: "star_2", label: "2 Star" }, { key: "star_3_plus", label: "3 Star+" }];
+const ROUTES = [{ slug: "pulau-ubin-via-pulau-ketam", name: "Pulau Ubin via Pulau Ketam" }];
+const base = (over = {}) => ({
+  code: "KAYAK-0109-0800-K7P", status: "gathering", start: "2027-01-09T08:00:00", end: "2027-01-09T10:00:00", sport: "kayak",
+  spot: "pasir-ris-beach-carpark-e", kind: "recreational", route: null, level_required: null, level_name: null, women_only: false,
+  visibility: "public", joined: 3, going: 0, minimum: 2, maximum: 5, started_by: "Ann T.", confirm_opens: "2027-01-08T08:00:00",
+  cutoff: "2027-01-09T05:00:00", registration_open: true, locked: false, equipment: "kayaks",
+  operator_check: "Before the day, checks the operator is open, has enough kayaks for everyone, and lets each member pay for themselves. Please don't pay for others.",
+  available: true, ...over });
+const memberPage = (over = {}) => base({
+  member: true, you: "joined", organiser_line: "", schedule_version: 1, checked_in: false,
+  members: [{ name: "Ann T.", you: false, state: "joined", organiser: true, lead: false, sweep: false, checks_with_operator: false },
+            { name: "Ben K.", you: false, state: "joined", organiser: false, lead: false, sweep: false, checks_with_operator: false },
+            { name: "You", you: true, state: "joined", organiser: false, lead: false, sweep: false, checks_with_operator: false }],
+  roles: { operator: null }, totals: { gender: { female: 2, male: 1, not_specified: 0 }, ages: { "30s": 2, "not specified": 1 }, levels: { "not specified": 3 }, up_for_food: 0 },
+  actions: { going: false, out: false, leave: true, cancel: false, check_in: false, food: false, take_operator: true }, ...over });
+const ctx = (over = {}) => ({ code: "KAYAK-0109-0800-K7P", token: null, sportName: "Kayak", spotName: () => "Pasir Ris Beach (Carpark E)",
+  routes: ROUTES, levels: LEVELS, nowIso: () => "2027-01-06T10:00:00", ...over });
+
+test("the lines under the time, for each stage", () => {
+  assert.equal(whatLine(base(), { sportName: "Kayak", spotName: "Pasir Ris Beach (Carpark E)" }), "Kayak \u00b7 Pasir Ris Beach (Carpark E) \u00b7 Recreational");
+  assert.equal(whatLine(base({ kind: "expedition", route: ROUTES[0].slug, level_name: "2 Star" }), { sportName: "Kayak", spotName: "Pasir Ris", routes: ROUTES }),
+    "Kayak \u00b7 Pasir Ris \u00b7 Pulau Ubin via Pulau Ketam \u00b7 2 Star or above");
+  assert.equal(countLine(base()), "3 of 5 joined \u00b7 goes ahead with 2 going \u00b7 started by Ann T.");
+  assert.equal(countLine(base({ status: "confirming", going: 1, joined: 4, locked: true })), "1 going of 4 \u00b7 needs 2 \u00b7 closed to new people");
+  assert.equal(countLine(base({ status: "formed", kind: "expedition", going: 4, minimum: 3 })), "4 going \u00b7 needs 3 and a Lead");
+  assert.equal(nextLine(base(), "2027-01-06T10:00:00"), "Fri 8:00am: everyone is asked \"Are you going?\". Answer by Sat 5:00am.");
+  assert.match(nextLine(base({ status: "didnt_form" }), "x"), /didn't go ahead/);
+  assert.deepEqual(totalsLines({ levels: { "3 Star and above": 2, "2 Star": 2 }, gender: { female: 2, male: 1, not_specified: 1 }, ages: { "20s": 1, "30s": 2 } }),
+    [["Level", "2 \u00d7 3 Star and above \u00b7 2 \u00d7 2 Star"], ["Gender", "2 female \u00b7 1 male \u00b7 1 not specified"], ["Age", "20s: 1 \u00b7 30s: 2"]]);
+});
+
+test("Not available shows nothing else", async () => {
+  const { doc } = page();
+  openGroupPage(ctx(), { api: async () => ({ ok: true, json: { code: "KAYAK-0109-0800-K7P", available: false } }), link: () => "" }, { doc });
+  await tick();
+  const d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /^Not available/);
+  assert.deepEqual(buttons(d).map((b) => b.textContent), ["\u2715"]);
+});
+
+test("someone looking in sees the details and Join, never the members", async () => {
+  const { doc } = page();
+  const joins = [];
+  openGroupPage(ctx({ token: "tok" }), { api: async (m, p) => { assert.equal(p, "/api/groups/KAYAK-0109-0800-K7P?t=tok"); return { ok: true, json: base({ actions: { join: true } }) }; },
+    link: () => "", onJoin: (pg, t) => joins.push([pg.code, t]) }, { doc });
+  await tick();
+  const d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Sat 9 Jan \u00b7 8:00\u201310:00am/);
+  assert.doesNotMatch(d.textContent, /Members|Roles/);
+  button(d, "Join").click();
+  assert.deepEqual(joins, [["KAYAK-0109-0800-K7P", "tok"]]);
+});
+
+test("a member while gathering: the next step, roles, members, totals, leave", async () => {
+  const { doc } = page();
+  const sent = [];
+  let pg = memberPage();
+  openGroupPage(ctx(), { api: async (m, p, b) => { if (m === "POST") sent.push([p, b]); return { ok: true, json: pg }; }, link: (c) => `https://x/app/?group=${c}`, onChanged() {} }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  const t = d.textContent;
+  assert.match(t, /^Your group/);
+  assert.match(t, /GatheringKAYAK-0109-0800-K7PCopy/);
+  assert.match(t, /Fri 8:00am: everyone is asked "Are you going\?"\. Answer by Sat 5:00am\./);
+  assert.match(t, /Check with the operatorBefore the day, checks the operator is open/);
+  assert.match(t, /Ann T\.OrganiserJoined/);
+  assert.match(t, /Gender2 female \u00b7 1 maleAge30s: 2 \u00b7 not specified: 1/);
+  assert.equal(button(d, "I'm going"), undefined, "no answer before the 24-hour mark");
+  assert.equal(button(d, "Remove"), undefined, "members can't remove");
+  pg = memberPage({ members: memberPage().members.map((m) => (m.you ? { ...m, checks_with_operator: true } : m)), roles: { operator: "You" },
+    actions: { ...memberPage().actions, take_operator: false } });
+  button(d, "I'll do it").click();
+  await tick();
+  d = doc.getElementById("wsk-group-page");
+  assert.deepEqual(sent, [["/api/groups/KAYAK-0109-0800-K7P/check_with_operator", {}]]);
+  assert.match(d.textContent, /You \u00b7 Step down/);
+  button(d, "Step down").click();
+  await tick();
+  assert.deepEqual(sent[1], ["/api/groups/KAYAK-0109-0800-K7P/step_down", { role: "operator" }]);
+  button(doc.getElementById("wsk-group-page"), "Leave this group").click();
+  await tick();
+  assert.equal(sent[2][0], "/api/groups/KAYAK-0109-0800-K7P/leave");
+});
+
+test("Are you going?: going sends the version seen; food is a tick; a refusal shows as worded", async () => {
+  const { doc } = page();
+  const sent = [];
+  let answer = { ok: false, status: 409, json: { detail: "The minimum haven't joined yet." } };
+  openGroupPage(ctx({ nowIso: () => "2027-01-08T09:00:00" }), { api: async (m, p, b) => { if (m === "POST") { sent.push([p, b]); return answer; }
+    return { ok: true, json: memberPage({ status: "confirming", schedule_version: 3, actions: { ...memberPage().actions, going: true, out: true } }) }; }, link: () => "" }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Are you going\?/);
+  assert.match(d.textContent, /Answer by Sat 5:00am\. No answer counts as not going\. I'm out has no penalty\./);
+  button(d, "I'm going").click();
+  await tick();
+  assert.deepEqual(sent[0], ["/api/groups/KAYAK-0109-0800-K7P/going", { seen_version: 3 }]);
+  d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /The minimum haven't joined yet\./);
+  const food = find(d, (n) => n.tag === "input" && n.type === "checkbox")[0];
+  food.checked = true;
+  food.fire("change");
+  await tick();
+  assert.deepEqual(sent[1], ["/api/groups/KAYAK-0109-0800-K7P/food", { on: true }]);
+});
+
+test("expedition roles, the Lead warning, and the organiser's tools with Remove by key", async () => {
+  const { doc } = page();
+  const sent = [];
+  const pg = memberPage({ status: "needs_lead", kind: "expedition", route: ROUTES[0].slug, level_name: "2 Star", locked: false, going: 3, minimum: 3,
+    roles: { operator: "Ben K.", lead: null, sweep: null, guide_booked: false },
+    members: [{ name: "You", you: true, state: "going", organiser: true, member: "u1", level: "3 Star and above" },
+              { name: "Ben K.", you: false, state: "joined", organiser: false, checks_with_operator: true, member: "u2", level: "2 Star" }],
+    actions: { going: false, out: true, leave: true, cancel: true, check_in: false, food: false, take_operator: false, lead: true, sweep: true, guide_booked: true,
+      reschedule: true, close: true, reopen: false, remove: [{ member: "u2", name: "Ben K." }] }, you: "going" });
+  openGroupPage(ctx(), { api: async (m, p, b) => { if (m === "POST") sent.push([p, b]); return { ok: true, json: pg }; }, link: () => "" }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  const t = d.textContent;
+  assert.match(t, /Needs a Lead/);
+  assert.match(t, /This expedition needs a Lead\. It goes ahead only if someone going offers to lead, or a guide is booked, before 8:00am\./);
+  assert.match(t, /LeadNeeded unless a guide is booked\. A member going at 2 Star or above\./);
+  assert.match(t, /You're going/);
+  assert.match(t, /YouOrganiser3 Star and above/);
+  assert.ok(button(d, "I'll lead") && button(d, "I'll sweep") && button(d, "Mark as booked"));
+  assert.ok(button(d, "Close to new people") && button(d, "Change the time"));
+  button(d, "Remove").click();
+  await tick();
+  assert.deepEqual(sent[0], ["/api/groups/KAYAK-0109-0800-K7P/remove", { member: "u2" }]);
+  d = doc.getElementById("wsk-group-page");
+  button(d, "Cancel the group").click();
+  d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Cancel it for everyone\? This can't be undone\./);
+  assert.equal(sent.length, 1, "asks before cancelling");
+  buttons(d).filter((b) => b.textContent === "Cancel the group").at(-1).click();
+  await tick();
+  assert.equal(sent[1][0], "/api/groups/KAYAK-0109-0800-K7P/cancel");
+  d = doc.getElementById("wsk-group-page");
+  button(d, "Change the time").click();
+  d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /The group gets a new code/);
+  button(d, "Move the group").click();
+  await tick();
+  assert.deepEqual(sent[2], ["/api/groups/KAYAK-0109-0800-K7P/reschedule", { start: "2027-01-09T08:00:00" }]);
+});
+
+test("My details: year checked here, Female or Male or blank, saved", async () => {
+  assert.equal(yearProblem("", 2026), "");
+  assert.equal(yearProblem("92", 2026), "Type the year as four digits, like 1992.");
+  assert.equal(yearProblem("2015", 2026), "That year of birth isn't possible for an adult account.");
+  assert.equal(yearProblem("1992", 2026), "");
+  const { doc } = page();
+  const sent = [];
+  openMyDetails({ api: async (m, p, b) => { if (m === "PUT") { sent.push(b); return { ok: true, json: b }; } return { ok: true, json: { birth_year: 1990, gender: "man" } }; } }, { doc, thisYear: 2026 });
+  await tick();
+  let d = doc.getElementById("wsk-my-details");
+  assert.match(d.textContent, /Choose Female to see and join women-only groups\./);
+  assert.match(d.textContent, /Who sees this\. Never next to your name\./);
+  assert.equal(button(d, "Male").attrs["aria-pressed"], "true");
+  button(d, "Male").click();                               // tap again: blank
+  d = doc.getElementById("wsk-my-details");
+  button(d, "Female").click();
+  button(doc.getElementById("wsk-my-details"), "Save").click();
+  await tick();
+  assert.deepEqual(sent, [{ birth_year: 1990, gender: "woman" }]);
+  assert.match(doc.getElementById("wsk-my-details").textContent, /Saved\./);
+});
+
+test("Open to in Account: each with its days, a switch to pause, and Remove", async () => {
+  assert.equal(openToLine({ days: "weekends", parts: ["am", "pm"], active: true }), "Weekends \u00b7 morning and afternoon");
+  assert.equal(openToLine({ days: "any", parts: ["am"], active: false }), "Any day \u00b7 morning \u00b7 paused");
+  const { doc } = page();
+  const sent = [];
+  let list = [{ id: "a1", sport: "kayak", spot: "pasir-ris-beach-carpark-e", days: "weekends", parts: ["am", "pm"], active: true }];
+  openOpenToList({ api: async (m, p, b) => { if (m !== "GET") { sent.push([m, p, b]); list = m === "DELETE" ? [] : [{ ...list[0], active: b.active }]; } return { ok: true, json: { open_to: list } }; },
+    sportName: () => "Kayak", spotName: () => "Pasir Ris" }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-open-to-list");
+  assert.match(d.textContent, /Kayak \u00b7 Pasir RisWeekends \u00b7 morning and afternoon/);
+  const sw = find(d, (n) => n.tag === "input" && n.type === "checkbox")[0];
+  sw.checked = false;
+  sw.fire("change");
+  await tick();
+  d = doc.getElementById("wsk-open-to-list");
+  assert.match(d.textContent, /paused/);
+  button(d, "Remove").click();
+  await tick();
+  assert.deepEqual(sent, [["PATCH", "/api/me/open-to/a1", { active: false }], ["DELETE", "/api/me/open-to/a1", undefined]]);
+  assert.match(doc.getElementById("wsk-open-to-list").textContent, /Nothing yet/);
+});

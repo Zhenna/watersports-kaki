@@ -144,6 +144,10 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
             "organiser": n == s.organiser and not s.organiser_out,
             "lead": m.lead, "sweep": m.sweep, "checks_with_operator": m.checks_with_operator,
         })
+        if viewer == s.organiser:          # only the organiser sees each member's level, to plan the kayaks,
+            members[-1]["member"] = n      # and the key Remove needs
+            members[-1]["level"] = LEVEL_NAMES.get(m.level) if m.level else (
+                "Sit-on-top is fine" if m.sit_on_top_ok else "Not specified")
     def holder(attr):
         n = next((x for x, m in s.members.items() if m.active and getattr(m, attr)), None)
         if n is None:
