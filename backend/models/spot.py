@@ -29,7 +29,6 @@ class Spot(Base):
     is_public      = Column(Boolean, nullable=False, default=False,
                             server_default=text("false"))
 
-    checkins   = relationship("Checkin", back_populates="spot", lazy="dynamic")
     activities = relationship("Activity", secondary="spot_activities", lazy="selectin")
     wind_sectors = relationship("SpotWindSector", lazy="selectin")
     launch_points = relationship("SpotLaunchPoint", lazy="selectin")

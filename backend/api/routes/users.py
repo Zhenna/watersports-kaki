@@ -13,7 +13,7 @@ class UserCreate(BaseModel):
     sports: list[str]
     levels: list[str]
     birth_year: Optional[int] = None
-    gender: Optional[Literal["woman", "man", "non_binary", "prefer_not_to_say"]] = None
+    gender: Optional[Literal["woman", "man"]] = None
     contact_whatsapp: Optional[str] = None
     contact_instagram: Optional[str] = None
     contact_email: Optional[str] = None

@@ -30,7 +30,7 @@ class User(Base):
     auth_user_id     = Column(UUID(as_uuid=True), unique=True, nullable=True)
     # Optional. Year only: others see an age band (services/profile.py), never the year. 18+ is confirmed separately.
     birth_year       = Column(SmallInteger, nullable=True)
-    # Optional: woman | man | non_binary | prefer_not_to_say. Never shown next to a name.
+    # Optional: woman | man (shown as Female and Male); blank is not specified. Never shown next to a name.
     gender           = Column(String(20), nullable=True)
     # Legacy arrays: replaced by user_activity_profiles, dropped in the contract step.
     sports_doing     = Column(ARRAY(Text), nullable=False, default=[])
@@ -51,10 +51,8 @@ class User(Base):
 
     checkins         = relationship("Checkin", back_populates="user", lazy="dynamic")
     intents          = relationship("Intent", back_populates="user", lazy="dynamic")
-    sessions_led     = relationship("ActivitySession",
-                                    foreign_keys="ActivitySession.kaki_leader_id",
-                                    back_populates="kaki_leader", lazy="dynamic")
-    session_members  = relationship("SessionMember", back_populates="user", lazy="dynamic")
+    session_members  = relationship("SessionMember", back_populates="user", lazy="dynamic",
+                                    foreign_keys="SessionMember.user_id")
     water_profile    = relationship("WaterProfile", back_populates="user", uselist=False)
     milestones       = relationship("Milestone", back_populates="user", lazy="dynamic")
     activity_profiles = relationship("UserActivityProfile", back_populates="user",

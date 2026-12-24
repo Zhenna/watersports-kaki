@@ -19,10 +19,12 @@ M = load("b9c2e7d4f150")
 
 
 class Gender(unittest.TestCase):
+    # This migration reads the gender list from services/profile.py. Since f6a2c8e4b071 (Phase 2A, 24 Dec 2026) that
+    # list is woman and man only, and the options no longer offered become blank.
     def test_older_free_text_is_mapped_and_blank_is_emptied(self):
         plan = M.gender_plan(["Female", "male", "Non-binary", "woman", "", "  Prefer not to say "])
-        self.assertEqual(plan, {"Female": "woman", "male": "man", "Non-binary": "non_binary", "": None,
-                                "  Prefer not to say ": "prefer_not_to_say"})
+        self.assertEqual(plan, {"Female": "woman", "male": "man", "Non-binary": None, "": None,
+                                "  Prefer not to say ": None})
 
     def test_values_already_right_need_no_change(self):
         self.assertEqual(M.gender_plan(list(profile.GENDERS)), {})
@@ -32,8 +34,8 @@ class Gender(unittest.TestCase):
             M.gender_plan(["woman", "attack helicopter", "x"])
         self.assertIn("Nothing was changed", str(e.exception))
 
-    def test_the_check_lists_exactly_the_four_values(self):
-        self.assertEqual(M.GENDER_CHECK, "gender IS NULL OR gender IN ('woman', 'man', 'non_binary', 'prefer_not_to_say')")
+    def test_the_check_lists_the_current_values(self):
+        self.assertEqual(M.GENDER_CHECK, "gender IS NULL OR gender IN ('woman', 'man')")
         self.assertEqual(M.BIRTH_YEAR_CHECK, "birth_year IS NULL OR birth_year BETWEEN 1900 AND 2100")
 
 

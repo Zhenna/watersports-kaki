@@ -5,8 +5,9 @@ for age-range groups and age bands. Neither is ever shown next to a person's nam
 """
 from __future__ import annotations
 
-GENDERS = ("woman", "man", "non_binary", "prefer_not_to_say")
-GENDER_LABELS = {"woman": "Woman", "man": "Man", "non_binary": "Non-binary", "prefer_not_to_say": "Prefer not to say"}
+# Phase 2A (24 December 2026): Female or Male, or blank for not specified. Blank can't join a women-only session.
+GENDERS = ("woman", "man")
+GENDER_LABELS = {"woman": "Female", "man": "Male"}
 
 # The database accepts any year in this range. Being 18 or older is a separate confirmation at sign-up: a year alone
 # can't prove it.
@@ -17,9 +18,9 @@ ADULT_AGE = 18
 _GENDER_ALIASES = {
     "woman": "woman", "women": "woman", "female": "woman", "f": "woman",
     "man": "man", "men": "man", "male": "man", "m": "man",
-    "non_binary": "non_binary", "non-binary": "non_binary", "nonbinary": "non_binary", "non binary": "non_binary",
-    "prefer_not_to_say": "prefer_not_to_say", "prefer not to say": "prefer_not_to_say",
-    "rather not say": "prefer_not_to_say", "not stated": "prefer_not_to_say",
+    # no longer offered: these become blank (not specified)
+    "non_binary": None, "non-binary": None, "nonbinary": None, "non binary": None,
+    "prefer_not_to_say": None, "prefer not to say": None, "rather not say": None, "not stated": None,
 }
 
 
