@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 
 from .engine import CUTOFF, LEVEL_NAMES, LEVELS, Refused, Session, World, equipment, operator_check
 
-DAYS_AHEAD = 7
+DAYS_AHEAD = 8                  # today (Right now) and the 7 days Plan ahead shows
 STATUS_KEYS = {"Gathering": "gathering", "Confirming": "confirming", "Group formed": "formed",
                "Requirements unmet": "needs_lead", "Didn't form": "didnt_form", "Cancelled": "cancelled",
                "Completed": "completed"}

@@ -39,7 +39,7 @@ class DayList(unittest.TestCase):
         self.assertEqual([g["code"] for g in dan["groups"]], [a.code])          # not women only, not elsewhere
         self.assertEqual(dan["groups"][0]["started_by"], "Ann T.")
         self.assertEqual(dan["groups"][0]["joined"], 2)
-        self.assertEqual(len(dan["counts"]), 7)
+        self.assertEqual(len(dan["counts"]), 8)       # today and the 7 days Plan ahead shows
         self.assertEqual({x["day"]: x["groups"] for x in dan["counts"]}["2027-01-09"], 1)
         self.assertEqual(dan["mine"], [])
         fay = V.day_list(w, WED(12), "cat", "kayak", "pasir-ris", date(2027, 1, 9))

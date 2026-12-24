@@ -20,6 +20,8 @@ import {
 } from "./expedition.js";
 import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./session-share.js";
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
+import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
+  problemText, renderGroupsCard, sgtNowIso, GROUP_SPORTS } from "./groups.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
 const $ = (id) => document.getElementById(id);
@@ -538,6 +540,11 @@ async function copyText(text) {
 }
 
 function renderPlan() {
+  renderPlanOnly();
+  renderGroups();
+}
+
+function renderPlanOnly() {
   if (isExpedition()) { renderExpedition(); return; }
   setShown("expedition-plan", false);
   setShown("plan", true);
@@ -587,6 +594,135 @@ function renderPlan() {
     onInterest: () => track("plan_interest_clicked"),
   });
 }
+
+// ---------- groups (Phase 2A) ----------
+// Signed-in pilot accounts see groups for the sport and spot under Plan ahead (the chosen day) and Right now (today).
+// Nothing shows when accounts are off or the sport has no groups yet; a failure here never affects conditions.
+const groups = { cache: new Map(), message: null, messageFor: null, counts: {} };
+
+function spotShort(name) { return (name || "").replace(/\s*\(.*\)\s*$/, "").replace(/\s+Beach$/, ""); }
+function groupsOn() { return !!(account && state.activity && state.spot && GROUP_SPORTS.includes(state.activity.slug)); }
+function todayIso() { return sgtNowIso().slice(0, 10); }
+function groupsKey(day) { return `${state.activity.slug}|${state.spot.slug}|${day}`; }
+
+function loadGroups(day, { force = false } = {}) {
+  const key = groupsKey(day);
+  const have = groups.cache.get(key);
+  if (have && !force && (have.status === "loading" || Date.now() - have.at < 60000)) return have;
+  const entry = { status: "loading", resp: have ? have.resp : null, at: Date.now() };
+  groups.cache.set(key, entry);
+  const q = new URLSearchParams({ sport: state.activity.slug, spot: state.spot.slug, day });
+  account.api("GET", `/api/groups?${q}`).then((r) => {
+    entry.status = r.ok && r.json ? "ok" : "error";
+    entry.resp = r.ok ? r.json : null;
+    entry.at = Date.now();
+  }, () => { entry.status = "error"; }).then(() => renderGroups());
+  return entry;
+}
+
+function groupsCtx() {
+  const routes = (expeditionSettings() || {}).routes || [];
+  return { routes, spots: state.spots, sportName: state.activity.name, sportSlug: state.activity.slug, spotShort: spotShort(state.spot.name) };
+}
+
+function paintGroups(hostId, day, today) {
+  const host = $(hostId);
+  if (!host) return null;
+  // While groups are a pilot, people who aren't signed in see nothing new (groupsModel's "signin" card is for later).
+  if (!groupsOn() || !account.signedIn()) { renderGroupsCard(host, null); return null; }
+  const signedIn = true;
+  const entry = signedIn && day ? loadGroups(day) : null;
+  const m = groupsModel({ ...groupsCtx(), resp: entry && entry.resp, status: entry ? (entry.resp ? "ok" : entry.status) : "idle",
+    dayIso: day, signedIn, today });
+  const message = groups.messageFor === hostId ? groups.message : null;
+  renderGroupsCard(host, m, {
+    onSignIn: () => { const b = $("account-btn"); if (b) b.click(); },
+    onJoin: (code) => startJoin(code, hostId),
+    onStart: () => startGroup(day),
+    onOpenTo: () => openTo(),
+    onOpen: (code) => openGroup(code),
+  }, { message });
+  return entry;
+}
+
+function renderGroups() {
+  try {
+    const day = state.plan.days[state.plan.dayIdx];
+    const entry = paintGroups("groups-plan", day ? day.iso.slice(0, 10) : null, day && day.iso.slice(0, 10) === todayIso());
+    paintGroups("groups-now", todayIso(), true);
+    groups.counts = entry && entry.resp ? countsByDay(entry.resp) : {};
+    markGroupChips();
+  } catch { /* groups never break the conditions page */ }
+}
+
+// "N groups" under the day chips, on both the recreational and the expedition card.
+function markGroupChips() {
+  try {
+    for (const sel of ["#plan .wsk-pc-chip", "#expedition-plan .wsk-ex-chip"]) {
+      markChips([...document.querySelectorAll(sel)], state.plan.days.map((d) => d.iso), groupsOn() && account.signedIn() ? groups.counts || {} : {});
+    }
+  } catch { /* never breaks the page */ }
+}
+
+function forgetGroups() { groups.cache.clear(); }
+
+async function startGroup(day) {
+  track("group_start_opened");
+  const det = await account.api("GET", "/api/me/details");
+  const ctx = groupsCtx();
+  openStartSheet({
+    sport: { slug: state.activity.slug, name: state.activity.name },
+    spot: { slug: state.spot.slug, name: state.spot.name, short: ctx.spotShort },
+    days: [{ iso: todayIso(), short: "Today", num: Number(todayIso().slice(8, 10)) }, ...state.plan.days], dayIso: day || todayIso(), nowIso: sgtNowIso(), routes: ctx.routes, levels: state.levels,
+    equipment: "kayaks", kind: isExpedition() ? "expedition" : "recreational", route: isExpedition() ? (currentRoute() || {}).slug : null,
+    gender: det.ok && det.json ? det.json.gender : null,
+    alreadyFor: async (d) => {
+      const r = await account.api("GET", `/api/groups?${new URLSearchParams({ sport: state.activity.slug, spot: state.spot.slug, day: d })}`);
+      return r.ok && r.json ? (r.json.groups || []).map((c) => groupLine(c, { routes: ctx.routes })) : [];
+    },
+  }, {
+    api: account.api,
+    onJoin: (code) => startJoin(code, "groups-plan"),
+    onOpen: (code) => openGroup(code),
+    onCreated: () => { track("group_started"); forgetGroups(); renderGroups(); },
+    link: (code, token) => groupLink(location.href, code, token),
+  });
+}
+
+async function startJoin(code, hostId) {
+  track("group_join_opened");
+  const [page, det] = await Promise.all([account.api("GET", `/api/groups/${encodeURIComponent(code)}`), account.api("GET", "/api/me/details")]);
+  if (!page.ok || !page.json || page.json.available === false) {
+    groups.message = { text: page.ok ? "That group isn't available any more." : problemText(page), error: true };
+    groups.messageFor = hostId;
+    forgetGroups();
+    renderGroups();
+    return;
+  }
+  openJoinSheet(page.json, {
+    levels: state.levels, gender: det.ok && det.json ? det.json.gender : null, nowIso: sgtNowIso(),
+    sportName: state.activity.name, spotName: state.spot.name, routes: groupsCtx().routes,
+  }, {
+    api: account.api,
+    onJoined: (p) => {
+      track("group_joined");
+      groups.message = { text: `You've joined the ${p.code} group. It's under Your groups.` };
+      groups.messageFor = hostId;
+      forgetGroups();
+      renderGroups();
+    },
+    onDetails: () => { const b = $("account-btn"); if (b) b.click(); },
+  });
+}
+
+function openTo() {
+  track("open_to_opened");
+  openOpenToSheet({ sportName: state.activity.name, sportSlug: state.activity.slug, spotName: spotShort(state.spot.name), spotSlug: state.spot.slug },
+    { api: account.api, onSaved: () => track("open_to_saved") });
+}
+
+// The group's own page comes with the next patch; until then this opens the app at the group's link.
+function openGroup(code) { location.href = groupLink(location.href, code); }
 
 // ---------- expedition ----------
 // A trip is offered where the catalog says the spot has one for this sport, for skill levels from the route's minimum.
@@ -685,6 +821,7 @@ function renderExpedition() {
     days: state.plan.days, dayIdx: state.plan.dayIdx, startH: snapStart(state.startH, settings.start),
     session: (() => { const inv = expeditionInviteNow(); return inv ? { open: state.plan.sessionOpen, message: inv.message, shareUrl: inv.shareUrl, thundery: inv.thundery } : null; })(),
   });
+  markGroupChips();
 }
 
 // The route cards on Right now: from the latest live wind reading, or emptied when this is not an expedition.
@@ -1067,7 +1204,7 @@ init();
 // Sign-in (Phase 2). Shows nothing unless accounts are on (account.js accountsOn); a failure never affects conditions.
 try {
   account = initAccount();
-  if (account) account.onChange(() => { loadRecent().catch(() => {}); });
+  if (account) account.onChange(() => { loadRecent().catch(() => {}); forgetGroups(); renderGroups(); });
 } catch { /* the conditions page works without it */ }
 setInterval(() => { if (document.visibilityState === "visible") loadConditions(); }, 120000);
 document.addEventListener("visibilitychange", () => {
