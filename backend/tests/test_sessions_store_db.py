@@ -22,9 +22,10 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         from sqlalchemy import text
         from sqlalchemy.orm import Session
         from core import db as core_db
-        from services.sessions import mapping, store, views
+        from services.sessions import actions, mapping, store, views
         from services.sessions.engine import World
         self.text, self.mapping, self.store, self.views, self.World = text, mapping, store, views, World
+        self.actions = actions
         core_db.get_session().close()                                   # make sure the engine exists
         self.conn = core_db._engine.connect()
         self.trans = self.conn.begin()
@@ -130,6 +131,88 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         w, by_id, before = self.store.load(self.db, ids, self.ben, self.now)
         out = self.views.day_list(w, self.now, self.ben, "kayak", "pasir-ris-beach-carpark-e", self.start.date())
         self.assertIn("Test O.", [g["started_by"] for g in out["groups"]])
+
+
+    # ---------- the write side (services/sessions/actions.py), as the routes call it ----------
+    def start_group(self, who=None, **body):
+        data = {"sport": "kayak", "spot": "pasir-ris-beach-carpark-e", "start": self.start, **body}
+        return self.actions.create(self.db, who or self.org, data, self.now)
+
+    def test_start_a_group_with_the_operators_rule_and_a_role(self):
+        page = self.start_group(check_with_operator=True)
+        self.assertEqual((page["minimum"], page["maximum"]), (2, 5))
+        self.assertEqual(page["roles"]["operator"], "You")
+        self.assertTrue(page["invite_token"])
+        self.assertTrue(page["code"].startswith("KAYAK-"))
+        rule = self.db.execute(self.text("SELECT operator_id, rules_snapshot FROM activity_sessions s JOIN session_codes c "
+                                         "ON c.session_id = s.id WHERE c.code = :c"), {"c": page["code"]}).one()
+        self.assertIsNotNone(rule.operator_id)
+        self.assertEqual(rule.rules_snapshot["minimum"], 2)
+
+    def test_an_expedition_needs_the_level_tick(self):
+        with self.assertRaises(self.actions.Refusal):
+            self.start_group(kind="expedition", route="ubin-via-ketam")
+        page = self.start_group(kind="expedition", route="ubin-via-ketam", level="star_2")
+        self.assertEqual((page["minimum"], page["level_required"]), (3, "star_2"))
+        with self.assertRaises(self.actions.Refusal):
+            self.actions.join(self.db, page["code"], self.ben, {"level": "star_1"}, self.now)
+        page = self.actions.join(self.db, page["code"], self.ben, {"level": "star_3_plus"}, self.now)
+        self.assertEqual(page["joined"], 2)
+
+    def test_join_refusals_and_the_invite_link(self):
+        women = self.start_group(women_only=True, start=self.start + timedelta(hours=3))
+        with self.assertRaises(self.actions.Refusal):
+            self.actions.join(self.db, women["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        private = self.start_group(visibility="invite_only")
+        with self.assertRaises(self.actions.Refusal):
+            self.actions.join(self.db, private["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        page = self.actions.join(self.db, private["code"], self.ben, {"sit_on_top_ok": True,
+                                                                     "t": private["invite_token"]}, self.now)
+        self.assertEqual(page["joined"], 2)
+        route = self.count("SELECT join_route FROM session_members WHERE user_id = :u", u=self.ben)
+        self.assertEqual(route, "link")
+
+    def test_one_group_at_a_time(self):
+        a = self.start_group()
+        b = self.start_group(who=self.user("Test Pat", "man"), start=self.start + timedelta(hours=1))
+        self.actions.join(self.db, a["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        with self.assertRaises(self.actions.Refusal) as e:
+            self.actions.join(self.db, b["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        self.assertIn("overlaps", str(e.exception))
+
+    def test_answers_the_lock_and_removal(self):
+        page = self.start_group()
+        code = page["code"]
+        cat = self.user("Test Cat", "")
+        self.actions.join(self.db, code, self.ben, {"sit_on_top_ok": True}, self.now)
+        self.actions.join(self.db, code, cat, {"sit_on_top_ok": False, "level": "star_1"}, self.now)
+        org_page = self.views.session_page(*self._session(code), self.org)
+        self.assertEqual({m["name"] for m in org_page["actions"]["remove"]}, {"Test B.", "Test C."})
+        self.actions.act(self.db, code, self.org, "remove", {"member": cat}, self.now)
+        with self.assertRaises(self.actions.Refusal):
+            self.actions.join(self.db, code, cat, {"sit_on_top_ok": True}, self.now)
+        with self.assertRaises(self.actions.Refusal):                          # no button before the 24-hour mark
+            self.actions.act(self.db, code, self.ben, "going", {}, self.now)
+        t = self.start - timedelta(hours=20)
+        page = self.actions.act(self.db, code, self.ben, "going", {"seen_version": 1}, t)
+        self.assertTrue(page["locked"])
+        page = self.actions.act(self.db, code, self.ben, "food", {"on": True}, t)
+        self.assertEqual(page["totals"]["up_for_food"], 1)
+        page = self.actions.act(self.db, code, self.org, "going", {}, t)
+        self.assertEqual(page["status"], "formed")
+        with self.assertRaises(self.actions.Refusal):                          # locked: cancel instead
+            self.actions.act(self.db, code, self.org, "reschedule", {"start": self.start + timedelta(hours=1)}, t)
+
+    def test_reschedule_through_the_api(self):
+        page = self.start_group()
+        page = self.actions.act(self.db, page["code"], self.org, "reschedule",
+                                {"start": self.start + timedelta(hours=2)}, self.now)
+        self.assertIn(self.start.strftime("%m%d") + "-1000", page["code"])
+
+    def _session(self, code):
+        ids = self.store.session_ids_by_code(self.db, code)
+        w, by_id, before = self.store.load(self.db, ids, self.org, self.now)
+        return by_id[ids[0]], self.now
 
 
 if __name__ == "__main__":

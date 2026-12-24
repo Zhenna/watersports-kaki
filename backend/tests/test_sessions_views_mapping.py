@@ -83,7 +83,7 @@ class SessionPage(unittest.TestCase):
     def test_the_organiser_gets_their_own_actions(self):
         p = V.session_page(self.s, WED(12), "org")
         self.assertTrue(p["actions"]["reschedule"])
-        self.assertEqual(p["actions"]["remove"], ["Ben K.", "Cat"])
+        self.assertEqual(p["actions"]["remove"], [{"member": "ben", "name": "Ben K."}, {"member": "cat", "name": "Cat"}])
         self.assertTrue(p["actions"]["close"])
 
     def test_in_the_window_members_show_not_answered_and_can_answer(self):

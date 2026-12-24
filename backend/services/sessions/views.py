@@ -169,12 +169,15 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
         actions["reschedule"] = not s.locked_at and s.stage == "open" and when < s.cutoff
         actions["close"] = can(s, when, viewer, "close") and s.registration_open
         actions["reopen"] = can(s, when, viewer, "reopen") and not s.registration_open
-        actions["remove"] = [m["name"] for m in members if not m["you"]] if (not s.locked_at and s.stage == "open") else []
+        actions["remove"] = ([{"member": n, "name": short_name(s.world.people[n].display)}
+                              for n, m in shown.items() if n != viewer and m.state == "joined"]
+                             if (not s.locked_at and s.stage == "open") else [])
     base.update({
         "available": True, "member": True, "you": me.state,
         "organiser_line": s.organiser_line(),
         "members": members, "roles": roles, "totals": _totals(s, when, list(shown)), "actions": actions,
         "checked_in": me.checked_in,
+        "schedule_version": s.schedule_version,
     })
     return base
 
