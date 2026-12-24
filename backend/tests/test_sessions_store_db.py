@@ -209,6 +209,25 @@ class StoreAgainstTheDatabase(unittest.TestCase):
                                 {"start": self.start + timedelta(hours=2)}, self.now)
         self.assertIn(self.start.strftime("%m%d") + "-1000", page["code"])
 
+    # ---------- Open to ----------
+    def test_open_to_add_update_pause_and_remove(self):
+        from services.sessions import open_to
+        add = lambda **kw: open_to.add(self.db, self.ben, sport="kayak", spot="pasir-ris-beach-carpark-e",
+                                       allowed_sports=("kayak",), **kw)
+        rows = add(days="weekends", parts=["am", "pm"])
+        self.assertEqual([(r["spot"], r["days"], r["parts"], r["active"]) for r in rows],
+                         [("pasir-ris-beach-carpark-e", "weekends", ["am", "pm"], True)])
+        rows = add(days="any", parts=["pm"])                                   # the same spot again: updated, not added
+        self.assertEqual([(r["days"], r["parts"]) for r in rows], [("any", ["pm"])])
+        rows = open_to.change(self.db, self.ben, rows[0]["id"], active=False)
+        self.assertFalse(rows[0]["active"])
+        with self.assertRaises(LookupError):                                   # someone else's
+            open_to.change(self.db, self.org, rows[0]["id"], active=True)
+        with self.assertRaises(open_to.OpenToError):
+            open_to.add(self.db, self.ben, sport="sup", spot="pasir-ris-beach-carpark-e", days="any", parts=["am"],
+                        allowed_sports=("kayak",))
+        self.assertEqual(open_to.remove(self.db, self.ben, rows[0]["id"]), [])
+
     def _session(self, code):
         ids = self.store.session_ids_by_code(self.db, code)
         w, by_id, before = self.store.load(self.db, ids, self.org, self.now)

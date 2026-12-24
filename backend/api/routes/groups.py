@@ -14,6 +14,13 @@ POST /api/groups/{code}/{action}      going, out, leave, cancel, check_in, undo_
                                       remove {member}, reschedule {start}
 When the rules say no, the answer is 409 with the reason, and nothing about the action is written.
 
+GET  /api/me/details                  your year of birth and gender (Female, Male or blank)
+PUT  /api/me/details                  {birth_year, gender}: both optional; blank clears
+GET  /api/me/open-to                  your Open to list
+POST /api/me/open-to                  {sport, spot, days, parts}: the same sport and spot again updates that one
+PATCH  /api/me/open-to/{id}           {active, days, parts}
+DELETE /api/me/open-to/{id}
+
 Reading also applies the clock (the 24-hour prompt, the cut-off, completion) and saves what it changed, so a session
 is never shown in a state its time has passed. The rules are in services/sessions/engine.py; what each person sees is
 in services/sessions/views.py.
@@ -32,6 +39,8 @@ from api.deps import current_user
 from core.db import get_session
 from models.user import User
 from services.accounts import RateLimiter
+from services.profile import GENDERS, birth_year_allowed
+from services.sessions import open_to
 from services.guidance_policy import preview_mode
 from services.sessions import actions, mapping, store, views
 
@@ -186,3 +195,88 @@ def group_action(code: str, action: str, body: ActionBody | None = None, user: U
     data = (body or ActionBody()).model_dump()
     data["start"] = _local(data.get("start"))
     return _run(lambda db: actions.act(db, code, viewer, action, data, now))
+
+
+# ---------- My details ----------
+class DetailsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    birth_year: Optional[int] = None
+    gender: Optional[str] = None          # woman | man | None (not specified)
+
+
+def _details(row) -> dict:
+    return {"birth_year": row.birth_year, "gender": row.gender if row.gender in GENDERS else None}
+
+
+@router.get("/me/details")
+def read_details(user: User = Depends(current_user)):
+    return _details(user)
+
+
+@router.put("/me/details")
+def save_details(body: DetailsBody, user: User = Depends(current_user)):
+    _limit(user)
+    if body.gender not in (None, *GENDERS):
+        raise HTTPException(status_code=422, detail="Gender is Female, Male or blank.")
+    if body.birth_year is not None and not birth_year_allowed(body.birth_year, now_local().year):
+        raise HTTPException(status_code=422, detail="That year of birth isn't possible for an adult account.")
+    with get_session() as db:
+        row = db.get(User, user.id)
+        row.birth_year, row.gender = body.birth_year, body.gender
+        db.commit()
+        return _details(row)
+
+
+# ---------- Open to ----------
+class OpenToBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sport: str
+    spot: str
+    days: str = "weekends"
+    parts: list[str] = ["am", "pm"]
+
+
+class OpenToPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active: Optional[bool] = None
+    days: Optional[str] = None
+    parts: Optional[list[str]] = None
+
+
+def _open_to(fn):
+    with get_session() as db:
+        try:
+            out = fn(db)
+        except open_to.OpenToError as e:
+            db.rollback()
+            raise HTTPException(status_code=422, detail=str(e))
+        except LookupError:
+            db.rollback()
+            raise HTTPException(status_code=404, detail="Not found")
+        db.commit()
+        return {"open_to": out}
+
+
+@router.get("/me/open-to")
+def list_open_to(user: User = Depends(current_user)):
+    return _open_to(lambda db: open_to.list_for(db, user.id))
+
+
+@router.post("/me/open-to")
+def add_open_to(body: OpenToBody, user: User = Depends(current_user)):
+    _limit(user)
+    return _open_to(lambda db: open_to.add(db, user.id, sport=body.sport, spot=body.spot, days=body.days,
+                                           parts=body.parts, allowed_sports=actions.GROUP_SPORTS,
+                                           show_private=preview_mode()))
+
+
+@router.patch("/me/open-to/{oid}")
+def change_open_to(oid: str, body: OpenToPatch, user: User = Depends(current_user)):
+    _limit(user)
+    return _open_to(lambda db: open_to.change(db, user.id, oid, active=body.active, days=body.days, parts=body.parts))
+
+
+@router.delete("/me/open-to/{oid}")
+def remove_open_to(oid: str, user: User = Depends(current_user)):
+    _limit(user)
+    return _open_to(lambda db: open_to.remove(db, user.id, oid))
