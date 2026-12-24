@@ -707,7 +707,8 @@ async function startJoin(code, hostId) {
     api: account.api,
     onJoined: (p) => {
       track("group_joined");
-      groups.message = { text: `You've joined the ${p.code} group. It's under Your groups.` };
+      groups.message = { text: p.request ? `You've asked to join ${p.code}. We'll email you when the organiser approves.`
+        : `You've joined the ${p.code} group. It's under Your groups.` };
       groups.messageFor = hostId;
       forgetGroups();
       renderGroups();

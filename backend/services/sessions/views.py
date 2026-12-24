@@ -68,7 +68,7 @@ def day_list(world: World, when: datetime, viewer: str, sport: str, spot: str, d
         if s.code != s.codes[-1] or s.sport != sport:
             continue
         m = s.members.get(viewer)
-        if m and m.active and s.stage == "open" and s.end > when:
+        if m and (m.active or m.state == "waiting") and s.stage == "open" and s.end > when:
             mine.append(s)
             continue
         if s.spot == spot and s.visibility == "public" and s.stage == "open" and can_join(s, when, viewer):
@@ -78,7 +78,8 @@ def day_list(world: World, when: datetime, viewer: str, sport: str, spot: str, d
         "day": day.isoformat(),
         "groups": [card(s, when, {}) for s in sorted(by_day.get(day, []), key=lambda x: x.start)],
         "counts": [{"day": d.isoformat(), "groups": len(by_day.get(d, []))} for d in days],
-        "mine": [dict(card(s, when, {}), spot=s.spot) for s in sorted(mine, key=lambda x: x.start)],
+        "mine": [dict(card(s, when, {}), spot=s.spot, **({"waiting": True} if s.members[viewer].state == "waiting" else {}))
+                 for s in sorted(mine, key=lambda x: x.start)],
     }
 
 
@@ -99,8 +100,31 @@ def _totals(s: Session, when: datetime, names) -> dict:
             "up_for_food": sum(1 for n in names if s.members[n].up_for_food)}
 
 
-def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = False) -> dict:
-    """The session page for this person. Outsiders get the public details or Not available; members get the rest."""
+def _name(s: Session, n: str | None, viewer: str) -> str | None:
+    if not n:
+        return None
+    if n == viewer:
+        return "You"
+    p = s.world.people.get(n)
+    return short_name(p.display if p else "")
+
+
+def _said(s: Session, m) -> str:
+    if m.level:
+        return LEVEL_NAMES[m.level]
+    return "Sit-on-top is fine" if m.sit_on_top_ok else "Not specified"
+
+
+def own_token(s: Session, viewer: str) -> str | None:
+    """This member's invite link token: the organiser's is the session's; everyone else has their own."""
+    if viewer == s.organiser:
+        return getattr(s, "invite_token", None)
+    return next((t for t, n in getattr(s, "member_tokens", {}).items() if n == viewer), None)
+
+
+def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = False, via: str | None = None) -> dict:
+    """The session page for this person. Outsiders get the public details or Not available; members get the rest.
+    via_link: they came with the organiser's link. via: they came with that member's own link."""
     me = s.members.get(viewer)
     member = bool(me and (me.active or (s.stage != "open" and me.state == "going")))
     org = s.world.people.get(s.organiser)
@@ -117,15 +141,31 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
         "registration_open": s.registration_open and not s.locked_at, "locked": s.locked_at is not None,
         "equipment": equipment(s.sport), "operator_check": operator_check(s.sport),
     }
+    sharer = s.members.get(via) if via else None
+    via_ok = bool(sharer and sharer.active)
+    if me is not None and me.state == "waiting" and s.stage == "open":
+        base.update({"available": True, "request": {"waiting": True, "invited_by": _name(s, me.invited_by, viewer)},
+                     "actions": {"withdraw": True}})
+        return base
     if not member:
-        hidden = (s.visibility == "invite_only" and not via_link) or (me is not None and me.state == "removed") \
+        hidden = (s.visibility == "invite_only" and not via_link and not via_ok) \
+            or (me is not None and me.state in ("removed", "declined", "lapsed")) \
             or (s.women_only and s.world.people.get(viewer) and s.world.people[viewer].gender != "woman")
         if hidden:
             return {"code": s.code, "available": False}
         base["available"] = True
-        base["actions"] = {"join": can_join(s, when, viewer) if not via_link else
-                           can(s, when, viewer, "join", route="link",
-                               **({"level": s.level_required} if s.kind == "expedition" else {"sit_on_top_ok": True}))}
+        answer = {"level": s.level_required} if s.kind == "expedition" else {"sit_on_top_ok": True}
+        if via_link:
+            join = can(s, when, viewer, "join", route="link", **answer)
+        elif via_ok:
+            join = can(s, when, viewer, "join", route="member_link", via=via, **answer)
+            asks = s.visibility == "invite_only" and not (via == s.organiser and not s.organiser_out)
+            base["invited_by"] = _name(s, via, viewer)
+            if asks:
+                base["asks"] = True              # a request: the organiser approves
+        else:
+            join = can_join(s, when, viewer)
+        base["actions"] = {"join": join}
         if not base["actions"]["join"] and s.stage == "open" and len(s.active()) >= s.maximum:
             base["full"] = True
         return base
@@ -176,6 +216,13 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
         actions["remove"] = ([{"member": n, "name": short_name(s.world.people[n].display)}
                               for n, m in shown.items() if n != viewer and m.state == "joined"]
                              if (not s.locked_at and s.stage == "open") else [])
+    if s.visibility == "invite_only" and s.stage == "open" and not s.locked_at and me.active:
+        base["invite_token"] = own_token(s, viewer)
+        base["invite_needs_approval"] = viewer != s.organiser
+    if viewer == s.organiser and s.stage == "open":
+        base["requests"] = [{"member": n, "name": _name(s, n, viewer), "invited_by": _name(s, m.invited_by, viewer),
+                             "said": _said(s, m)}
+                            for n, m in s.members.items() if m.state == "waiting"]
     base.update({
         "available": True, "member": True, "you": me.state,
         "organiser_line": s.organiser_line(),

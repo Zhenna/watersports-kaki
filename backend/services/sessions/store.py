@@ -12,6 +12,7 @@ the first read after their time even without a scheduled job.
 from __future__ import annotations
 
 import json
+import secrets
 from datetime import datetime, timedelta
 
 from sqlalchemy import text
@@ -29,7 +30,7 @@ IDS_FOR_DAYS_SQL = (
     "SELECT s.id FROM activity_sessions s JOIN activities a ON a.id = s.activity_id JOIN spots sp ON sp.id = s.spot_id "
     "WHERE a.slug = :sport AND sp.slug = :spot AND s.stage = 'open' AND s.starts_at >= :start AND s.starts_at < :end "
     "UNION SELECT m.session_id FROM session_members m JOIN activity_sessions s ON s.id = m.session_id "
-    "WHERE m.user_id = CAST(:viewer AS uuid) AND m.state IN ('joined', 'going') AND s.stage = 'open'"
+    "WHERE m.user_id = CAST(:viewer AS uuid) AND m.state IN ('joined', 'going', 'waiting') AND s.stage = 'open'"
 )
 MEMBERS_SQL = "SELECT * FROM session_members WHERE session_id = ANY(CAST(:ids AS uuid[]))"
 CODES_SQL = "SELECT session_id, code, status, created_at FROM session_codes WHERE session_id = ANY(CAST(:ids AS uuid[]))"
@@ -89,11 +90,15 @@ def save(db, s, before: dict, now_local: datetime, actor: str | None = None) -> 
     _set(db, "activity_sessions", "id", sid, ch["session"])
 
     for row in ch["members_new"]:
+        token = secrets.token_urlsafe(18)       # their own invite link
         db.execute(text(
             "INSERT INTO session_members (session_id, user_id, state, level_statement, sit_on_top_ok, level_stated_at, "
-            "is_lead, is_sweep, checks_with_operator, up_for_food, join_route, joined_at) VALUES (:session_id, :user_id, "
-            ":state, :level_statement, :sit_on_top_ok, :at, :is_lead, :is_sweep, :checks_with_operator, :up_for_food, "
-            ":join_route, :at)"), {**row, "session_id": sid, "at": now_utc})
+            "is_lead, is_sweep, checks_with_operator, up_for_food, join_route, invited_by, invite_token, joined_at) "
+            "VALUES (:session_id, :user_id, :state, :level_statement, :sit_on_top_ok, :at, :is_lead, :is_sweep, "
+            ":checks_with_operator, :up_for_food, :join_route, CAST(:invited_by AS uuid), :token, :at)"),
+            {**row, "session_id": sid, "at": now_utc, "token": token})
+        s.member_tokens = getattr(s, "member_tokens", {})
+        s.member_tokens[token] = row["user_id"]
     # roles being given up go first, so "one Lead (Sweep, operator contact) per session" holds at every step
     changed = sorted(ch["members_changed"], key=lambda r: (r["is_lead"], r["is_sweep"], r["checks_with_operator"]))
     old = before["members"]
@@ -104,11 +109,11 @@ def save(db, s, before: dict, now_local: datetime, actor: str | None = None) -> 
         if row["state"] != was:
             if row["state"] in ("going", "out"):
                 values["answered_at"] = now_utc
-            if row["state"] in ("out", "left", "removed", "dropped"):
+            if row["state"] in ("out", "left", "removed", "dropped", "declined", "lapsed", "withdrawn"):
                 values["left_at"] = now_utc
-        cols = ", ".join(f"{k} = :{k}" for k in values)
+        cols = ", ".join(f"{k} = :{k}" for k in values) + ", invited_by = CAST(:invited_by AS uuid)"
         db.execute(text(f"UPDATE session_members SET {cols} WHERE session_id = :sid AND user_id = :uid"),
-                   {**values, "sid": sid, "uid": row["user_id"]})
+                   {**values, "invited_by": row["invited_by"], "sid": sid, "uid": row["user_id"]})
 
     for uid in ch["checkins_add"]:
         db.execute(text("INSERT INTO checkins (session_id, user_id, checked_in_at) VALUES (:s, :u, :at) "
@@ -133,11 +138,12 @@ def save(db, s, before: dict, now_local: datetime, actor: str | None = None) -> 
                    {"s": sid, "actor": actor, "subject": subject, "kind": kind, "detail": json.dumps(detail),
                     "at": now_utc})
     for e in ch["emails"]:
-        db.execute(text("INSERT INTO email_outbox (kind, recipient_id, session_id, dedupe_key, payload, send_after) "
-                        "VALUES (:kind, :to, :s, :key, CAST(:payload AS jsonb), :after) "
-                        "ON CONFLICT (dedupe_key) DO NOTHING"),
+        db.execute(text("INSERT INTO email_outbox (kind, recipient_id, session_id, dedupe_key, payload, send_after, "
+                        "urgency, respond_by) VALUES (:kind, :to, :s, :key, CAST(:payload AS jsonb), :after, :urgency, "
+                        ":respond_by) ON CONFLICT (dedupe_key) DO NOTHING"),
                    {"kind": e["kind"], "to": e["recipient_id"], "s": sid, "key": e["dedupe_key"],
-                    "payload": json.dumps(e["payload"]), "after": e["send_after"]})
+                    "payload": json.dumps(e["payload"]), "after": e["send_after"], "urgency": e["urgency"],
+                    "respond_by": e["respond_by"]})
 
 
 def save_all(db, by_id: dict, before: dict, now_local: datetime, actor: str | None = None) -> None:
@@ -163,6 +169,7 @@ def insert_new(db, s, *, activity_id: str, spot_id: str, operator_id: str | None
     }).scalar())
     s.id = sid
     s.invite_token = invite_token
+    s.member_tokens = {}
     m = s.members[s.organiser]
     db.execute(text(
         "INSERT INTO session_members (session_id, user_id, state, level_statement, sit_on_top_ok, level_stated_at, "

@@ -120,11 +120,22 @@ def create(db, viewer: str, body: dict, now: datetime, *, show_private: bool = F
     return page
 
 
-def _load_for(db, code: str, viewer: str, now: datetime, *, with_viewer_sessions=False):
+def _uuid_or_none(v):
+    import uuid
+    try:
+        return str(uuid.UUID(str(v)))
+    except (ValueError, TypeError):
+        return None
+
+
+def _load_for(db, code: str, viewer: str, now: datetime, *, with_viewer_sessions=False, also=None):
+    """also: another person whose sessions are needed too (approve checks the requester's overlaps)."""
     ids = store.session_ids_by_code(db, code)
     if not ids:
         raise LookupError(code)
     extra = _viewer_ids(db, viewer) if with_viewer_sessions else []
+    if also:
+        extra += _viewer_ids(db, also)
     world, by_id, before = store.load(db, ids + extra, viewer, now)
     return world, by_id, before, by_id[ids[0]]
 
@@ -134,8 +145,8 @@ def join(db, code: str, viewer: str, body: dict, now: datetime) -> dict:
     world, by_id, before, s = _load_for(db, code, viewer, now, with_viewer_sessions=True)
     store.save_all(db, by_id, before, now)                    # the clock, whatever happens next
     before = {sid: mapping.snapshot(x) for sid, x in by_id.items()}
-    route = "link" if body.get("t") and body.get("t") == getattr(s, "invite_token", None) else "listing"
-    kw = {"route": route}
+    route, via = link_route(s, body.get("t"))
+    kw = {"route": route, "via": via}
     if s.kind == "expedition":
         kw["level"] = body.get("level")
     else:
@@ -146,10 +157,21 @@ def join(db, code: str, viewer: str, body: dict, now: datetime) -> dict:
                 raise Refusal("Say your level, or that a sit-on-top is fine.")
     _attempt(s, now, viewer, "join", **kw)
     store.save(db, s, before[s.id], now, actor=viewer)
-    return views.session_page(s, now, viewer, via_link=route == "link")
+    return views.session_page(s, now, viewer, via_link=route == "link", via=via)
+
+
+def link_route(s, token):
+    """Which link was used: the organiser's (route link), a member's own (member_link, via them) or none (listing)."""
+    if token and token == getattr(s, "invite_token", None):
+        return "link", None
+    member = getattr(s, "member_tokens", {}).get(token) if token else None
+    if member:
+        return "member_link", member
+    return "listing", None
 
 
 ACTIONS = {"going", "out", "leave", "cancel", "check_in", "undo_check_in", "food", "lead", "sweep",
+           "approve", "decline", "withdraw",
            "check_with_operator", "step_down", "guide_booked", "close", "reopen", "remove", "reschedule"}
 
 
@@ -158,7 +180,9 @@ def act(db, code: str, viewer: str, action: str, body: dict, now: datetime) -> d
     member (remove: the member's key from the page), start (reschedule), seen_version (going)."""
     if action not in ACTIONS:
         raise Refusal("Unknown action.")
-    world, by_id, before, s = _load_for(db, code, viewer, now, with_viewer_sessions=(action == "reschedule"))
+    also = _uuid_or_none(body.get("member")) if action == "approve" else None
+    world, by_id, before, s = _load_for(db, code, viewer, now, with_viewer_sessions=(action == "reschedule"),
+                                        also=also or None)
     store.save_all(db, by_id, before, now)
     before = mapping.snapshot(s)
     args, kw = (), {}
@@ -168,7 +192,7 @@ def act(db, code: str, viewer: str, action: str, body: dict, now: datetime) -> d
         if body.get("role") not in ("lead", "sweep", "operator"):
             raise Refusal("Which role?")
         args = (body["role"],)
-    elif action == "remove":
+    elif action in ("remove", "approve", "decline"):
         target = str(body.get("member") or "")
         if target not in s.members:
             raise Refusal("That person isn't in this group.")

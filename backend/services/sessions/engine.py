@@ -15,6 +15,10 @@ Times are naive datetimes in Singapore time here. T is a session's start.
   After the cut-off   Members can still leave. Below the minimum: Didn't form. Lost the Lead: Requirements unmet until
                       someone steps up; still unmet at T: Didn't form.
   End time            A formed session completes. Members who were going and checked in become past kakis.
+
+Invite only: the organiser's link lets people in at once. Any member's own link lets people ask to join: they wait
+(state "waiting", not a member yet, holding no place) until the organiser approves (they're in, and get "You're in")
+or declines (quiet: Not available). Requests still waiting when the roster locks, or when the session stops, lapse.
 """
 from __future__ import annotations
 
@@ -30,7 +34,8 @@ CHECKIN_OPENS = 1 * H
 LEVELS = ("no_cert", "star_1", "star_2", "star_3_plus")
 LEVEL_NAMES = {"no_cert": "No cert", "star_1": "1 Star", "star_2": "2 Star", "star_3_plus": "3 Star and above"}
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
-JOIN_ROUTES = ("organiser", "listing", "link", "code", "past_kaki_invite")
+JOIN_ROUTES = ("organiser", "listing", "link", "member_link", "code", "past_kaki_invite")
+REQUEST_STATES = ("waiting", "declined", "lapsed", "withdrawn")
 
 # What "enough ... for everyone" means for each sport, in "Check with the operator" and the size note.
 EQUIPMENT = {
@@ -98,15 +103,17 @@ class OpenTo:
 @dataclass
 class Member:
     name: str
-    state: str = "joined"                # joined, going, out, left, removed, dropped
+    state: str = "joined"                # joined, going, out, left, removed, dropped; a request: waiting, declined,
+                                         # lapsed, withdrawn
     level: str | None = None             # expedition: the level ticked; recreational: their level if not sit-on-top
     sit_on_top_ok: bool | None = None
     lead: bool = False
     sweep: bool = False
     checks_with_operator: bool = False
     up_for_food: bool = False
-    route: str = "listing"               # listing, link, code, past_kaki_invite
+    route: str = "listing"               # organiser, listing, link, member_link, code, past_kaki_invite
     checked_in: bool = False
+    invited_by: str | None = None        # member_link: whose link
 
     @property
     def active(self):
@@ -374,12 +381,21 @@ class Session:
             self.stage = "completed"
             self.say(self.end, f"End time: Completed ({', '.join(sorted(n for n, m in self.going().items() if m.checked_in)) or 'nobody'} checked in)")
 
+    def lapse_requests(self, when, why):
+        """Requests still waiting lapse: at the lock, or when the session stops. Quiet: no email."""
+        waiting = sorted(n for n, m in self.members.items() if m.state == "waiting")
+        for n in waiting:
+            self.members[n].state = "lapsed"
+        if waiting:
+            self.say(when, f"{', '.join(waiting)}: request lapsed ({why})")
+
     def gone(self):
         return {n for n, m in self.members.items() if m.state in ("removed", "left", "out")}
 
     def fail(self, when, label, why, notify):
         self.stage = "didnt_form"
         self.say(when, f"{label} ({why})")
+        self.lapse_requests(when, "didn't form")
         self.email(when, "Didn't form" if label == "Didn't form" and when <= self.cutoff else "Change to your session", notify)
 
     def why_not(self):
@@ -417,12 +433,25 @@ class Session:
         self.world.tick(when)
 
     def _join(self, when, who, *, level=None, sit_on_top_ok=None, route="listing", via=None):
+        """Join, or for an invite-only session through a member's own link (route member_link, via that member),
+        ask to join: the organiser approves or declines."""
         p = self.world.people[who]
         if self.stage != "open": raise Refused("Not available (session closed)")
-        if who in self.members:
+        if who in self.members and self.members[who].state != "withdrawn":
             m = self.members[who]
-            raise Refused("Not available (removed earlier)" if m.state == "removed" else "already a member or left")
-        if self.visibility == "invite_only" and route not in ("link", "past_kaki_invite"):
+            if m.state == "waiting": raise Refused("already asked; waiting for the organiser")
+            raise Refused("Not available (removed earlier)" if m.state == "removed" else
+                          "Not available (request declined or lapsed)" if m.state in REQUEST_STATES else
+                          "already a member or left")
+        asking = False
+        if route == "member_link":
+            sharer = self.members.get(via)
+            if not sharer or not sharer.active: raise Refused("Not available (that link no longer works)")
+            if via == self.organiser and not self.organiser_out:
+                route = "link"                     # the organiser's own link: in at once
+            elif self.visibility == "invite_only":
+                asking = True
+        if self.visibility == "invite_only" and route not in ("link", "member_link", "past_kaki_invite"):
             raise Refused("Not available (invite only)")
         if when >= self.cutoff: raise Refused("Not available (after the cut-off)")
         if self.locked_at: raise Refused("Not available (roster locked by the first I'm going)")
@@ -436,9 +465,16 @@ class Session:
                 raise Refused(f"needs the tick 'I hold {LEVEL_NAMES[self.level_required]} or above'")
         elif sit_on_top_ok is None:
             raise Refused("answer 'Happy to paddle a sit-on-top kayak?' first")
-        self.members[who] = Member(who, level=level, sit_on_top_ok=sit_on_top_ok, route=route)
         said = (f"ticks {LEVEL_NAMES[level]}" if self.kind == "expedition" else
                 "sit-on-top is fine" if sit_on_top_ok else f"not sit-on-top, {LEVEL_NAMES[level]}")
+        if asking:
+            self.members[who] = Member(who, state="waiting", level=level, sit_on_top_ok=sit_on_top_ok, route=route,
+                                       invited_by=via)
+            self.say(when, f"{who} asks to join via {via}'s link ({said}) · waiting for the organiser")
+            self.email(when, "Someone is waiting to join", {self.organiser})
+            return
+        self.members[who] = Member(who, level=level, sit_on_top_ok=sit_on_top_ok, route=route,
+                                   invited_by=via if route == "member_link" else None)
         self.say(when, f"{who} joins via {route} ({said}) · {len(self.active())}/{self.maximum}")
         if self.opens <= when < self.cutoff:
             self.email(when, "Are you going?", {who})
@@ -460,6 +496,8 @@ class Session:
             self.locked_at = when
             self.registration_open = False
         self.say(when, f"{who}: I'm going{' → roster LOCKED' if first else ''} ({len(self.going())} going of {len(self.active())})")
+        if first:
+            self.lapse_requests(when, "the roster locked")
         self.announce_formed(when)
 
     def _out(self, when, who):
@@ -566,6 +604,36 @@ class Session:
         self.say(when, "Guide booked (as reported by the organiser)")
         self.announce_formed(when)
 
+    def _approve(self, when, who, target):
+        if not self.is_organiser(who): raise Refused("only the organiser")
+        m = self.members.get(target)
+        if not m or m.state != "waiting": raise Refused("no request waiting")
+        if self.stage != "open" or self.locked_at or when >= self.cutoff: raise Refused("closed to new people")
+        p = self.world.people[target]
+        if self.women_only and p.gender != "woman": raise Refused("women only; their My details isn't Female")
+        if any(self.world.blocked(target, n) for n in self.active()): raise Refused("a block")
+        if len(self.active()) >= self.maximum: raise Refused("Full")
+        if self.world.overlaps(target, self.start, self.end, skip=self): raise Refused("they're in an overlapping session")
+        m.state = "joined"
+        self.say(when, f"{who} approves {target} · {len(self.active())}/{self.maximum}")
+        self.email(when, "You're in", {target})
+        if self.opens <= when < self.cutoff:
+            self.email(when, "Are you going?", {target})
+            self.prompted.add(target)
+
+    def _decline(self, when, who, target):
+        if not self.is_organiser(who): raise Refused("only the organiser")
+        m = self.members.get(target)
+        if not m or m.state != "waiting": raise Refused("no request waiting")
+        m.state = "declined"
+        self.say(when, f"{who} declines {target} (quiet: they see Not available)")
+
+    def _withdraw(self, when, who):
+        m = self.members.get(who)
+        if not m or m.state != "waiting": raise Refused("no request waiting")
+        m.state = "withdrawn"
+        self.say(when, f"{who} withdraws the request")
+
     def _close(self, when, who):
         if not self.is_organiser(who) or self.locked_at: raise Refused("not after the lock")
         self.registration_open = False
@@ -599,6 +667,7 @@ class Session:
         if self.stage != "open": raise Refused("already closed")
         self.stage = "cancelled"
         self.say(when, "Cancelled by the organiser")
+        self.lapse_requests(when, "cancelled")
         if self.locked_at:
             self.email(when, "Change to your session", set(self.active()) - {who})
         else:

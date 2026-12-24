@@ -70,6 +70,7 @@ class SessionMember(Base):
     up_for_food     = Column(Boolean, nullable=False, default=False)      # members see only the count
     join_route      = Column(String(20), nullable=False, default="listing")
     invited_by      = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    invite_token    = Column(String(64), nullable=True)      # this member's own invite link (unique when set)
     joined_at       = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     answered_at     = Column(DateTime(timezone=True), nullable=True)
     left_at         = Column(DateTime(timezone=True), nullable=True)
@@ -145,6 +146,8 @@ class EmailOutbox(Base):
     attempts     = Column(SmallInteger, nullable=False, default=0)
     last_error   = Column(String(500), nullable=True)
     send_after   = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    urgency      = Column(String(10), nullable=False, server_default="info")   # action, alert or info
+    respond_by   = Column(DateTime(timezone=True), nullable=True)              # action: skip if sent after this
     sent_at      = Column(DateTime(timezone=True), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
     created_at   = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

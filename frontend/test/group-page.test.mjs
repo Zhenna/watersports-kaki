@@ -226,3 +226,62 @@ test("Open to in Account: each with its days, a switch to pause, and Remove", as
   assert.deepEqual(sent, [["PATCH", "/api/me/open-to/a1", { active: false }], ["DELETE", "/api/me/open-to/a1", undefined]]);
   assert.match(doc.getElementById("wsk-open-to-list").textContent, /Nothing yet/);
 });
+
+test("invite only: a member's own link card, the organiser's approval list", async () => {
+  const { doc } = page();
+  const sent = [];
+  const pg = memberPage({ visibility: "invite_only", invite_token: "ben-tok", invite_needs_approval: true });
+  openGroupPage(ctx(), { api: async (m, p, b) => { if (m === "POST") sent.push([p, b]); return { ok: true, json: pg }; },
+    link: (c, t) => `https://x/app/?group=${c}&t=${t}` }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Invite someoneThis group is invite only\. People who open your link ask to join, and Ann T\. \(the organiser\) approves each one\./);
+  assert.match(d.textContent, /https:\/\/x\/app\/\?group=KAYAK-0109-0800-K7P&t=ben-tok/);
+  assert.match(d.textContent, /Your link stops working once the first person says I'm going\./);
+  assert.equal(button(d, "Share the code and link"), undefined, "a private group shares only own links");
+  const wa = find(d, (n) => n.tag === "a")[0];
+  assert.match(wa.href, /^https:\/\/wa\.me\/\?text=/);
+  assert.match(decodeURIComponent(wa.href), /t=ben-tok/);
+
+  const { doc: doc2 } = page();
+  const org = memberPage({ visibility: "invite_only", invite_token: "org-tok", invite_needs_approval: false,
+    requests: [{ member: "u9", name: "Dan L.", invited_by: "Ben K.", said: "1 Star" }],
+    actions: { ...memberPage().actions, reschedule: true, remove: [] } });
+  openGroupPage(ctx(), { api: async (m, p, b) => { if (m === "POST") sent.push([p, b]); return { ok: true, json: org }; }, link: () => "x" }, { doc: doc2 });
+  await tick();
+  d = doc2.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Waiting to join · 1Dan L\.invited by Ben K\.1 Star/);
+  assert.match(d.textContent, /People who open your link join straight away\./);
+  button(d, "Approve").click();
+  await tick();
+  button(doc2.getElementById("wsk-group-page"), "Decline").click();
+  await tick();
+  assert.deepEqual(sent, [["/api/groups/KAYAK-0109-0800-K7P/approve", { member: "u9" }], ["/api/groups/KAYAK-0109-0800-K7P/decline", { member: "u9" }]]);
+});
+
+test("through a member's link: Ask to join, then Waiting for the organiser with Withdraw", async () => {
+  const { doc } = page();
+  const asks = [];
+  let state = base({ visibility: "invite_only", asks: true, invited_by: "Ben K.", actions: { join: true } });
+  const calls = [];
+  openGroupPage(ctx({ token: "ben-tok" }), { api: async (m, p, b) => { calls.push([m, p]); return { ok: true, json: state }; }, link: () => "",
+    onJoin: (pg, t) => asks.push([pg.asks, t]) }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Ben K\. invited you/);
+  assert.match(d.textContent, /This group is invite only: the organiser approves each new member\./);
+  button(d, "Ask to join").click();
+  assert.deepEqual(asks, [[true, "ben-tok"]]);
+
+  const { doc: doc2 } = page();
+  state = base({ visibility: "invite_only", request: { waiting: true, invited_by: "Ben K." }, actions: { withdraw: true } });
+  openGroupPage(ctx({ token: "ben-tok" }), { api: async (m, p) => { calls.push([m, p]); return { ok: true, json: state }; }, link: () => "" }, { doc: doc2 });
+  await tick();
+  d = doc2.getElementById("wsk-group-page");
+  assert.match(d.textContent, /^Your request/);
+  assert.match(d.textContent, /Waiting for the organiserAnn T\. has your request \(invited by Ben K\.\)\. We'll email you when you're in\./);
+  assert.doesNotMatch(d.textContent, /Members|Roles/);
+  button(d, "Withdraw my request").click();
+  await tick(); await tick();
+  assert.deepEqual(calls.slice(-2), [["POST", "/api/groups/KAYAK-0109-0800-K7P/withdraw"], ["GET", "/api/groups/KAYAK-0109-0800-K7P?t=ben-tok"]]);
+});

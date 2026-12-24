@@ -30,7 +30,7 @@ class OrganiserRoute(unittest.TestCase):
 
     def test_the_engine_uses_the_same_routes(self):
         from services.sessions.engine import JOIN_ROUTES
-        self.assertEqual(JOIN_ROUTES, M.NEW_ROUTES)
+        self.assertTrue(set(M.NEW_ROUTES) <= set(JOIN_ROUTES))           # later migrations add more (d8e4a6c2b913)
 
     def test_upgrade_replaces_the_check(self):
         fake_op = mock.MagicMock()

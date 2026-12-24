@@ -357,4 +357,35 @@ def s21_sweep_and_food():
                        f"Check with the operator (windsurf): {__import__('services.sessions.engine', fromlist=['x']).operator_check('windsurf')}"])
 
 
+def s22_invite_only_member_links():
+    w = World(); people(w, "Org", "Ann", "Ben", "Cat", "Dan", "Eve", "Fay", "Gus", "Zed")
+    s = w.create(WED(9), "Org", start=SAT8, visibility="invite_only")
+    s.act(WED(10), "Ann", "join", sit_on_top_ok=True, route="member_link", via="Org")      # the organiser's link: in at once
+    s.act(WED(11), "Ben", "join", sit_on_top_ok=True, route="member_link", via="Ann")      # a member's link: asks
+    s.act(WED(11, 30), "Zed", "join", sit_on_top_ok=True)
+    s.act(WED(12), "Cat", "join", sit_on_top_ok=True, route="member_link", via="Ann")
+    s.act(WED(12, 30), "Dan", "join", sit_on_top_ok=False, level="star_1", route="member_link", via="Ann")
+    s.act(WED(13), "Ben", "join", sit_on_top_ok=True, route="member_link", via="Ann")
+    s.act(WED(13, 30), "Eve", "join", sit_on_top_ok=True, route="member_link", via="Ben")   # Ben is only waiting
+    s.act(WED(14), "Ann", "approve", "Ben")
+    s.act(WED(15), "Org", "approve", "Ben")
+    s.act(WED(16), "Cat", "withdraw")
+    s.act(WED(16, 30), "Eve", "join", sit_on_top_ok=True, route="member_link", via="Ben")
+    s.act(WED(17), "Org", "decline", "Eve")
+    s.act(WED(17, 30), "Eve", "join", sit_on_top_ok=True, route="member_link", via="Ben")
+    s.act(THU(9), "Org", "approve", "Dan")
+    s.act(THU(10), "Fay", "join", sit_on_top_ok=True, route="member_link", via="Dan")
+    s.act(THU(11), "Gus", "join", sit_on_top_ok=True, route="member_link", via="Dan")
+    s.act(THU(12), "Org", "approve", "Fay")
+    s.act(THU(12, 5), "Org", "approve", "Gus")
+    s.act(THU(13), "Cat", "join", sit_on_top_ok=True, route="member_link", via="Ann")
+    s.act(FRI(9), "Ann", "going")
+    s.act(FRI(9, 30), "Org", "approve", "Cat")
+    s.act(FRI(10), "Gus", "join", sit_on_top_ok=True, route="member_link", via="Dan")
+    s.look(FRI(11), "Org")
+    return transcript("22. Invite only, shared by members: ask, approve, decline, withdraw, full, lapse at the lock",
+                      w, [s], [f"Find {s.code} as Ben (approved): {w.find(s.code, 'Ben')}",
+                               f"Find {s.code} as Eve (declined): {w.find(s.code, 'Eve')}"])
+
+
 SCENARIOS = {name: fn for name, fn in sorted(globals().items()) if name.startswith("s") and name[1:3].isdigit()}

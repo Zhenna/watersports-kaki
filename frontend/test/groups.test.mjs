@@ -309,3 +309,23 @@ test("Open to: weekends, morning and afternoon by default; saved through the API
   assert.deepEqual(sent, [["POST", "/api/me/open-to", { sport: "kayak", spot: "pasir-ris-beach-carpark-e", days: "weekends", parts: ["am"] }]]);
   assert.match(doc.getElementById("wsk-open-to").textContent, /Saved\./);
 });
+
+test("asking to join an invite-only group through a member's link", async () => {
+  const { doc } = page();
+  const sent = [];
+  const pg = { ...card(), available: true, asks: true, invited_by: "Ben K.", visibility: "invite_only" };
+  openJoinSheet(pg, { levels: LEVELS, gender: null, nowIso: "2027-01-07T10:00:00", sportName: "Kayak", spotName: "Pasir Ris", routes: ROUTES },
+    { api: async (m, p, b) => { sent.push([p, b]); return { ok: true, json: { ...pg, request: { waiting: true } } }; }, onJoined() {} }, { doc, token: "ben-tok" });
+  let d = doc.getElementById("wsk-group-join");
+  assert.match(d.textContent, /Ben K\. invited you/);
+  assert.match(d.textContent, /This group is invite only, so Ann T\. \(the organiser\) approves each new member\. We'll email you when you're in\./);
+  assert.equal(button(d, "Join"), undefined);
+  button(d, "Yes").click();
+  button(doc.getElementById("wsk-group-join"), "Ask to join").click();
+  await tick();
+  assert.deepEqual(sent, [["/api/groups/KAYAK-0109-0800-K7P/join", { sit_on_top_ok: true, t: "ben-tok" }]]);
+});
+
+test("a request waiting shows under Your groups", () => {
+  assert.equal(groupLine(card({ spot: "x", waiting: true }), { spots: [], withDay: true, withSpot: true }).sub, "Waiting for the organiser \u00b7 3 of 5 joined");
+});

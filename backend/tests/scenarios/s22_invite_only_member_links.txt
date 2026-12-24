@@ -1,0 +1,41 @@
+# 22. Invite only, shared by members: ask, approve, decline, withdraw, full, lapse at the lock
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, invite only
+Wed 10:00  Ann joins via link (sit-on-top is fine) · 2/5
+Wed 11:00  Ben asks to join via Ann's link (sit-on-top is fine) · waiting for the organiser
+Wed 11:00  ✉ Someone is waiting to join · KAYAK-0109-0800-K7P → Org
+Wed 11:30  ✗ Zed join: refused — Not available (invite only)
+Wed 12:00  Cat asks to join via Ann's link (sit-on-top is fine) · waiting for the organiser
+Wed 12:00  ✉ Someone is waiting to join · KAYAK-0109-0800-K7P → Org
+Wed 12:30  Dan asks to join via Ann's link (not sit-on-top, 1 Star) · waiting for the organiser
+Wed 12:30  ✉ Someone is waiting to join · KAYAK-0109-0800-K7P → Org
+Wed 13:00  ✗ Ben join: refused — already asked; waiting for the organiser
+Wed 13:30  ✗ Eve join: refused — Not available (that link no longer works)
+Wed 14:00  ✗ Ann approve Ben: refused — only the organiser
+Wed 15:00  Org approves Ben · 3/5
+Wed 15:00  ✉ You're in · KAYAK-0109-0800-K7P → Ben
+Wed 16:00  Cat withdraws the request
+Wed 16:30  Eve asks to join via Ben's link (sit-on-top is fine) · waiting for the organiser
+Wed 16:30  ✉ Someone is waiting to join · KAYAK-0109-0800-K7P → Org
+Wed 17:00  Org declines Eve (quiet: they see Not available)
+Wed 17:30  ✗ Eve join: refused — Not available (request declined or lapsed)
+Thu 09:00  Org approves Dan · 4/5
+Thu 09:00  ✉ You're in · KAYAK-0109-0800-K7P → Dan
+Thu 10:00  Fay asks to join via Dan's link (sit-on-top is fine) · waiting for the organiser
+Thu 10:00  ✉ Someone is waiting to join · KAYAK-0109-0800-K7P → Org
+Thu 11:00  Gus asks to join via Dan's link (sit-on-top is fine) · waiting for the organiser
+Thu 11:00  ✉ Someone is waiting to join · KAYAK-0109-0800-K7P → Org
+Thu 12:00  Org approves Fay · 5/5
+Thu 12:00  ✉ You're in · KAYAK-0109-0800-K7P → Fay
+Thu 12:05  ✗ Org approve Gus: refused — Full
+Thu 13:00  ✗ Cat join: refused — Full
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Dan, Fay, Org
+Fri 09:00  Ann: I'm going → roster LOCKED (1 going of 5)
+Fri 09:00  Gus: request lapsed (the roster locked)
+Fri 09:30  ✗ Org approve Cat: refused — no request waiting
+Fri 10:00  ✗ Gus join: refused — Not available (request declined or lapsed)
+Fri 11:00  Org sees: Confirming | 1 going of 5 | 0 female, 0 male, 5 not specified | 30s: 1 · 40s: 2 · not specified: 2 | 1 × 1 Star · 4 × not specified
+
+At Fri 11:00, KAYAK-0109-0800-K7P: Confirming
+Find KAYAK-0109-0800-K7P as Ben (approved): Opens the session
+Find KAYAK-0109-0800-K7P as Eve (declined): Not available

@@ -16,7 +16,19 @@ from .engine import Member, Person, Session, World
 SGT = timezone(timedelta(hours=8))
 
 EMAIL_KINDS = {"Are you going?": "are_you_going", "Group formed": "group_formed", "Didn't form": "didnt_form",
-               "Change to your session": "change", "Sessions you're open to": "open_to_digest"}
+               "Change to your session": "change", "Sessions you're open to": "open_to_digest",
+               "Someone is waiting to join": "join_request", "You're in": "join_approved"}
+
+# How urgent each email is. action: needs a reply before a deadline (respond_by). alert: plans changed, go or don't.
+# info: can wait. Email is the only channel for now; these decide push and in-app behaviour after the app's release.
+URGENCY = {"are_you_going": "action", "join_request": "action",
+           "group_formed": "alert", "didnt_form": "alert", "change": "alert",
+           "join_approved": "info", "open_to_digest": "info"}
+
+
+def respond_by(kind: str, s) -> datetime | None:
+    """The deadline of an action email, as an instant: answers and approvals end at the cut-off at the latest."""
+    return to_utc(s.cutoff) if URGENCY.get(kind) == "action" and s is not None else None
 
 
 def to_local(dt: datetime | None) -> datetime | None:
@@ -38,7 +50,7 @@ def dedupe_key(kind: str, session_id: str, to: str, schedule_version: int, when:
     each change once."""
     if kind == "are_you_going":
         return f"{kind}:{session_id}:{schedule_version}:{to}"
-    if kind in ("group_formed", "didnt_form"):
+    if kind in ("group_formed", "didnt_form", "join_approved"):
         return f"{kind}:{session_id}:{to}"
     return f"{kind}:{session_id}:{to}:{when.isoformat()}"
 
@@ -68,6 +80,7 @@ def world_from_rows(*, sessions, members, codes, people, blocks=(), checkins=(),
                     schedule_version=r["schedule_version"], created_at=to_local(r.get("created_at")))
         s.id = sid
         s.invite_token = r.get("invite_token")
+        s.member_tokens = {}                     # a member's own invite link → that member
         mine = sorted((c for c in codes if str(c["session_id"]) == sid), key=lambda c: (c["status"] == "current",
                                                                                           c["created_at"]))
         s.codes = [c["code"] for c in mine]
@@ -81,7 +94,10 @@ def world_from_rows(*, sessions, members, codes, people, blocks=(), checkins=(),
                                     sit_on_top_ok=m.get("sit_on_top_ok"), lead=bool(m.get("is_lead")),
                                     sweep=bool(m.get("is_sweep")), checks_with_operator=bool(m.get("checks_with_operator")),
                                     route=m.get("join_route") or "listing", checked_in=(sid, uid) in checked,
-                                    up_for_food=bool(m.get("up_for_food")))
+                                    up_for_food=bool(m.get("up_for_food")),
+                                    invited_by=str(m["invited_by"]) if m.get("invited_by") else None)
+            if m.get("invite_token"):
+                s.member_tokens[m["invite_token"]] = uid
         om = s.members.get(s.organiser)
         s.organiser_out = bool(s.locked_at and om and om.state in ("out", "left"))
         s.prompted = {u for u in s.members if dedupe_key("are_you_going", sid, u, s.schedule_version, start) in keys}
@@ -135,7 +151,7 @@ def changes(s: Session, before: dict, when: datetime) -> dict:
         old = before["members"].get(n)
         row = {"user_id": n, "state": m["state"], "level_statement": m["level"], "sit_on_top_ok": m["sit_on_top_ok"],
                "is_lead": m["lead"], "is_sweep": m["sweep"], "checks_with_operator": m["checks_with_operator"],
-               "up_for_food": m["up_for_food"], "join_route": m["route"]}
+               "up_for_food": m["up_for_food"], "join_route": m["route"], "invited_by": s.members[n].invited_by}
         if old is None:
             out["members_new"].append(row)
             out["events"].append(("joined", n, {"route": m["route"]}))
@@ -158,7 +174,12 @@ def changes(s: Session, before: dict, when: datetime) -> dict:
             out["events"].append(("rescheduled", None, {"from": old_code, "to": new_code}))
     for t, kind, to, _code in s.world.outbox[before["outbox"]:]:
         k = EMAIL_KINDS.get(kind, kind)
+        payload = {"code": s.code, "start": s.start.isoformat()}
+        if k == "join_request":                  # who is waiting, and whose link they came through
+            payload["waiting"] = [{"user_id": n, "invited_by": m.invited_by} for n, m in s.members.items()
+                                  if m.state == "waiting"]
         out["emails"].append({"kind": k, "recipient_id": to, "send_after": to_utc(t),
                               "dedupe_key": dedupe_key(k, sid, to, s.schedule_version, t),
-                              "payload": {"code": s.code, "start": s.start.isoformat()}})
+                              "urgency": URGENCY.get(k, "info"), "respond_by": respond_by(k, s),
+                              "payload": payload})
     return out

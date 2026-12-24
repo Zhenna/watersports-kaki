@@ -88,7 +88,7 @@ export function groupLine(card, { routes, spots, withDay = false, withSpot = fal
   const what = card.kind === "expedition" ? (routeOf(routes, card.route) || {}).name || "Expedition" : "Recreational";
   const head = [withDay ? dayTitle(card.start) : null, timeText(card.start), withSpot ? spotName(spots, card.spot) : what]
     .filter(Boolean).join(" \u00b7 ");
-  const status = STATUS_LABELS[card.status];
+  const status = card.waiting ? "Waiting for the organiser" : STATUS_LABELS[card.status];
   const sub = [withSpot && status ? status : null, `${card.joined} of ${card.maximum} joined`,
     withSpot ? null : card.started_by ? `started by ${card.started_by}` : null].filter(Boolean).join(" \u00b7 ");
   return { code: card.code, day: (card.start || "").slice(0, 10), head, sub, womenOnly: !!card.women_only };
@@ -712,6 +712,9 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
   draw();
 }
 
+/** The words of a WhatsApp message with a group's link. */
+export function waLink(text) { return `https://wa.me/?text=${encodeURIComponent(text)}`; }
+
 /**
  * The Join questions for one group. page: GET /api/groups/{code} (public part). ctx: {levels, gender, nowIso, sportName,
  * spotName, routes}. h: api, onJoined(page), onDetails().
@@ -730,6 +733,7 @@ export function openJoinSheet(page, ctx, h, { doc = globalThis.document, token =
     head.appendChild(el("h3", null, `${dayTitle(page.start)} \u00b7 ${rangeText(page.start, page.end)}`));
     head.appendChild(el("p", "wsk-gs-note", [ctx.sportName, ctx.spotName, page.kind === "expedition" ? (route ? route.name : "Expedition") : "Recreational"].filter(Boolean).join(" \u00b7 ")));
     head.appendChild(el("p", "wsk-gs-note", `${page.joined} of ${page.maximum} joined \u00b7 goes ahead with ${page.minimum} going${page.started_by ? ` \u00b7 started by ${page.started_by}` : ""}`));
+    if (page.invited_by) head.appendChild(el("p", "wsk-gs-note", `${page.invited_by} invited you`));
     inner.appendChild(head);
 
     if (page.women_only && ctx.gender !== "woman") {
@@ -761,6 +765,20 @@ export function openJoinSheet(page, ctx, h, { doc = globalThis.document, token =
 
     const opens = addHours(page.start, -24), cutoff = addHours(page.start, -3);
     const asked = ctx.nowIso && asDate(opens) <= asDate(ctx.nowIso);
+    if (page.asks) {
+      inner.appendChild(el("div", "wsk-gs-box info",
+        `This group is invite only, so ${page.started_by || "the organiser"} (the organiser) approves each new member. We'll email you when you're in.`));
+      const ask = button(el, "wsk-gs-go", "Ask to join", submit);
+      ask.disabled = busy;
+      inner.appendChild(ask);
+      if (error) {
+        const e = el("p", "wsk-gs-err", error);
+        e.setAttribute("role", "alert");
+        inner.appendChild(e);
+      }
+      show(d);
+      return;
+    }
     inner.appendChild(el("div", "wsk-gs-box info", asked
       ? `It's within a day of the start, so answer "Are you going?" on the group's page once you've joined. Answer by ${shortWhen(cutoff)}: no answer counts as not going.`
       : `${shortWhen(opens)} we'll email you "Are you going?" with tomorrow's conditions. Answer by ${shortWhen(cutoff)}: no answer counts as not going.`));

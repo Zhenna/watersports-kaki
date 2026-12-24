@@ -109,6 +109,30 @@ class SessionPage(unittest.TestCase):
         self.assertFalse(V.session_page(io, WED(13), "ben")["available"])
         self.assertTrue(V.session_page(io, WED(13), "ben", via_link=True)["actions"]["join"])
 
+    def test_invite_only_shared_by_a_member_asks_and_the_organiser_approves(self):
+        io = self.w.create(WED(9), "org", spot="pasir-ris", start=datetime(2027, 1, 11, 9), visibility="invite_only")
+        io.invite_token = "org-tok"
+        io.act(WED(10), "ben", "join", sit_on_top_ok=True, route="link")
+        io.member_tokens = {"ben-tok": "ben"}
+        ben = V.session_page(io, WED(11), "ben")
+        self.assertEqual((ben["invite_token"], ben["invite_needs_approval"]), ("ben-tok", True))
+        org = V.session_page(io, WED(11), "org")
+        self.assertEqual((org["invite_token"], org["invite_needs_approval"]), ("org-tok", False))
+        dan = V.session_page(io, WED(11), "dan", via="ben")                     # through Ben's link
+        self.assertEqual((dan["available"], dan["asks"], dan["invited_by"], dan["actions"]["join"]), (True, True, "Ben K.", True))
+        self.assertFalse(V.session_page(io, WED(11), "dan")["available"])        # no link: Not available
+        io.act(WED(12), "dan", "join", sit_on_top_ok=False, level="star_1", route="member_link", via="ben")
+        wait = V.session_page(io, WED(12), "dan")
+        self.assertEqual((wait["request"], wait["actions"]), ({"waiting": True, "invited_by": "Ben K."}, {"withdraw": True}))
+        self.assertNotIn("members", wait)
+        org = V.session_page(io, WED(12), "org")
+        self.assertEqual(org["requests"], [{"member": "dan", "name": "Dan L.", "invited_by": "Ben K.", "said": "1 Star"}])
+        self.assertNotIn("requests", V.session_page(io, WED(12), "ben"))       # the organiser's alone
+        mine = V.day_list(self.w, WED(12), "dan", "kayak", "pasir-ris", date(2027, 1, 11))["mine"]
+        self.assertEqual([(g["code"], g.get("waiting")) for g in mine], [(io.code, True)])
+        io.act(WED(13), "org", "decline", "dan")
+        self.assertEqual(V.session_page(io, WED(13), "dan", via="ben"), {"code": io.code, "available": False})
+
     def test_trying_an_action_changes_nothing(self):
         before = (len(self.w.log), {n: m.state for n, m in self.s.members.items()})
         V.session_page(self.s, FRI(9), "ben")

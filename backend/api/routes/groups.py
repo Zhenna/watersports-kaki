@@ -11,7 +11,10 @@ POST /api/groups                      Start a group (returns its page, with the 
 POST /api/groups/{code}/join          Join: {sit_on_top_ok, level, t}
 POST /api/groups/{code}/{action}      going, out, leave, cancel, check_in, undo_check_in, food {on}, lead, sweep,
                                       check_with_operator, step_down {role}, guide_booked, close, reopen,
-                                      remove {member}, reschedule {start}
+                                      remove {member}, reschedule {start}, approve {member}, decline {member},
+                                      withdraw
+Invite only: ?t= is the organiser's link (join at once) or a member's own link (ask to join; the organiser
+approves or declines). Members see their own link on the page as invite_token.
 When the rules say no, the answer is 409 with the reason, and nothing about the action is written.
 
 GET  /api/me/details                  your year of birth and gender (Female, Male or blank)
@@ -94,8 +97,8 @@ def session_page(code: str, t: str | None = None, user: User = Depends(current_u
         store.save_all(db, by_id, before, now)
         db.commit()
         s = by_id[ids[0]]
-        via_link = bool(t) and t == getattr(s, "invite_token", None)
-        return views.session_page(s, now, viewer, via_link=via_link)
+        route, via = actions.link_route(s, t)
+        return views.session_page(s, now, viewer, via_link=route == "link", via=via)
 
 
 @router.get("/groups/find/{code}")

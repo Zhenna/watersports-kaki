@@ -172,6 +172,28 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         route = self.count("SELECT join_route FROM session_members WHERE user_id = :u", u=self.ben)
         self.assertEqual(route, "link")
 
+    def test_a_members_link_asks_the_organiser_approves_and_emails_carry_urgency(self):
+        cat = self.user("Test Cat", "woman")
+        private = self.start_group(visibility="invite_only")
+        ben = self.actions.join(self.db, private["code"], self.ben, {"sit_on_top_ok": True, "t": private["invite_token"]},
+                                self.now)
+        self.assertTrue(ben["invite_token"] and ben["invite_token"] != private["invite_token"])
+        self.assertTrue(ben["invite_needs_approval"])
+        asked = self.actions.join(self.db, private["code"], cat, {"sit_on_top_ok": True, "t": ben["invite_token"]}, self.now)
+        self.assertEqual(asked["request"], {"waiting": True, "invited_by": "Test B."})
+        row = self.db.execute(self.text("SELECT state, join_route, invited_by FROM session_members WHERE user_id = :u"),
+                              {"u": cat}).one()
+        self.assertEqual((row.state, row.join_route, str(row.invited_by)), ("waiting", "member_link", self.ben))
+        mail = self.db.execute(self.text("SELECT kind, urgency, respond_by FROM email_outbox WHERE recipient_id = :u"),
+                               {"u": self.org}).all()
+        self.assertEqual([(m.kind, m.urgency, m.respond_by is not None) for m in mail], [("join_request", "action", True)])
+        org = self.views.session_page(*self._session(private["code"]), self.org)
+        self.assertEqual([r["name"] for r in org["requests"]], ["Test C."])
+        page = self.actions.act(self.db, private["code"], self.org, "approve", {"member": cat}, self.now)
+        self.assertEqual(page["joined"], 3)
+        self.assertEqual(self.count("SELECT state FROM session_members WHERE user_id = :u", u=cat), "joined")
+        self.assertEqual(self.count("SELECT urgency FROM email_outbox WHERE recipient_id = :u", u=cat), "info")
+
     def test_one_group_at_a_time(self):
         a = self.start_group()
         b = self.start_group(who=self.user("Test Pat", "man"), start=self.start + timedelta(hours=1))

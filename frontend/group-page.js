@@ -5,7 +5,7 @@
 //
 // Everything is set with textContent, never innerHTML.
 
-import { STATUS_LABELS, addHours, dayTitle, problemText, rangeText, shortWhen, startTimes, timeText, ui } from "./groups.js";
+import { STATUS_LABELS, addHours, dayTitle, problemText, rangeText, shortWhen, startTimes, timeText, ui, waLink } from "./groups.js";
 
 const PAGE_CSS = `
 .wsk-gs .wsk-gp-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
@@ -39,6 +39,12 @@ const PAGE_CSS = `
 .wsk-gs .wsk-gp-out{border:1.5px solid #c5d3e8;background:#fff;color:#1565c0;font:inherit;font-weight:700;font-size:1.05rem;border-radius:14px;padding:12px;cursor:pointer}
 .wsk-gs .wsk-gp-danger{color:#a32020}
 .wsk-gs .wsk-gp-input{width:100%;font:inherit;font-size:1rem;padding:10px 12px;border:1.5px solid #c5d3e8;border-radius:12px;background:#fff;color:#0d2c5b;box-sizing:border-box}
+.wsk-gs .wsk-gp-linkbox{font:600 .78rem ui-monospace,Menlo,monospace;color:#0d2c5b;background:#f1f5fb;border:1px solid #dbe3f0;border-radius:10px;padding:8px 10px;margin-top:8px;word-break:break-all}
+.wsk-gs .wsk-gp-req{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid #e6ecf5}
+.wsk-gs .wsk-gp-req:first-of-type{border-top:none}
+.wsk-gs .wsk-gp-req .nm{flex:1;min-width:0;line-height:1.3}
+.wsk-gs .wsk-gp-req .nm small{display:block;color:#5b6b86;font-size:.78rem}
+.wsk-gs .wsk-gp-req .go{background:#1565c0;border-color:#1565c0;color:#fff}
 .wsk-gs .wsk-gp-switch{appearance:none;-webkit-appearance:none;width:46px;height:28px;margin:0;border-radius:999px;background:#c5d3e8;position:relative;flex:none;cursor:pointer;transition:background .15s}
 .wsk-gs .wsk-gp-switch::before{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .15s}
 .wsk-gs .wsk-gp-switch:checked{background:#1565c0}
@@ -128,12 +134,13 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       confirmCancel = false;
       moving = null;
       h.onChanged && h.onChanged(action, page);
+      if (action === "withdraw") return load();     // back to the link's own page, where they can ask again
     } else error = problemText(r);
     draw();
   }
 
   function draw() {
-    const { d, inner, el } = ui.sheet(doc, "wsk-group-page", !page ? "Group" : page.available === false ? "Not available" : page.member ? "Your group" : "Group");
+    const { d, inner, el } = ui.sheet(doc, "wsk-group-page", !page ? "Group" : page.available === false ? "Not available" : page.member ? "Your group" : page.request ? "Your request" : "Group");
     if (!d.dataset.wired) {
       d.dataset.wired = "1";
       d.addEventListener("close", () => h.onClose && h.onClose());
@@ -164,9 +171,19 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
     inner.appendChild(head);
 
     if (!member) {           // someone looking in: the details and Join, nothing else
-      if (page.actions && page.actions.join) {
-        inner.appendChild(b("wsk-gs-go", "Join", () => h.onJoin(page, ctx.token)));
-        inner.appendChild(el("p", "wsk-gs-note", "You'll answer a question or two first."));
+      if (page.request) {             // asked through a member's link, waiting for the organiser
+        const box = el("div", "wsk-gs-box");
+        box.appendChild(el("h3", null, "Waiting for the organiser"));
+        box.appendChild(el("p", "wsk-gs-note", `${page.started_by || "The organiser"} has your request${page.request.invited_by ? ` (invited by ${page.request.invited_by})` : ""}. We'll email you when you're in. If it isn't approved before the group closes to new people (the first I'm going), it lapses.`));
+        box.appendChild(b("wsk-gp-link", "Withdraw my request", () => act("withdraw")));
+        inner.appendChild(box);
+        if (error) inner.appendChild(el("p", "wsk-gs-err", error));
+      } else if (page.actions && page.actions.join) {
+        if (page.invited_by) head.appendChild(el("p", "wsk-gs-note", `${page.invited_by} invited you`));
+        inner.appendChild(b("wsk-gs-go", page.asks ? "Ask to join" : "Join", () => h.onJoin(page, ctx.token)));
+        inner.appendChild(el("p", "wsk-gs-note", page.asks
+          ? "This group is invite only: the organiser approves each new member."
+          : "You'll answer a question or two first."));
       } else {
         inner.appendChild(el("div", "wsk-gs-box info", page.full ? "This group is full." : "This group isn't open to new people."));
       }
@@ -208,6 +225,28 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       const e = el("p", "wsk-gs-err", error);
       e.setAttribute("role", "alert");
       inner.appendChild(e);
+    }
+
+    // requests waiting for the organiser
+    if ((page.requests || []).length) {
+      const req = el("div", "wsk-gs-box blue");
+      req.appendChild(el("h3", null, `Waiting to join \u00b7 ${page.requests.length}`));
+      for (const r of page.requests) {
+        const row = el("div", "wsk-gp-req");
+        const nm = el("span", "nm", r.name);
+        if (r.invited_by) nm.appendChild(el("small", null, `invited by ${r.invited_by}`));
+        if (r.said) nm.appendChild(el("small", null, r.said));
+        row.appendChild(nm);
+        const ok = b("wsk-gs-sm go", "Approve", () => act("approve", { member: r.member }));
+        ok.setAttribute("aria-label", `Approve ${r.name}`);
+        const no = b("wsk-gs-sm", "Decline", () => act("decline", { member: r.member }));
+        no.setAttribute("aria-label", `Decline ${r.name}`);
+        row.appendChild(ok);
+        row.appendChild(no);
+        req.appendChild(row);
+      }
+      req.appendChild(el("p", "wsk-gs-note", "Decline is quiet: they see Not available. Requests still waiting when the first person says I'm going lapse."));
+      inner.appendChild(req);
     }
 
     // roles
@@ -341,7 +380,28 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
     }
 
     // share, and leaving
-    if (["gathering", "confirming"].includes(page.status) && !page.locked) {
+    if (page.invite_token) {
+      const link = h.link(page.code, page.invite_token);
+      const inv = el("div", "wsk-gs-box");
+      inv.appendChild(el("h3", null, "Invite someone"));
+      inv.appendChild(el("p", "wsk-gs-note", page.invite_needs_approval
+        ? `This group is invite only. People who open your link ask to join, and ${page.started_by || "the organiser"} (the organiser) approves each one.`
+        : "People who open your link join straight away."));
+      inv.appendChild(el("p", "wsk-gp-linkbox", link));
+      const pair = el("div", "wsk-gp-pair");
+      const cp = b("wsk-gs-go", "Copy my link", async () => { cp.textContent = (await copyText(link)) ? "Copied" : "Copy my link"; });
+      pair.appendChild(cp);
+      const wa = el("a", "wsk-gp-out", "WhatsApp");
+      wa.href = waLink(`Join my kayak group on WaterSports Kaki, ${dayTitle(page.start)} ${timeText(page.start)}: ${link}`);
+      wa.target = "_blank";
+      wa.rel = "noopener";
+      wa.style.textAlign = "center";
+      wa.style.textDecoration = "none";
+      pair.appendChild(wa);
+      inv.appendChild(pair);
+      inv.appendChild(el("p", "wsk-gs-note", "Your link stops working once the first person says I'm going."));
+      inner.appendChild(inv);
+    } else if (page.visibility !== "invite_only" && ["gathering", "confirming"].includes(page.status) && !page.locked) {
       const share = b("wsk-gs-copy", "Share the code and link", async () => {
         const ok = await copyText(`${page.code} \u00b7 ${h.link(page.code)}`);
         share.textContent = ok ? "Copied" : h.link(page.code);
