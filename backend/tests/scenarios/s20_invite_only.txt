@@ -1,0 +1,10 @@
+# 20. Invite only: the code names the session, only the link or an invitation lets you in
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, invite only
+Wed 10:00  ✗ Ann join: refused — Not available (invite only)
+Wed 11:00  Ann joins via link (sit-on-top is fine) · 2/5
+Wed 12:00  Ben joins via past_kaki_invite (sit-on-top is fine) · 3/5
+
+At Wed 12:00, KAYAK-0109-0800-K7P: Gathering
+Find KAYAK-0109-0800-K7P as a stranger: Not available
+Find KAYAK-0109-0800-K7P as Ann: Opens the session

@@ -1,0 +1,20 @@
+# 2. Timing: no button before the 24-hour mark, too few joined, after the cut-off
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 3, max 5, public
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Fri 07:59  ✗ Ann going: refused — no button before the 24-hour mark
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Org
+Fri 08:00  ✗ Ann going: refused — only 2 joined, minimum 3
+Fri 09:00  Ben joins via listing (sit-on-top is fine) · 3/5
+Fri 09:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ben
+Fri 09:05  Ann: I'm going → roster LOCKED (1 going of 3)
+Fri 09:06  Org: I'm going (2 going of 3)
+Fri 09:07  Ben: I'm going (3 going of 3)
+Fri 09:07  ✉ Group formed · KAYAK-0109-0800-K7P → Ann, Ben, Org
+Sat 05:00  Cut-off: Group formed stands (3 going)
+Sat 05:00  ✗ Cat join: refused — Not available (after the cut-off)
+Sat 05:01  Ben leaves
+Sat 05:01  Didn't form (only 2 left on a locked roster, minimum 3)
+Sat 05:01  ✉ Change to your session · KAYAK-0109-0800-K7P → Ann, Org
+
+At Sat 05:01, KAYAK-0109-0800-K7P: Didn't form

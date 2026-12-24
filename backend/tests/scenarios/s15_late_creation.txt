@@ -1,0 +1,14 @@
+# 15. Created inside the 24 hours, and too late to create
+
+Fri 20:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public
+Fri 20:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Org
+Fri 20:30  Ann joins via listing (sit-on-top is fine) · 2/5
+Fri 20:30  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann
+Fri 21:00  Ann: I'm going → roster LOCKED (1 going of 2)
+Fri 21:05  Org: I'm going (2 going of 2)
+Fri 21:05  ✉ Group formed · KAYAK-0109-0800-K7P → Ann, Org
+Sat 05:00  Cut-off: Group formed stands (2 going)
+Sat 05:30  ✗ Bob create kayak Sat 08:00: refused — at or after that time's cut-off
+
+At Sat 05:30, KAYAK-0109-0800-K7P: Group formed
+Bob's session was created: False

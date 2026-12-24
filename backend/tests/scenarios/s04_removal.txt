@@ -1,0 +1,18 @@
+# 4. Removal: silent before the lock, impossible after
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 11:00  Eve joins via listing (sit-on-top is fine) · 3/5
+Wed 12:00  Eve removed by the organiser (no email; sees Not available)
+Wed 13:00  ✗ Eve join: refused — Not available (removed earlier)
+Wed 14:00  Ben joins via listing (sit-on-top is fine) · 3/5
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Org
+Fri 09:00  Ann: I'm going → roster LOCKED (1 going of 3)
+Fri 09:05  ✗ Org remove Ben: refused — the roster is locked; nobody can be removed
+Fri 09:06  Org: I'm going (2 going of 3)
+Fri 09:06  ✉ Group formed · KAYAK-0109-0800-K7P → Ann, Org
+Fri 10:00  Eve sees: Not available
+Sat 05:00  Ben: no answer by the cut-off → dropped quietly
+Sat 05:00  Cut-off: Group formed stands (2 going)
+
+At Sat 05:00, KAYAK-0109-0800-K7P: Group formed

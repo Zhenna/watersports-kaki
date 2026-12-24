@@ -1,0 +1,12 @@
+# 6. The organiser says I'm out before anyone is going: the session is cancelled, no email
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 11:00  Ben joins via listing (sit-on-top is fine) · 3/5
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Org
+Fri 08:30  Org (organiser): I'm out before anyone is going → cancels the session
+Fri 08:30  Cancelled by the organiser
+Fri 08:30  (before the lock: shown on the session page only, no email)
+Fri 09:00  ✗ Ann going: refused — session closed
+
+At Fri 09:00, KAYAK-0109-0800-K7P: Cancelled

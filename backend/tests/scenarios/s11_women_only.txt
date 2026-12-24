@@ -1,0 +1,17 @@
+# 11. Women only: creating and joining need Female; a later edit doesn't eject
+
+Wed 08:00  ✗ Max create women-only: refused — My details doesn't say Female
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public, women only
+Wed 10:00  Fay joins via listing (sit-on-top is fine) · 2/5
+Wed 11:00  ✗ Gus join: refused — Not available (women only; My details isn't Female)
+Wed 12:00  ✗ Hal join: refused — Not available (women only; My details isn't Female)
+Wed 13:00  Fay clears her gender in My details (she stays: no retrospective ejection)
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Fay, Org
+Fri 09:00  Fay: I'm going → roster LOCKED (1 going of 2)
+Fri 10:00  Org: I'm going (2 going of 2)
+Fri 10:00  ✉ Group formed · KAYAK-0109-0800-K7P → Fay, Org
+Fri 11:00  Org sees: Group formed | 2 going of 2 | 1 female, 0 male, 1 not specified | not specified: 2 | 2 × not specified
+Sat 05:00  Cut-off: Group formed stands (2 going)
+
+At Sat 05:00, KAYAK-0109-0800-K7P: Group formed
+Max's session was created: False

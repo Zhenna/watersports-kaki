@@ -1,0 +1,19 @@
+# 5. The organiser never answers: the group forms without them
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 11:00  Ben joins via listing (sit-on-top is fine) · 3/5
+Wed 12:00  Cat joins via listing (sit-on-top is fine) · 4/5
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Cat, Org
+Fri 09:00  Ann: I'm going → roster LOCKED (1 going of 4)
+Fri 10:00  Ben: I'm going (2 going of 4)
+Fri 10:00  ✉ Group formed · KAYAK-0109-0800-K7P → Ann, Ben
+Fri 11:00  Cat: I'm going (3 going of 4)
+Fri 11:00  ✉ Group formed · KAYAK-0109-0800-K7P → Cat
+Fri 12:00  Ann sees: Group formed | 3 going of 4 | 0 female, 0 male, 4 not specified | 20s: 1 · 30s: 1 · 40s: 1 · not specified: 1 | 4 × not specified
+Sat 05:00  Org: no answer by the cut-off → dropped quietly
+Sat 05:00  Cut-off: Group formed stands (3 going)
+Sat 06:00  Ann sees: Group formed | 3 going of 3 | 0 female, 0 male, 3 not specified | 20s: 1 · 30s: 1 · 40s: 1 | 3 × not specified | The organiser isn't going. The group goes ahead without them.
+Sat 10:00  End time: Completed (nobody checked in)
+
+At Sat 10:00, KAYAK-0109-0800-K7P: Completed

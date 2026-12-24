@@ -1,0 +1,12 @@
+# 13. A locked roster drops below the minimum: it fails at once
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 3, max 5, public
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 11:00  Ben joins via listing (sit-on-top is fine) · 3/5
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Org
+Fri 09:00  Ann: I'm going → roster LOCKED (1 going of 3)
+Fri 15:00  Ben leaves
+Fri 15:00  Didn't form (only 2 left on a locked roster, minimum 3)
+Fri 15:00  ✉ Didn't form · KAYAK-0109-0800-K7P → Ann, Org
+
+At Fri 15:00, KAYAK-0109-0800-K7P: Didn't form

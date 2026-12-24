@@ -1,0 +1,13 @@
+# 16. Overlapping sessions: one at a time
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public
+Wed 09:30  Pat creates KAYAK-0109-0900-M4R: recreational, min 2, max 5, public
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 11:00  ✗ Ann join: refused — overlaps a session they're in
+Wed 12:00  Ann leaves
+Wed 13:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 14:00  ✗ Org create Sat 09:30: refused — overlaps a session they're in
+
+At Wed 14:00, KAYAK-0109-0800-K7P: Gathering
+At Wed 14:00, KAYAK-0109-0900-M4R: Gathering
+Org's second session was created: False

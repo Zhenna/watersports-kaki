@@ -1,0 +1,14 @@
+# 8. The organiser cancels after the lock: everyone still in is emailed
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 11:00  Ben joins via listing (sit-on-top is fine) · 3/5
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Org
+Fri 09:00  Ann: I'm going → roster LOCKED (1 going of 3)
+Fri 09:30  Org: I'm going (2 going of 3)
+Fri 09:30  ✉ Group formed · KAYAK-0109-0800-K7P → Ann, Org
+Fri 21:00  ✗ Org leave: refused — the organiser uses I'm out or Cancel session
+Fri 21:01  Cancelled by the organiser
+Fri 21:01  ✉ Change to your session · KAYAK-0109-0800-K7P → Ann, Ben
+
+At Fri 21:01, KAYAK-0109-0800-K7P: Cancelled

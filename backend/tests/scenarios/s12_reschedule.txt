@@ -1,0 +1,15 @@
+# 12. Rescheduling before the lock: a new code, the old one kept, old prompts void
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Org
+Fri 09:00  rescheduled to Sat 10:00: KAYAK-0109-0800-K7P marked rescheduled → KAYAK-0109-1000-M4R; old prompts void
+Fri 09:30  ✗ Ann going: refused — no button before the 24-hour mark
+Fri 10:00  ✉ Are you going? · KAYAK-0109-1000-M4R → Ann, Org
+Fri 10:05  ✗ Ann going: refused — the details changed since that page or email; shown again for fresh consent
+Fri 10:06  Ann: I'm going → roster LOCKED (1 going of 2)
+Fri 10:07  ✗ Org reschedule: refused — locked: cancel and start a new session
+
+At Fri 10:07, KAYAK-0109-1000-M4R: Confirming
+Find KAYAK-0109-0800-K7P: Opens the session · moved to Sat 10:00 · new code KAYAK-0109-1000-M4R
+Find KAYAK-0109-1000-M4R: Opens the session

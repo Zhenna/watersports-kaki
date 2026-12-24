@@ -1,0 +1,22 @@
+# 10. Expedition: the Lead drops out after the cut-off and nobody steps up
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: expedition changi-point (2 Star), min 3, max 5, public
+Wed 10:00  Ann joins via listing (ticks 2 Star) · 2/5
+Wed 11:00  Ben joins via listing (ticks 2 Star) · 3/5
+Wed 12:00  Cat joins via listing (ticks 2 Star) · 4/5
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Cat, Org
+Fri 09:00  Org: I'm going → roster LOCKED (1 going of 4)
+Fri 10:00  Ann: I'm going (2 going of 4)
+Fri 11:00  Ben: I'm going (3 going of 4)
+Fri 11:15  Cat: I'm going (4 going of 4)
+Fri 11:30  Ann: I'll lead
+Fri 11:30  ✉ Group formed · KAYAK-0109-0800-K7P → Ann, Ben, Cat, Org
+Sat 05:00  Cut-off: Group formed stands (4 going)
+Sat 06:00  Ann: I'm out (was the Lead)
+Sat 06:00  Lead lost → Requirements unmet until another member at the level offers
+Sat 06:00  ✉ Change to your session · KAYAK-0109-0800-K7P → Ben, Cat, Org
+Sat 06:05  Ben sees: Requirements unmet | 3 going of 3 | 0 female, 0 male, 3 not specified | 20s: 1 · 40s: 1 · not specified: 1 | 3 × 2 Star
+Sat 08:00  Didn't form (still no Lead or guide at the start)
+Sat 08:00  ✉ Change to your session · KAYAK-0109-0800-K7P → Ben, Cat, Org
+
+At Sat 08:00, KAYAK-0109-0800-K7P: Didn't form

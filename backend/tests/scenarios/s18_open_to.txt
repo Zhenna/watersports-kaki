@@ -1,0 +1,20 @@
+# 18. Open to: matching Public sessions go into one daily email; nobody is joined
+
+Wed 08:00  Ann is open to any kayak at Pasir Ris on weekends (am/pm)
+Wed 08:00  Ben is open to any kayak at Pasir Ris on weekends (pm)
+Wed 08:00  Cat is open to any kayak at Bedok Reservoir on any (am/pm)
+Wed 08:00  Max is open to any kayak at Pasir Ris on weekends (am/pm)
+Wed 08:00  Dan is open to any kayak at Pasir Ris on weekdays (am/pm)
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: recreational, min 2, max 5, public
+Wed 09:00  KAYAK-0109-0800-K7P fits Ann's open-to → today's email
+Wed 09:00  KAYAK-0109-0800-K7P fits Max's open-to → today's email
+Wed 09:30  Org creates KAYAK-0109-1400-M4R: recreational, min 2, max 5, public, women only
+Wed 09:30  KAYAK-0109-1400-M4R fits Ann's open-to → today's email
+Wed 10:00  Org creates KAYAK-0109-1600-X2D: recreational, min 2, max 5, invite only
+Wed 11:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 18:00  ✉ Sessions you're open to → Ann: KAYAK-0109-1400-M4R
+Wed 18:00  ✉ Sessions you're open to → Max: KAYAK-0109-0800-K7P
+
+At Wed 18:00, KAYAK-0109-0800-K7P: Gathering
+At Wed 18:00, KAYAK-0109-1400-M4R: Gathering
+At Wed 18:00, KAYAK-0109-1600-X2D: Gathering

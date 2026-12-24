@@ -1,0 +1,25 @@
+# 9. Expedition: the level tick, Check with the operator, the Lead leaves and another steps up
+
+Wed 09:00  Org creates KAYAK-0109-0800-K7P: expedition ubin-via-ketam (2 Star), min 3, max 5, public
+Wed 10:00  ✗ Dan join: refused — needs the tick 'I hold 2 Star or above'
+Wed 11:00  Ann joins via listing (ticks 3 Star and above) · 2/5
+Wed 12:00  Ben joins via listing (ticks 2 Star) · 3/5
+Wed 13:00  Cat joins via listing (ticks 2 Star) · 4/5
+Wed 14:00  Cat: I'll check with the operator
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-K7P → Ann, Ben, Cat, Org
+Fri 09:00  Ann: I'm going → roster LOCKED (1 going of 4)
+Fri 09:01  Ann: I'll lead
+Fri 10:00  Org: I'm going (2 going of 4)
+Fri 11:00  Ben: I'm going (3 going of 4)
+Fri 11:00  ✉ Group formed · KAYAK-0109-0800-K7P → Ann, Ben, Org
+Fri 12:00  Cat: I'm going (4 going of 4)
+Fri 12:00  ✉ Group formed · KAYAK-0109-0800-K7P → Cat
+Sat 05:00  Cut-off: Group formed stands (4 going)
+Sat 06:00  Ann leaves (was the Lead)
+Sat 06:00  Lead lost → Requirements unmet until another member at the level offers
+Sat 06:00  ✉ Change to your session · KAYAK-0109-0800-K7P → Ben, Cat, Org
+Sat 07:00  Ben: I'll lead
+Sat 07:00  Requirements met again
+Sat 13:00  End time: Completed (nobody checked in)
+
+At Sat 13:00, KAYAK-0109-0800-K7P: Completed
