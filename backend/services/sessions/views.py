@@ -115,6 +115,15 @@ def _said(s: Session, m) -> str:
     return "Sit-on-top is fine" if m.sit_on_top_ok else "Not specified"
 
 
+REPORT_DAYS = 7                     # Report and Block stay on a group's page until 7 days after it
+
+
+def member_ref(s: Session, n: str) -> str:
+    """A member's reference on one group's page, for Report and Block. Not their id; the same on every load."""
+    import hashlib
+    return hashlib.sha256(f"m:{getattr(s, 'id', None) or s.codes[0]}:{n}".encode()).hexdigest()[:12]
+
+
 def own_token(s: Session, viewer: str) -> str | None:
     """This member's invite link token: the organiser's is the session's; everyone else has their own."""
     if viewer == s.organiser:
@@ -184,6 +193,8 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
             "organiser": n == s.organiser and not s.organiser_out,
             "lead": m.lead, "sweep": m.sweep, "checks_with_operator": m.checks_with_operator,
         })
+        if n != viewer:                    # what Report and Block send: never the person's id
+            members[-1]["ref"] = member_ref(s, n)
         if viewer == s.organiser:          # only the organiser sees each member's level, to plan the kayaks,
             members[-1]["member"] = n      # and the key Remove needs
             members[-1]["level"] = LEVEL_NAMES.get(m.level) if m.level else (
@@ -223,6 +234,7 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
         base["requests"] = [{"member": n, "name": _name(s, n, viewer), "invited_by": _name(s, m.invited_by, viewer),
                              "said": _said(s, m)}
                             for n, m in s.members.items() if m.state == "waiting"]
+    base["can_report"] = when <= s.end + timedelta(days=REPORT_DAYS)
     base.update({
         "available": True, "member": True, "you": me.state,
         "organiser_line": s.organiser_line(),

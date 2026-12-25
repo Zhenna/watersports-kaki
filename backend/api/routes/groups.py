@@ -36,7 +36,7 @@ from datetime import date, datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.deps import current_user
 from core.db import get_session
@@ -45,7 +45,7 @@ from services.accounts import RateLimiter
 from services.profile import GENDERS, birth_year_allowed
 from services.sessions import open_to
 from services.guidance_policy import preview_mode
-from services.sessions import actions, mapping, store, views
+from services.sessions import actions, mapping, safety, store, views
 
 router = APIRouter()
 writes = RateLimiter(limit=30, window=60)        # per person
@@ -187,6 +187,43 @@ def join_group(code: str, body: JoinBody, user: User = Depends(current_user)):
     _limit(user)
     code, now, viewer = _code(code), now_local(), str(user.id)
     return _run(lambda db: actions.join(db, code, viewer, body.model_dump(), now))
+
+
+class ReportBody(BaseModel):
+    member: Optional[str] = Field(default=None, max_length=40)     # a member's ref from the page; none: the group
+    reason: str = Field(max_length=20)
+    note: Optional[str] = Field(default=None, max_length=safety.NOTE_MAX)
+    block: bool = False
+
+
+class BlockBody(BaseModel):
+    member: str = Field(max_length=40)
+
+
+@router.post("/groups/{code}/report")
+def report_group_or_member(code: str, body: ReportBody, user: User = Depends(current_user)):
+    """Report a member (body.member) or the group. Emailed to WSK_REPORTS_TO by the background job; nobody is told."""
+    _limit(user)
+    code, now, viewer = _code(code), now_local(), str(user.id)
+    return _run(lambda db: safety.report(db, code, viewer, body.model_dump(), now))
+
+
+@router.post("/groups/{code}/block")
+def block_member(code: str, body: BlockBody, user: User = Depends(current_user)):
+    _limit(user)
+    code, now, viewer = _code(code), now_local(), str(user.id)
+    return _run(lambda db: safety.block(db, code, viewer, body.member, now))
+
+
+@router.get("/me/blocks")
+def my_blocks(user: User = Depends(current_user)):
+    return _run(lambda db: {"blocks": safety.list_blocks(db, str(user.id))})
+
+
+@router.delete("/me/blocks/{ref}")
+def unblock(ref: str, user: User = Depends(current_user)):
+    _limit(user)
+    return _run(lambda db: {"blocks": safety.unblock(db, str(user.id), ref[:40])})
 
 
 @router.post("/groups/{code}/{action}")

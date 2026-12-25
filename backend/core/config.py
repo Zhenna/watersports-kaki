@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     WSK_EMAIL_FROM: str = "hello@watersportskaki.sg"
     WSK_EMAIL_FROM_NAME: str = "WaterSports Kaki"
     WSK_APP_URL: str = "https://www.watersportskaki.sg/app/"     # the group links in emails
+    # Where members' reports are emailed, within a minute (Render only; never in the code). Empty: reports only wait
+    # for `python moderate.py reports`.
+    WSK_REPORTS_TO: str = ""
 
     # ---- Accounts (Phase 2) ----
     # off: no account endpoints (404). pilot: only the emails in WSK_PILOT_EMAILS can create an account. on: everyone.

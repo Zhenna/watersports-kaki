@@ -243,6 +243,39 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         worker.queue_digest(self.db, self.now.date(), self.mapping.to_utc(self.now))      # again: still one
         self.assertEqual(self.count("SELECT count(*) FROM email_outbox WHERE recipient_id = :u", u=ann), 1)
 
+    # ---------- step 3b: Report and Block (services/sessions/safety.py) ----------
+    def test_report_also_block_unblock_and_the_report_email(self):
+        from services.sessions import safety
+        page = self.start_group()
+        self.actions.join(self.db, page["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        ben_page = self.views.session_page(*self._session(page["code"]), self.ben)
+        org_ref = next(m["ref"] for m in ben_page["members"] if m["name"] == "Test O.")
+        out = safety.report(self.db, page["code"], self.ben, {"member": org_ref, "reason": "harassment",
+                                                             "note": "test", "block": True}, self.now)
+        self.assertEqual(out, {"reported": True, "blocked": True})
+        row = self.db.execute(self.text("SELECT subject_id, reason, also_blocked, status FROM reports WHERE reporter_id = :u"),
+                              {"u": self.ben}).one()
+        self.assertEqual((str(row.subject_id), row.reason, row.also_blocked, row.status), (self.org, "harassment", True, "open"))
+        blocks = safety.list_blocks(self.db, self.ben)
+        self.assertEqual([b["name"] for b in blocks], ["Test O."])
+        with self.assertRaises(self.actions.Refusal):                  # a ref from nowhere
+            safety.block(self.db, page["code"], self.ben, "nobody", self.now)
+        with self.assertRaises(self.actions.Refusal):                  # not a reason
+            safety.report(self.db, page["code"], self.ben, {"reason": "spam"}, self.now)
+        safety.report(self.db, page["code"], self.ben, {"reason": "other"}, self.now)          # the group itself
+        self.assertEqual(safety.unblock(self.db, self.ben, blocks[0]["ref"]), [])
+        sent = []
+
+        class Fake:
+            def send(self, to, name, message, tag, reply_to=None):
+                sent.append((to, message["subject"], reply_to))
+        self.db.execute(self.text("UPDATE users SET email = :e WHERE id = :u"), {"e": f"wsk-test-{uuid.uuid4().hex}@example.com", "u": self.ben})
+        safety.email_reports(self.db, sender=Fake(), to="moderator@example.com")
+        mine = [x for x in sent if page["code"] in x[1]]
+        self.assertEqual(sorted(x[1].split(": ")[1].split(" · ")[:2] for x in mine), [["Harassment or unwanted contact", "Test Organiser"], ["Something else", "the group"]])
+        self.assertTrue(all(x[0] == "moderator@example.com" and x[2] and x[2].startswith("wsk-test-") for x in mine))
+        self.assertEqual(self.count("SELECT count(*) FROM reports WHERE reporter_id = :u AND emailed_at IS NULL", u=self.ben), 0)
+
     def test_one_group_at_a_time(self):
         a = self.start_group()
         b = self.start_group(who=self.user("Test Pat", "man"), start=self.start + timedelta(hours=1))

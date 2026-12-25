@@ -45,6 +45,16 @@ const PAGE_CSS = `
 .wsk-gs .wsk-gp-req .nm{flex:1;min-width:0;line-height:1.3}
 .wsk-gs .wsk-gp-req .nm small{display:block;color:#5b6b86;font-size:.78rem}
 .wsk-gs .wsk-gp-req .go{background:#1565c0;border-color:#1565c0;color:#fff}
+.wsk-gs .wsk-gp-dots{flex:none;width:30px;height:30px;padding:0;border-radius:8px;border:1px solid #dbe3f0;background:#fff;color:#5b6b86;font-weight:800;cursor:pointer;margin-left:4px}
+.wsk-gs .wsk-gp-dots.on{border-color:#1565c0;color:#1565c0;background:#e3f0fd}
+.wsk-gs .wsk-gp-menu{margin:0 0 8px auto;width:230px;border:1px solid #dbe3f0;border-radius:14px;background:#fff;box-shadow:0 6px 20px rgba(13,44,91,.15);overflow:hidden}
+.wsk-gs .wsk-gp-menu button{display:block;width:100%;text-align:left;border:none;background:#fff;padding:11px 14px;font:inherit;font-weight:600;color:#0d2c5b;cursor:pointer}
+.wsk-gs .wsk-gp-menu button+button{border-top:1px solid #e6ecf5}
+.wsk-gs .wsk-gp-menu button.red{color:#a32020}
+.wsk-gs .wsk-gp-opt{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid #e6ecf5;font-size:.94rem;cursor:pointer}
+.wsk-gs .wsk-gp-opt input{width:18px;height:18px;margin:2px 0 0;accent-color:#1565c0;flex:none}
+.wsk-gs .wsk-gp-sos{background:#fdecec;border:1px solid #f3c2c2;color:#7a1f1f;border-radius:14px;padding:11px 13px;font-size:.88rem;line-height:1.4;margin-top:12px}
+.wsk-gs textarea.wsk-gp-input{min-height:90px;resize:vertical}
 .wsk-gs .wsk-gp-switch{appearance:none;-webkit-appearance:none;width:46px;height:28px;margin:0;border-radius:999px;background:#c5d3e8;position:relative;flex:none;cursor:pointer;transition:background .15s}
 .wsk-gs .wsk-gp-switch::before{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .15s}
 .wsk-gs .wsk-gp-switch:checked{background:#1565c0}
@@ -62,6 +72,10 @@ function css(doc) {
 }
 
 // ---------- words (pure) ----------
+const REPORT_REASONS = [["unsafe", "Unsafe on the water, or put others at risk"], ["harassment", "Harassment or unwanted contact"],
+  ["not_who_they_say", "Not who they say they are (name, gender, level)"], ["money", "Asked for money, or a payment problem"],
+  ["other", "Something else"]];
+const SOS = "If anyone is in danger now, call 999 (Police, including the Police Coast Guard) or 995 (ambulance).";
 const STATE_WORDS = { going: "Going", joined: "Joined", not_answered: "Not answered yet" };
 
 /** "Kayak · Pasir Ris Beach (Carpark E) · Recreational", or the route and its level. */
@@ -113,7 +127,7 @@ export function nextLine(p, nowIso) {
  */
 export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
   css(doc);
-  let page = null, error = "", confirmCancel = false, moving = null, busy = false;
+  let page = null, error = "", confirmCancel = false, moving = null, busy = false, menuFor = null, blockedName = null;
 
   async function load() {
     const q = ctx.token ? `?t=${encodeURIComponent(ctx.token)}` : "";
@@ -192,6 +206,14 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
     }
 
     const a = page.actions || {};
+    if (blockedName) {
+      const note = el("div", "wsk-gs-box info");
+      note.appendChild(el("b", null, `${blockedName} is blocked. `));
+      note.appendChild(el("span", null, "You're both still in this group. If you'd rather not paddle with them, you can leave without any penalty. "));
+      if (a.leave && page.you !== "going") note.appendChild(b("wsk-gp-link", "Leave this group", () => act("leave")));
+      else if (a.out) note.appendChild(b("wsk-gp-link", "I can't make it", () => act("out")));
+      inner.appendChild(note);
+    }
     if (page.organiser_line) inner.appendChild(el("div", "wsk-gs-box info", page.organiser_line));
     if (page.status === "needs_lead") {
       inner.appendChild(el("div", "wsk-gs-warn",
@@ -305,7 +327,19 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
         row.appendChild(rm);
       }
       row.appendChild(el("span", `wsk-gp-state ${m.state}`, STATE_WORDS[m.state] || ""));
+      if (m.ref && page.can_report) {
+        const dots = b(`wsk-gp-dots${menuFor === m.ref ? " on" : ""}`, "\u22ef", () => { menuFor = menuFor === m.ref ? null : m.ref; draw(); });
+        dots.setAttribute("aria-label", `More for ${m.name}`);
+        dots.setAttribute("aria-expanded", String(menuFor === m.ref));
+        row.appendChild(dots);
+      }
       people.appendChild(row);
+      if (m.ref && menuFor === m.ref) {
+        const menu = el("div", "wsk-gp-menu");
+        menu.appendChild(b(null, `Report ${m.name}`, () => { menuFor = null; draw(); openReport(m); }));
+        menu.appendChild(b("red", `Block ${m.name}`, () => { menuFor = null; draw(); openBlock(m); }));
+        people.appendChild(menu);
+      }
     }
     const t = page.totals;
     if (t) {
@@ -411,8 +445,107 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
     const foot = el("div", "wsk-gp-foot");
     if (a.leave && page.you !== "going") foot.appendChild(b("wsk-gp-link", "Leave this group", () => act("leave")));
     else if (a.out && page.you === "going") foot.appendChild(b("wsk-gp-link", "I can't make it", () => act("out")));
+    if (page.can_report) foot.appendChild(b("wsk-gp-link", "Report this group", () => openReport(null)));
     if (foot.children && foot.children.length) inner.appendChild(foot);
     ui.show(d);
+  }
+
+  // ---------- Report and Block ----------
+  function openReport(m) {
+    const f = { reason: null, note: "", block: !!m };
+    let problem = "", done = false, sending = false;
+    const who = m ? m.name : "this group";
+    function drawReport() {
+      const { d, inner, el } = ui.sheet(doc, "wsk-report", done ? "Thanks for telling us" : `Report ${who}`,
+        done ? null : `Only WaterSports Kaki sees this.${m ? ` ${m.name} isn't told.` : ""}`);
+      if (done) {
+        inner.appendChild(el("div", "wsk-gs-box", `We read every report and may email you to ask more.${m ? ` ${m.name} isn't told who reported.` : ""}`
+          + (f.block && m ? ` ${m.name} is blocked.` : "")));
+        inner.appendChild(ui.button(el, "wsk-gs-go", "Done", () => d.close()));
+        inner.appendChild(el("div", "wsk-gp-sos", SOS));
+        ui.show(d);
+        return;
+      }
+      const box = el("div", "wsk-gs-box");
+      box.appendChild(el("span", "wsk-gs-lab", "What happened?"));
+      for (const [k, label] of REPORT_REASONS) {
+        const opt = el("label", "wsk-gp-opt");
+        const r = el("input");
+        r.type = "radio";
+        r.name = "wsk-report-reason";
+        r.checked = f.reason === k;
+        r.addEventListener("change", () => { f.reason = k; problem = ""; });
+        opt.appendChild(r);
+        opt.appendChild(el("span", null, label));
+        box.appendChild(opt);
+      }
+      const nl = el("label", "wsk-gs-lab", "Tell us more (optional)");
+      nl.htmlFor = "wsk-report-note";
+      box.appendChild(nl);
+      const note = el("textarea", "wsk-gp-input");
+      note.id = "wsk-report-note";
+      note.maxLength = 1000;
+      note.rows = 4;
+      note.placeholder = "What happened, and when\u2026";
+      note.value = f.note;
+      note.addEventListener("input", () => { f.note = note.value; });
+      box.appendChild(note);
+      if (m) box.appendChild(ui.tick(el, f.block, `Also block ${m.name}`, "You won't see each other's groups. Nobody is told.", (v) => { f.block = v; }));
+      const go = ui.button(el, "wsk-gs-go", "Send report", send);
+      go.disabled = sending;
+      go.style.marginTop = "12px";
+      box.appendChild(go);
+      if (problem) {
+        const e = el("p", "wsk-gs-err", problem);
+        e.setAttribute("role", "alert");
+        box.appendChild(e);
+      }
+      inner.appendChild(box);
+      inner.appendChild(el("div", "wsk-gp-sos", SOS));
+      ui.show(d);
+    }
+    async function send() {
+      if (!f.reason) { problem = "Choose what happened."; return drawReport(); }
+      sending = true;
+      drawReport();
+      const body = { reason: f.reason, note: f.note.trim() || null, block: !!(m && f.block) };
+      if (m) body.member = m.ref;
+      const r = await h.api("POST", `/api/groups/${encodeURIComponent(page.code)}/report`, body);
+      sending = false;
+      if (!r.ok) { problem = problemText(r); return drawReport(); }
+      done = true;
+      if (m && r.json && r.json.blocked) blockedName = m.name;
+      drawReport();
+      h.onChanged && h.onChanged("report", page);
+      draw();
+    }
+    drawReport();
+  }
+
+  function openBlock(m) {
+    let problem = "";
+    function drawBlock() {
+      const { d, inner, el } = ui.sheet(doc, "wsk-block", `Block ${m.name}?`);
+      const box = el("div", "wsk-gs-box");
+      box.appendChild(el("p", "wsk-gs-note", "From now on:"));
+      for (const line of ["You can't join each other's groups, or see them in lists.", "Open to emails leave out their groups.",
+        "Nobody is told. Groups you're both already in stay as they are."]) box.appendChild(el("p", "wsk-gs-note", `\u2022 ${line}`));
+      const pair = el("div", "wsk-gp-pair");
+      pair.appendChild(ui.button(el, "wsk-gs-go", "Block", async () => {
+        const r = await h.api("POST", `/api/groups/${encodeURIComponent(page.code)}/block`, { member: m.ref });
+        if (!r.ok) { problem = problemText(r); return drawBlock(); }
+        blockedName = m.name;
+        d.close();
+        h.onChanged && h.onChanged("block", page);
+        draw();
+      }));
+      pair.appendChild(ui.button(el, "wsk-gp-out", "Cancel", () => d.close()));
+      box.appendChild(pair);
+      if (problem) box.appendChild(el("p", "wsk-gs-err", problem));
+      inner.appendChild(box);
+      ui.show(d);
+    }
+    drawBlock();
   }
 
   draw();
@@ -552,4 +685,38 @@ export function openOpenToList(h, { doc = globalThis.document } = {}) {
   }
   draw();
   load();
+}
+
+
+// ---------- Account › Blocked people ----------
+/** h: api. */
+export function openBlockedList(h, { doc = globalThis.document } = {}) {
+  css(doc);
+  let list = null, msg = "";
+  h.api("GET", "/api/me/blocks").then((r) => { list = r.ok && r.json ? r.json.blocks : []; msg = r.ok ? "" : problemText(r); draw(); });
+  function draw() {
+    const { d, inner, el } = ui.sheet(doc, "wsk-blocked", "Blocked people", "You can't join each other's groups or see them in lists. Nobody is told.");
+    if (list === null) { inner.appendChild(el("p", "wsk-gs-note", "Loading\u2026")); ui.show(d); return; }
+    const box = el("div", "wsk-gs-box");
+    if (!list.length) box.appendChild(el("p", "wsk-gs-note", "Nobody. Block someone from the \u22ef next to their name on a group's page."));
+    for (const x of list) {
+      const row = el("div", "wsk-gp-row");
+      const nm = el("span", "nm", x.name);
+      if (x.since) nm.appendChild(el("small", null, `since ${dayTitle(x.since.slice(0, 10))}`));
+      row.appendChild(nm);
+      const un = ui.button(el, "wsk-gp-link", "Unblock", async () => {
+        const r = await h.api("DELETE", `/api/me/blocks/${encodeURIComponent(x.ref)}`);
+        if (r.ok && r.json) { list = r.json.blocks; msg = ""; } else msg = problemText(r);
+        draw();
+      });
+      un.setAttribute("aria-label", `Unblock ${x.name}`);
+      row.appendChild(un);
+      box.appendChild(row);
+    }
+    if (list.length) box.appendChild(el("p", "wsk-gs-note", "Unblocking doesn't tell them either."));
+    inner.appendChild(box);
+    if (msg) inner.appendChild(el("p", "wsk-gs-err", msg));
+    ui.show(d);
+  }
+  draw();
 }

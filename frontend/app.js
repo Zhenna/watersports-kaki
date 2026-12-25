@@ -22,7 +22,7 @@ import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./sessio
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
 import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
   problemText, renderGroupsCard, sgtNowIso, GROUP_SPORTS } from "./groups.js";
-import { openGroupPage, openMyDetails, openOpenToList } from "./group-page.js";
+import { openBlockedList, openGroupPage, openMyDetails, openOpenToList } from "./group-page.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1268,7 +1268,8 @@ try {
     renderGroups();
     if (signedIn) openArrival(); else if (arriving) setTimeout(openArrival, 0);
   });
-  const det = $("details-btn"), ot = $("opento-btn");
+  const det = $("details-btn"), ot = $("opento-btn"), bl = $("blocked-btn");
+  if (account && bl) bl.addEventListener("click", () => { $("profile-dialog").close(); openBlockedList({ api: account.api }); });
   if (account && det) det.addEventListener("click", () => { $("profile-dialog").close(); openMyDetails({ api: account.api }); });
   if (account && ot) ot.addEventListener("click", () => {
     $("profile-dialog").close();

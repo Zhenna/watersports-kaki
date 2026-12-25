@@ -6,6 +6,10 @@
     python moderate.py ban <user id> "<reason>"      suspends now, and blocks that Google account from signing up again
     python moderate.py bans                          lists bans
     python moderate.py lift <ban id>                 ends a ban (the account stays suspended until unsuspended)
+    python moderate.py reports                       lists open reports, oldest first
+    python moderate.py reports all                   lists every report
+    python moderate.py report <report id>            one report in full, with both people's emails and their history
+    python moderate.py handled <report id> "<what you did>"   marks it handled
 
 A suspension takes effect on the person's next request, even with a sign-in they already have.
 `ban` needs SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and WSK_BAN_KEY in backend/.env (the same values as on Render).
@@ -17,7 +21,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from core.config import settings
 from core.db import get_session
@@ -105,8 +109,54 @@ def main(args) -> None:
             ban.lifted_at = datetime.now(timezone.utc)
             db.commit()
             print("Ban lifted. If their account still exists, unsuspend it separately.")
+    elif cmd == "reports" and len(args) in (1, 2):
+        everything = len(args) == 2 and args[1] == "all"
+        with get_session() as db:
+            for r in db.execute(text(REPORTS_SQL.format(where="" if everything else "WHERE r.status = 'open'"))).mappings():
+                print(f"#{r['id']:<5} {r['created_at']:%Y-%m-%d %H:%M}  {r['status']:<8} {r['reason']:<17} "
+                      f"about {r['subject'] or 'the group'} · from {r['reporter'] or '?'} · {r['code'] or ''}")
+    elif cmd == "report" and len(args) == 2:
+        with get_session() as db:
+            r = db.execute(text(REPORT_SQL), {"id": _report_id(args[1])}).mappings().one_or_none()
+            if r is None:
+                raise SystemExit("No such report.")
+            for k, v in r.items():
+                print(f"{k:>16}: {v}")
+            if r["subject_id"]:
+                print("\nOther reports about them:")
+                for x in db.execute(text("SELECT id, created_at, reason, status FROM reports WHERE subject_id = :s "
+                                         "AND id <> :id ORDER BY id"), {"s": r["subject_id"], "id": r["id"]}):
+                    print(f"  #{x.id} {x.created_at:%Y-%m-%d} {x.reason} {x.status}")
+    elif cmd == "handled" and len(args) >= 3:
+        with get_session() as db:
+            n = db.execute(text("UPDATE reports SET status = 'handled', handled_at = now(), handled_note = :note "
+                                "WHERE id = :id AND status = 'open'"),
+                           {"id": _report_id(args[1]), "note": _reason(args, 2)[:500]}).rowcount
+            db.commit()
+            print("Marked handled." if n else "No open report with that number.")
     else:
         raise SystemExit(USAGE)
+
+
+REPORTS_SQL = (
+    "SELECT r.id, r.created_at, r.status, r.reason, sb.display_name AS subject, rp.display_name AS reporter, "
+    "(SELECT code FROM session_codes c WHERE c.session_id = r.session_id AND c.status = 'current') AS code "
+    "FROM reports r LEFT JOIN users sb ON sb.id = r.subject_id LEFT JOIN users rp ON rp.id = r.reporter_id "
+    "{where} ORDER BY r.id")
+REPORT_SQL = (
+    "SELECT r.id, r.status, r.created_at, r.reason, r.note, r.also_blocked, r.emailed_at, r.handled_at, r.handled_note, "
+    "rp.display_name AS reporter, rp.email AS reporter_email, r.reporter_id, "
+    "sb.display_name AS subject, sb.email AS subject_email, r.subject_id, sb.account_status AS subject_status, "
+    "(SELECT code FROM session_codes c WHERE c.session_id = r.session_id AND c.status = 'current') AS code "
+    "FROM reports r LEFT JOIN users rp ON rp.id = r.reporter_id LEFT JOIN users sb ON sb.id = r.subject_id "
+    "WHERE r.id = :id")
+
+
+def _report_id(value: str) -> int:
+    try:
+        return int(value.lstrip("#"))
+    except ValueError:
+        raise SystemExit(f"Not a report number: {value!r}. Use `reports` to list them.")
 
 
 if __name__ == "__main__":

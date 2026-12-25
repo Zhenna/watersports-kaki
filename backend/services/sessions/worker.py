@@ -6,6 +6,7 @@ Every minute:
      so the rules happen on time even when nobody opens the group.
   2. Emails. The due rows in email_outbox are sent through Brevo (outbox.py). Without BREVO_API_KEY nothing is sent:
      rows wait in the queue, and action rows lapse at their deadline.
+  2b. Reports: each new report is emailed to WSK_REPORTS_TO, Reply-To the reporter (safety.py).
   3. At 6pm Singapore time, once a day: the Open to digest. For each active Open to, the public groups first offered
      since 6pm yesterday (a new group, or a moved one with its new code) that fit it: one email per person.
      Never joins anyone to anything.
@@ -138,15 +139,18 @@ def digest_groups(db, app_url: str, now_utc: datetime):
 
 # ---------- the loop ----------
 class GroupsWorker:
-    def __init__(self, *, get_session, sender, app_url: str, clock=lambda: datetime.now(timezone.utc)):
+    def __init__(self, *, get_session, sender, app_url: str, reports_to: str = "",
+                 clock=lambda: datetime.now(timezone.utc)):
         self.get_session, self.sender, self.app_url, self.clock = get_session, sender, app_url, clock
+        self.reports_to = (reports_to or "").strip()
         self.digest_done: date | None = None
 
     def run_once(self) -> dict:
         """One pass: the clock, the digest if it's due, then the emails. Each step's failure is logged, never raised."""
         now = self.clock()
         out = {}
-        for name, step in (("clock", self._clock), ("digest", self._digest), ("emails", self._emails)):
+        for name, step in (("clock", self._clock), ("digest", self._digest), ("reports", self._reports),
+                           ("emails", self._emails)):
             try:
                 out[name] = step(now)
             except Exception:  # noqa: BLE001  the loop must keep going
@@ -167,6 +171,13 @@ class GroupsWorker:
             n = queue_digest(db, today, now)
         self.digest_done = today
         return n
+
+    def _reports(self, now):
+        if self.sender is None or not self.reports_to:
+            return None                       # no Brevo key or no address: reports wait (moderate.py reports)
+        from . import safety
+        with self.get_session() as db:
+            return safety.email_reports(db, sender=self.sender, to=self.reports_to, now_utc=now)
 
     def _emails(self, now):
         if self.sender is None:

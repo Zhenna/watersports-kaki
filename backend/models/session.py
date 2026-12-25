@@ -169,3 +169,21 @@ class OperatorRule(Base):
     version     = Column(Integer, nullable=False, default=1)
     notes       = Column(Text, nullable=True)
     updated_at  = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class Report(Base):
+    """A member's report of another member or of a group. The person reported is never told."""
+    __tablename__ = "reports"
+
+    id           = Column(BigInteger, Identity(), primary_key=True)
+    reporter_id  = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    subject_id   = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    session_id   = Column(UUID(as_uuid=True), ForeignKey("activity_sessions.id", ondelete="SET NULL"), nullable=True)
+    reason       = Column(String(20), nullable=False)    # unsafe, harassment, not_who_they_say, money, other
+    note         = Column(String(1000), nullable=True)
+    also_blocked = Column(Boolean, nullable=False, server_default="false")
+    status       = Column(String(10), nullable=False, server_default="open")   # open, handled
+    created_at   = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    emailed_at   = Column(DateTime(timezone=True), nullable=True)
+    handled_at   = Column(DateTime(timezone=True), nullable=True)
+    handled_note = Column(String(500), nullable=True)

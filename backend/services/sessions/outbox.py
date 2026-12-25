@@ -134,10 +134,12 @@ class Brevo:
         self.api_key, self.sender = api_key, {"email": sender_email, "name": sender_name}
         self.client = client or httpx.Client(timeout=15)
 
-    def send(self, to_email: str, to_name: str | None, message: dict, tag: str) -> str:
+    def send(self, to_email: str, to_name: str | None, message: dict, tag: str, reply_to: str | None = None) -> str:
         body = {"sender": self.sender, "to": [{"email": to_email, **({"name": to_name} if to_name else {})}],
                 "subject": message["subject"], "htmlContent": message["html"], "textContent": message["text"],
                 "tags": ["groups", tag]}
+        if reply_to:
+            body["replyTo"] = {"email": reply_to}
         r = self.client.post(BREVO_URL, json=body, headers={"api-key": self.api_key, "accept": "application/json"})
         if r.status_code >= 300:
             raise RuntimeError(f"Brevo {r.status_code}: {r.text[:300]}")

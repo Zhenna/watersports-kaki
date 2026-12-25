@@ -65,7 +65,8 @@ async def start_groups_worker():
     sender = sender_from_settings(settings)
     if sender is None:
         logging.getLogger("wsk.groups.worker").warning("groups worker: no Brevo key, so emails wait in the queue")
-    worker = GroupsWorker(get_session=get_session, sender=sender, app_url=settings.WSK_APP_URL)
+    worker = GroupsWorker(get_session=get_session, sender=sender, app_url=settings.WSK_APP_URL,
+                          reports_to=settings.WSK_REPORTS_TO)
     task = asyncio.create_task(worker.run_forever())
     _background.add(task)
     task.add_done_callback(_background.discard)

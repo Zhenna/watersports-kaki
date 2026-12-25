@@ -203,3 +203,37 @@ def _html(e: dict, footer: str) -> str:
             + "".join(parts) +
             '</div><p style="margin:16px 4px 0;font-size:12px;line-height:1.5;color:#6b7a93">'
             f'{escape(footer)}</p></div></body></html>')
+
+
+# ---------- to WaterSports Kaki: a member's report ----------
+def render_report(r: dict) -> dict:
+    """The email to WSK_REPORTS_TO about one report. r: a row of safety.UNSENT_SQL plus reason_words."""
+    from .mapping import to_local
+    who = r.get("subject_name") or ("the group" if not r.get("subject_id") else "a member")
+    group = r.get("code") or "no group"
+    start = to_local(r["starts_at"]) if r.get("starts_at") else None
+    lines = [
+        ("Reason", r["reason_words"]),
+        ("About", f"{r['subject_name']} <{r.get('subject_email') or 'no email'}> · id {r['subject_id']}"
+                  if r.get("subject_id") else "The group itself"),
+        ("Reports about them", str(r.get("subject_reports") or 0) if r.get("subject_id") else "—"),
+        ("Group", f"{group}" + (f" · {when(start)} · {r.get('spot_name') or ''}" if start else "")),
+        ("From", f"{r.get('reporter_name') or 'a deleted account'} <{r.get('reporter_email') or 'no email'}>"
+                 + (f" · id {r['reporter_id']}" if r.get("reporter_id") else "")),
+        ("Also blocked", "yes" if r.get("also_blocked") else "no"),
+    ]
+    note = r.get("note") or "(no note)"
+    subject = f"Report #{r['id']}: {r['reason_words'].split(',')[0]} · {who} · {group}"
+    text_ = "\n".join(f"{k}: {v}" for k, v in lines) + f"\n\nTheir words:\n{note}\n\n" \
+        + "Reply to this email to write to the person who reported (Reply-To is their address).\n" \
+        + f"Details: python moderate.py report {r['id']}\nWhen done: python moderate.py handled {r['id']} \"what you did\"\n"
+    rows = "".join(f'<tr><td style="padding:4px 12px 4px 0;color:#4b5d7c;vertical-align:top">{escape(k)}</td>'
+                   f'<td style="padding:4px 0;color:#0d2c5b">{escape(v)}</td></tr>' for k, v in lines)
+    html = ('<!DOCTYPE html><html><body style="margin:0;padding:20px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,'
+            f'Arial,sans-serif;background:#ffffff"><h2 style="margin:0 0 12px;color:#a32020">{escape(subject)}</h2>'
+            f'<table style="border-collapse:collapse;font-size:15px">{rows}</table>'
+            f'<p style="margin:16px 0 4px;color:#4b5d7c;font-size:14px">Their words:</p>'
+            f'<p style="margin:0;padding:12px;background:#f3f6fb;border-radius:10px;white-space:pre-wrap;color:#0d2c5b">{escape(note)}</p>'
+            '<p style="margin:16px 0 0;color:#4b5d7c;font-size:13px">Reply to this email to write to the person who '
+            f'reported. Details: <code>python moderate.py report {r["id"]}</code></p></body></html>')
+    return {"subject": subject, "text": text_, "html": html}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countLine, nextLine, openGroupPage, openMyDetails, openOpenToList, openToLine, totalsLines, whatLine, yearProblem } from "../group-page.js";
+import { countLine, nextLine, openBlockedList, openGroupPage, openMyDetails, openOpenToList, openToLine, totalsLines, whatLine, yearProblem } from "../group-page.js";
 
 // ---- a small fake page
 function node(tag) {
@@ -284,4 +284,89 @@ test("through a member's link: Ask to join, then Waiting for the organiser with 
   button(d, "Withdraw my request").click();
   await tick(); await tick();
   assert.deepEqual(calls.slice(-2), [["POST", "/api/groups/KAYAK-0109-0800-K7P/withdraw"], ["GET", "/api/groups/KAYAK-0109-0800-K7P?t=ben-tok"]]);
+});
+
+const reportable = () => memberPage({ can_report: true,
+  members: memberPage().members.map((m) => (m.you ? m : { ...m, ref: `ref-${m.name[0]}` })) });
+
+test("⋯ next to each other member: Report, with Also block on, then thanks and the blocked note", async () => {
+  const { doc } = page();
+  const sent = [];
+  openGroupPage(ctx(), { api: async (m, p, b) => { if (m === "POST") { sent.push([p, b]); return { ok: true, json: { reported: true, blocked: true } }; }
+    return { ok: true, json: reportable() }; }, link: () => "", onChanged() {} }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  const dots = buttons(d).filter((x) => x.textContent === "\u22ef");
+  assert.equal(dots.length, 2, "not next to your own name");
+  dots[1].click();
+  d = doc.getElementById("wsk-group-page");
+  button(d, "Report Ben K.").click();
+  let r = doc.getElementById("wsk-report");
+  assert.match(r.textContent, /Only WaterSports Kaki sees this\. Ben K\. isn't told\./);
+  assert.match(r.textContent, /If anyone is in danger now, call 999/);
+  button(r, "Send report").click();
+  await tick();
+  r = doc.getElementById("wsk-report");
+  assert.match(r.textContent, /Choose what happened\./);
+  const radios = find(r, (n) => n.tag === "input" && n.type === "radio");
+  radios[1].checked = true;
+  radios[1].fire("change");
+  const box = find(r, (n) => n.tag === "input" && n.type === "checkbox")[0];
+  assert.equal(box.checked, true, "Also block is on by default");
+  button(r, "Send report").click();
+  await tick();
+  assert.deepEqual(sent, [["/api/groups/KAYAK-0109-0800-K7P/report", { reason: "harassment", note: null, block: true, member: "ref-B" }]]);
+  assert.match(doc.getElementById("wsk-report").textContent, /^Thanks for telling us/);
+  assert.match(doc.getElementById("wsk-group-page").textContent, /Ben K\. is blocked\. You're both still in this group\./);
+});
+
+test("Block from the menu, and Report this group without a person", async () => {
+  const { doc } = page();
+  const sent = [];
+  openGroupPage(ctx(), { api: async (m, p, b) => { if (m === "POST") { sent.push([p, b]); return { ok: true, json: { blocked: true, reported: true } }; }
+    return { ok: true, json: reportable() }; }, link: () => "", onChanged() {} }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  buttons(d).filter((x) => x.textContent === "\u22ef")[0].click();
+  button(doc.getElementById("wsk-group-page"), "Block Ann T.").click();
+  const bl = doc.getElementById("wsk-block");
+  assert.match(bl.textContent, /Nobody is told\. Groups you're both already in stay as they are\./);
+  button(bl, "Block").click();
+  await tick();
+  assert.deepEqual(sent[0], ["/api/groups/KAYAK-0109-0800-K7P/block", { member: "ref-A" }]);
+  d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Ann T\. is blocked\./);
+  button(d, "Report this group").click();
+  const r = doc.getElementById("wsk-report");
+  assert.match(r.textContent, /^Report this group/);
+  assert.equal(find(r, (n) => n.tag === "input" && n.type === "checkbox").length, 0, "no Also block for a group");
+  const radio = find(r, (n) => n.tag === "input" && n.type === "radio")[4];
+  radio.checked = true;
+  radio.fire("change");
+  button(r, "Send report").click();
+  await tick();
+  assert.deepEqual(sent[1], ["/api/groups/KAYAK-0109-0800-K7P/report", { reason: "other", note: null, block: false }]);
+});
+
+test("no ⋯ once Report and Block have closed for the group", async () => {
+  const { doc } = page();
+  openGroupPage(ctx(), { api: async () => ({ ok: true, json: { ...reportable(), can_report: false } }), link: () => "" }, { doc });
+  await tick();
+  const d = doc.getElementById("wsk-group-page");
+  assert.equal(buttons(d).filter((x) => x.textContent === "\u22ef").length, 0);
+  assert.equal(button(d, "Report this group"), undefined);
+});
+
+test("Account › Blocked people: the list and Unblock", async () => {
+  const { doc } = page();
+  const calls = [];
+  let list = [{ ref: "b1", name: "Ben K.", since: "2026-12-25T08:00:00+00:00" }];
+  openBlockedList({ api: async (m, p) => { calls.push([m, p]); if (m === "DELETE") list = []; return { ok: true, json: { blocks: list } }; } }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-blocked");
+  assert.match(d.textContent, /Ben K\.since Fri 25 Dec/);
+  button(d, "Unblock").click();
+  await tick();
+  assert.deepEqual(calls.at(-1), ["DELETE", "/api/me/blocks/b1"]);
+  assert.match(doc.getElementById("wsk-blocked").textContent, /Nobody\./);
 });
