@@ -63,6 +63,12 @@ class Words(unittest.TestCase):
         self.assertIn("Zhenna L. approved you", ok["text"])
         self.assertIn("On Fri 8 Jan, 8:00am we'll ask whether you're going. Answer by Sat 9 Jan, 5:00am.", ok["text"])
 
+    def test_a_past_kaki_invitation_joins_straight_from_the_email(self):
+        m = E.render("kaki_invite", {**BASE, "inviter": "Zhenna L."})
+        self.assertEqual(m["subject"], "Zhenna L. invited you: Kayak, Sat 9 Jan, 8:00am")
+        self.assertIn("You've paddled together before. Zhenna L. is in a kayak group at Pasir Ris Beach (Carpark E)", m["text"])
+        self.assertIn("Join: https://www.watersportskaki.sg/app/?group=KAYAK-0109-0800-K7P&join=1", m["text"])
+
     def test_digest_lists_each_group_and_how_to_stop(self):
         g = {"code": "C1", "start": datetime(2027, 1, 10, 9), "end": datetime(2027, 1, 10, 11), "spot_name": "Pasir Ris",
              "kind": "recreational", "joined": 2, "maximum": 5, "link": "https://x/?group=C1"}
@@ -115,6 +121,10 @@ class StillMakesSense(unittest.TestCase):
         self.assertEqual(self.d("join_request").reason, "nobody is waiting any more")
         self.assertEqual(self.d("join_approved", {"u1": {"state": "left"}}).reason, "not in the group any more, or it stopped")
         self.assertEqual(self.d("group_formed", session=None).reason, "the session is gone")
+        self.assertTrue(self.d("kaki_invite", {}).send)
+        self.assertEqual(self.d("kaki_invite", {}, session={"stage": "open", "schedule_version": 2, "roster_locked_at": NOW}).reason,
+                         "closed to new people")
+        self.assertEqual(self.d("kaki_invite", {"u1": {"state": "joined"}}).reason, "already in it, or was")
 
 
 class FakeHttp:

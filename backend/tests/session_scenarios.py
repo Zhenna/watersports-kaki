@@ -388,4 +388,32 @@ def s22_invite_only_member_links():
                                f"Find {s.code} as Eve (declined): {w.find(s.code, 'Eve')}"])
 
 
+def s23_past_kaki_invites():
+    w = World(); people(w, "Org", "Ann", "Ben", "Mei", "Zed", "Cat")
+    first = w.create(WED(9), "Org", start=THU(8))                       # last time: Org, Ann, Ben and Mei paddled
+    for n in ("Ann", "Ben", "Mei"):
+        first.act(WED(10), n, "join", sit_on_top_ok=True)
+    for n in ("Org", "Ann", "Ben", "Mei"):
+        first.act(WED(11), n, "going")
+    for n in ("Org", "Ann", "Ben", "Mei"):
+        first.act(THU(8, 10), n, "check_in")
+    w.tick(THU(10, 30))
+    s = w.create(THU(11), "Org", start=SAT8, visibility="invite_only")
+    s.act(THU(11, 30), "Ann", "join", sit_on_top_ok=True, route="link")
+    s.act(THU(12), "Org", "invite", "Mei")                               # the organiser's invitation: in at once
+    s.act(THU(12, 5), "Ann", "invite", "Ben")                            # a member's: Ben asks, the organiser approves
+    s.act(THU(12, 10), "Ann", "invite", "Zed")                           # never paddled together
+    s.act(THU(12, 15), "Ann", "invite", "Ben")
+    s.act(THU(13), "Mei", "join", sit_on_top_ok=True, route="past_kaki_invite")
+    s.act(THU(13, 5), "Ben", "join", sit_on_top_ok=True, route="past_kaki_invite")
+    s.act(THU(13, 10), "Cat", "join", sit_on_top_ok=True)
+    s.act(THU(14), "Org", "approve", "Ben")
+    s.act(FRI(9), "Mei", "going")
+    s.act(FRI(9, 5), "Org", "invite", "Ann")
+    s.look(FRI(10), "Org")
+    return transcript("23. Past kakis: invitations, the organiser's at once, a member's approved, none after the lock",
+                      w, [first, s], [f"Org's past kakis: {', '.join(sorted(w.past_kakis('Org')))}",
+                                      f"Find {s.code} as Cat: {w.find(s.code, 'Cat')}"])
+
+
 SCENARIOS = {name: fn for name, fn in sorted(globals().items()) if name.startswith("s") and name[1:3].isdigit()}

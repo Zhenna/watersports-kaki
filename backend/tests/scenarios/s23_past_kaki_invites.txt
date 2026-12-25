@@ -1,0 +1,46 @@
+# 23. Past kakis: invitations, the organiser's at once, a member's approved, none after the lock
+
+Wed 09:00  Org creates KAYAK-0107-0800-K7P: recreational, min 2, max 5, public
+Wed 09:00  ✉ Are you going? · KAYAK-0107-0800-K7P → Org
+Wed 10:00  Ann joins via listing (sit-on-top is fine) · 2/5
+Wed 10:00  ✉ Are you going? · KAYAK-0107-0800-K7P → Ann
+Wed 10:00  Ben joins via listing (sit-on-top is fine) · 3/5
+Wed 10:00  ✉ Are you going? · KAYAK-0107-0800-K7P → Ben
+Wed 10:00  Mei joins via listing (sit-on-top is fine) · 4/5
+Wed 10:00  ✉ Are you going? · KAYAK-0107-0800-K7P → Mei
+Wed 11:00  Org: I'm going → roster LOCKED (1 going of 4)
+Wed 11:00  Ann: I'm going (2 going of 4)
+Wed 11:00  ✉ Group formed · KAYAK-0107-0800-K7P → Ann, Org
+Wed 11:00  Ben: I'm going (3 going of 4)
+Wed 11:00  ✉ Group formed · KAYAK-0107-0800-K7P → Ben
+Wed 11:00  Mei: I'm going (4 going of 4)
+Wed 11:00  ✉ Group formed · KAYAK-0107-0800-K7P → Mei
+Thu 05:00  Cut-off: Group formed stands (4 going)
+Thu 08:10  Org checks in
+Thu 08:10  Ann checks in
+Thu 08:10  Ben checks in
+Thu 08:10  Mei checks in
+Thu 10:00  End time: Completed (Ann, Ben, Mei, Org checked in)
+Thu 11:00  Org creates KAYAK-0109-0800-M4R: recreational, min 2, max 5, invite only
+Thu 11:30  Ann joins via link (sit-on-top is fine) · 2/5
+Thu 12:00  Org invites Mei (paddled together before)
+Thu 12:00  ✉ You're invited · KAYAK-0109-0800-M4R → Mei
+Thu 12:05  Ann invites Ben (paddled together before)
+Thu 12:05  ✉ You're invited · KAYAK-0109-0800-M4R → Ben
+Thu 12:10  ✗ Ann invite Zed: refused — not someone you've paddled with
+Thu 12:15  ✗ Ann invite Ben: refused — already invited
+Thu 13:00  Mei joins via past_kaki_invite (sit-on-top is fine) · 3/5
+Thu 13:05  Ben asks to join via Ann's invitation (sit-on-top is fine) · waiting for the organiser
+Thu 13:05  ✉ Someone is waiting to join · KAYAK-0109-0800-M4R → Org
+Thu 13:10  ✗ Cat join: refused — Not available (invite only)
+Thu 14:00  Org approves Ben · 4/5
+Thu 14:00  ✉ You're in · KAYAK-0109-0800-M4R → Ben
+Fri 08:00  ✉ Are you going? · KAYAK-0109-0800-M4R → Ann, Ben, Mei, Org
+Fri 09:00  Mei: I'm going → roster LOCKED (1 going of 4)
+Fri 09:05  ✗ Org invite Ann: refused — closed to new people
+Fri 10:00  Org sees: Confirming | 1 going of 4 | 0 female, 0 male, 4 not specified | 30s: 1 · 40s: 1 · not specified: 2 | 4 × not specified
+
+At Fri 10:00, KAYAK-0107-0800-K7P: Completed
+At Fri 10:00, KAYAK-0109-0800-M4R: Confirming
+Org's past kakis: Ann, Ben, Mei
+Find KAYAK-0109-0800-M4R as Cat: Not available

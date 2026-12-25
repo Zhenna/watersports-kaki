@@ -133,6 +133,17 @@ class SessionPage(unittest.TestCase):
         io.act(WED(13), "org", "decline", "dan")
         self.assertEqual(V.session_page(io, WED(13), "dan", via="ben"), {"code": io.code, "available": False})
 
+    def test_an_invited_past_kaki_sees_join_and_a_members_invitation_asks(self):
+        io = self.w.create(WED(9), "org", spot="pasir-ris", start=datetime(2027, 1, 12, 9), visibility="invite_only")
+        io.act(WED(10), "ben", "join", sit_on_top_ok=True, route="link")
+        io.invitations = {"dan": "org", "fay": "ben"}
+        dan = V.session_page(io, WED(11), "dan")
+        self.assertEqual((dan["available"], dan["invited_by"], dan.get("asks"), dan["actions"]["join"]), (True, "Ann T.", None, True))
+        self.assertNotIn("members", dan)
+        fay = V.session_page(io, WED(11), "fay")
+        self.assertEqual((fay["invited_by"], fay["asks"]), ("Ben K.", True))
+        self.assertFalse(V.session_page(io, WED(11), "cat")["available"])
+
     def test_trying_an_action_changes_nothing(self):
         before = (len(self.w.log), {n: m.state for n, m in self.s.members.items()})
         V.session_page(self.s, FRI(9), "ben")

@@ -45,6 +45,7 @@ const PAGE_CSS = `
 .wsk-gs .wsk-gp-req .nm{flex:1;min-width:0;line-height:1.3}
 .wsk-gs .wsk-gp-req .nm small{display:block;color:#5b6b86;font-size:.78rem}
 .wsk-gs .wsk-gp-req .go{background:#1565c0;border-color:#1565c0;color:#fff}
+.wsk-gs .wsk-gp-done{flex:none;font-size:.82rem;font-weight:700;color:#1d7a3a;background:#e2f4e6;border-radius:10px;padding:6px 12px}
 .wsk-gs .wsk-gp-dots{flex:none;width:30px;height:30px;padding:0;border-radius:8px;border:1px solid #dbe3f0;background:#fff;color:#5b6b86;font-weight:800;cursor:pointer;margin-left:4px}
 .wsk-gs .wsk-gp-dots.on{border-color:#1565c0;color:#1565c0;background:#e3f0fd}
 .wsk-gs .wsk-gp-menu{margin:0 0 8px auto;width:230px;border:1px solid #dbe3f0;border-radius:14px;background:#fff;box-shadow:0 6px 20px rgba(13,44,91,.15);overflow:hidden}
@@ -134,6 +135,30 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
     const r = await h.api("GET", `/api/groups/${encodeURIComponent(ctx.code)}${q}`);
     if (!r.ok || !r.json) { page = { code: ctx.code, available: false, problem: r.status === 404 ? null : problemText(r) }; }
     else page = r.json;
+    if (ctx.joinNow && !page.member && page.available !== false && page.actions && page.actions.join) {
+      ctx.joinNow = false;                   // from an invitation's Join: straight to the questions
+      const d = doc.getElementById("wsk-group-page");
+      if (d && d.open) d.close();
+      h.onJoin(page, ctx.token);
+      return;
+    }
+    ctx.joinNow = false;
+    if (page.member) loadKakis();
+    draw();
+  }
+
+  // past kakis to invite (members only)
+  let kakis = null;
+  async function loadKakis() {
+    if (!["gathering", "confirming"].includes(page.status) || page.locked) { kakis = null; return; }
+    const r = await h.api("GET", `/api/groups/${encodeURIComponent(page.code)}/kakis`);
+    kakis = r.ok && r.json && r.json.can_invite ? r.json.kakis : null;
+    draw();
+  }
+  async function inviteKaki(k) {
+    const r = await h.api("POST", `/api/groups/${encodeURIComponent(page.code)}/invite`, { kaki: k.ref });
+    if (r.ok && r.json) { kakis = r.json.can_invite ? r.json.kakis : null; error = ""; h.onChanged && h.onChanged("invite", page); }
+    else error = problemText(r);
     draw();
   }
 
@@ -411,6 +436,29 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
         }
       }
       inner.appendChild(tools);
+    }
+
+    // past kakis
+    if (kakis && kakis.length) {
+      const kb = el("div", "wsk-gs-box");
+      kb.appendChild(el("h3", null, "Invite someone you've paddled with"));
+      for (const k of kakis) {
+        const row = el("div", "wsk-gp-row");
+        const nm = el("span", "nm", k.name);
+        nm.appendChild(el("small", null, [k.spot ? k.spot.replace(/\s*\(.*\)\s*$/, "") : null, k.last ? dayTitle(k.last) : null].filter(Boolean).join(" \u00b7 ")));
+        row.appendChild(nm);
+        if (k.invited) row.appendChild(el("span", "wsk-gp-done", "Invited"));
+        else {
+          const inv = b("wsk-gs-sm", "Invite", () => inviteKaki(k));
+          inv.setAttribute("aria-label", `Invite ${k.name}`);
+          row.appendChild(inv);
+        }
+        kb.appendChild(row);
+      }
+      kb.appendChild(el("p", "wsk-gs-note", page.visibility === "invite_only" && page.invite_needs_approval
+        ? "They get an email. The organiser approves people you invite."
+        : "They get an email, and joining is up to them."));
+      inner.appendChild(kb);
     }
 
     // share, and leaving
@@ -714,6 +762,40 @@ export function openBlockedList(h, { doc = globalThis.document } = {}) {
       box.appendChild(row);
     }
     if (list.length) box.appendChild(el("p", "wsk-gs-note", "Unblocking doesn't tell them either."));
+    inner.appendChild(box);
+    if (msg) inner.appendChild(el("p", "wsk-gs-err", msg));
+    ui.show(d);
+  }
+  draw();
+}
+
+
+// ---------- Account › My kakis ----------
+/** h: api. People who checked in with you at a group that went ahead; Remove takes you off each other's lists. */
+export function openKakisList(h, { doc = globalThis.document } = {}) {
+  css(doc);
+  let list = null, msg = "";
+  h.api("GET", "/api/me/kakis").then((r) => { list = r.ok && r.json ? r.json.kakis : []; msg = r.ok ? "" : problemText(r); draw(); });
+  function draw() {
+    const { d, inner, el } = ui.sheet(doc, "wsk-kakis", "My kakis", "People who checked in with you at a group that went ahead.");
+    if (list === null) { inner.appendChild(el("p", "wsk-gs-note", "Loading\u2026")); ui.show(d); return; }
+    const box = el("div", "wsk-gs-box");
+    if (!list.length) box.appendChild(el("p", "wsk-gs-note", "Nobody yet. Check in with I'm here at your next group, and the others who check in become your kakis."));
+    for (const k of list) {
+      const row = el("div", "wsk-gp-row");
+      const nm = el("span", "nm", k.name);
+      nm.appendChild(el("small", null, `${k.times === 1 ? "once" : `${k.times} times`}${k.last ? ` \u00b7 last ${dayTitle(k.last)}` : ""}`));
+      row.appendChild(nm);
+      const rm = ui.button(el, "wsk-gp-link", "Remove", async () => {
+        const r = await h.api("DELETE", `/api/me/kakis/${encodeURIComponent(k.ref)}`);
+        if (r.ok && r.json) { list = r.json.kakis; msg = ""; } else msg = problemText(r);
+        draw();
+      });
+      rm.setAttribute("aria-label", `Remove ${k.name}`);
+      row.appendChild(rm);
+      box.appendChild(row);
+    }
+    if (list.length) box.appendChild(el("p", "wsk-gs-note", "Remove takes you off each other's lists, both ways. Nobody is told. To stop seeing their groups too, use Block."));
     inner.appendChild(box);
     if (msg) inner.appendChild(el("p", "wsk-gs-err", msg));
     ui.show(d);

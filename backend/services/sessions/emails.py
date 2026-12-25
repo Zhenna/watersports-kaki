@@ -153,7 +153,20 @@ def open_to_digest(c: dict) -> dict:
     }
 
 
-KINDS = {"are_you_going": are_you_going, "group_formed": group_formed, "didnt_form": didnt_form, "change": change,
+def kaki_invite(c: dict) -> dict:
+    who = c.get("inviter") or "Someone you've paddled with"
+    return {
+        "subject": f"{who} invited you: {c.get('sport_name', 'Kayak')}, {when(c['start'])}",
+        "lines": [hello(c),
+                  f"You've paddled together before. {who} is in a {what(c)} on {span(c['start'], c['end'])}, and invited you.",
+                  "Join to see who's going and the details. You can leave any time without any penalty."],
+        "button": ("Join", f"{c['link']}&join=1"),
+        "after": ["The invitation lasts until the group closes to new people."],
+        "footer": "You get this because someone you paddled with on WaterSports Kaki invited you.",
+    }
+
+
+KINDS = {"kaki_invite": kaki_invite, "are_you_going": are_you_going, "group_formed": group_formed, "didnt_form": didnt_form, "change": change,
          "join_request": join_request, "join_approved": join_approved, "open_to_digest": open_to_digest}
 GROUP_FOOTER = ("You get this because you're in a group on WaterSports Kaki. Group emails can't be turned off while "
                 "you're in one: leave the group to stop them.")

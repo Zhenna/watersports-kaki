@@ -22,7 +22,7 @@ import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./sessio
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
 import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
   problemText, renderGroupsCard, sgtNowIso, GROUP_SPORTS } from "./groups.js";
-import { openBlockedList, openGroupPage, openMyDetails, openOpenToList } from "./group-page.js";
+import { openBlockedList, openGroupPage, openKakisList, openMyDetails, openOpenToList } from "./group-page.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
 const $ = (id) => document.getElementById(id);
@@ -726,7 +726,7 @@ function openTo() {
 // A group's own page, over the conditions page. ?group=CODE (and &t= for an invite-only link) opens it on arrival.
 let groupPage = null;
 function spotNameFor(slug) { const s = (state.spots || []).find((x) => x.slug === slug); return s ? s.name : slug; }
-function openGroup(code, token = null) {
+function openGroup(code, token = null, joinNow = false) {
   if (!account) return;
   try {
     const u = new URL(location.href);
@@ -736,7 +736,7 @@ function openGroup(code, token = null) {
   } catch { /* the address bar just doesn't follow */ }
   track("group_page_opened");
   groupPage = openGroupPage({
-    code, token, sportName: state.activity ? state.activity.name : "Kayak", spotName: spotNameFor,
+    code, token, joinNow, sportName: state.activity ? state.activity.name : "Kayak", spotName: spotNameFor,
     routes: (expeditionSettings() || {}).routes || [], levels: state.levels, nowIso: sgtNowIso,
   }, {
     api: account.api,
@@ -754,6 +754,7 @@ function openGroup(code, token = null) {
         const u = new URL(location.href);
         u.searchParams.delete("group");
         u.searchParams.delete("t");
+        u.searchParams.delete("join");
         history.replaceState(null, "", u);
       } catch { /* fine */ }
     },
@@ -765,7 +766,7 @@ const arriving = (() => {
   try {
     const q = new URLSearchParams(location.search);
     const code = (q.get("group") || "").trim().toUpperCase();
-    return /^[A-Z]{2,12}-\d{4}-\d{4}-[2-9A-HJKMNP-Z]{3}$/.test(code) ? { code, token: q.get("t") } : null;
+    return /^[A-Z]{2,12}-\d{4}-\d{4}-[2-9A-HJKMNP-Z]{3}$/.test(code) ? { code, token: q.get("t"), join: q.get("join") === "1" } : null;
   } catch { return null; }
 })();
 let arrivalAsked = false, arrivalOpened = false, arrivalWaits = 0;
@@ -774,7 +775,7 @@ function openArrival() {
   if (account.signedIn()) {
     if (!state.spots.length && arrivalWaits++ < 20) { setTimeout(openArrival, 300); return; }   // names come from the catalog
     arrivalOpened = true;
-    openGroup(arriving.code, arriving.token);
+    openGroup(arriving.code, arriving.token, arriving.join);
   } else if (!arrivalAsked) {
     arrivalAsked = true;
     const b = $("account-btn");
@@ -1268,7 +1269,8 @@ try {
     renderGroups();
     if (signedIn) openArrival(); else if (arriving) setTimeout(openArrival, 0);
   });
-  const det = $("details-btn"), ot = $("opento-btn"), bl = $("blocked-btn");
+  const det = $("details-btn"), ot = $("opento-btn"), bl = $("blocked-btn"), kk = $("kakis-btn");
+  if (account && kk) kk.addEventListener("click", () => { $("profile-dialog").close(); openKakisList({ api: account.api }); });
   if (account && bl) bl.addEventListener("click", () => { $("profile-dialog").close(); openBlockedList({ api: account.api }); });
   if (account && det) det.addEventListener("click", () => { $("profile-dialog").close(); openMyDetails({ api: account.api }); });
   if (account && ot) ot.addEventListener("click", () => {

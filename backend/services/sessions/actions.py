@@ -146,6 +146,8 @@ def join(db, code: str, viewer: str, body: dict, now: datetime) -> dict:
     store.save_all(db, by_id, before, now)                    # the clock, whatever happens next
     before = {sid: mapping.snapshot(x) for sid, x in by_id.items()}
     route, via = link_route(s, body.get("t"))
+    if route == "listing" and viewer in s.invitations:          # invited as a past kaki
+        route, via = "past_kaki_invite", s.invitations[viewer] or None
     kw = {"route": route, "via": via}
     if s.kind == "expedition":
         kw["level"] = body.get("level")

@@ -156,8 +156,10 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
         base.update({"available": True, "request": {"waiting": True, "invited_by": _name(s, me.invited_by, viewer)},
                      "actions": {"withdraw": True}})
         return base
+    invited_by = s.invitations.get(viewer) if viewer in s.invitations else None
+    invited = viewer in s.invitations
     if not member:
-        hidden = (s.visibility == "invite_only" and not via_link and not via_ok) \
+        hidden = (s.visibility == "invite_only" and not via_link and not via_ok and not invited) \
             or (me is not None and me.state in ("removed", "declined", "lapsed")) \
             or (s.women_only and s.world.people.get(viewer) and s.world.people[viewer].gender != "woman")
         if hidden:
@@ -172,6 +174,11 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
             base["invited_by"] = _name(s, via, viewer)
             if asks:
                 base["asks"] = True              # a request: the organiser approves
+        elif invited:                            # invited as a past kaki
+            join = can(s, when, viewer, "join", route="past_kaki_invite", **answer)
+            base["invited_by"] = _name(s, invited_by, viewer)
+            if s.visibility == "invite_only" and invited_by and not (invited_by == s.organiser and not s.organiser_out):
+                base["asks"] = True
         else:
             join = can_join(s, when, viewer)
         base["actions"] = {"join": join}

@@ -36,6 +36,7 @@ LEVEL_NAMES = {"no_cert": "No cert", "star_1": "1 Star", "star_2": "2 Star", "st
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 JOIN_ROUTES = ("organiser", "listing", "link", "member_link", "code", "past_kaki_invite")
 REQUEST_STATES = ("waiting", "declined", "lapsed", "withdrawn")
+MAX_INVITES = 10                         # past-kaki invitations per member per session
 
 # What "enough ... for everyone" means for each sport, in "Check with the operator" and the size note.
 EQUIPMENT = {
@@ -136,6 +137,7 @@ class World:
         self.log: list[tuple[datetime, str]] = []
         self.outbox: list[tuple[datetime, str, str, str]] = []      # when, kind, to, session code
         self._digest: dict[tuple[str, object], list[str]] = {}
+        self.kaki_sets: dict[str, set] = {}      # the app fills this from the database; the scenarios use past_kakis
         self._suffixes = suffixes or itertools.cycle(["K7P", "M4R", "X2D", "Q9H", "B3T", "W6N", "C8J", "Z5F"])
 
     def __deepcopy__(self, memo):
@@ -273,6 +275,9 @@ class World:
         for s in list(self.sessions.values()):
             s.tick(when)
 
+    def kakis_of(self, who):
+        return self.kaki_sets[who] if who in self.kaki_sets else self.past_kakis(who)
+
     def past_kakis(self, who):
         """People who were going and checked in with `who` at a completed session, minus Remove and Block."""
         out = set()
@@ -316,6 +321,7 @@ class Session:
     codes: list = field(default_factory=list)
     prompted: set = field(default_factory=set)
     announced: set = field(default_factory=set)
+    invitations: dict = field(default_factory=dict)   # invited person → who invited them (past kakis)
 
     # time
     @property
@@ -451,6 +457,12 @@ class Session:
                 route = "link"                     # the organiser's own link: in at once
             elif self.visibility == "invite_only":
                 asking = True
+        if route == "past_kaki_invite":
+            via = self.invitations.get(who, via)
+            inviter = self.members.get(via) if via else None
+            if inviter is not None and not inviter.active: raise Refused("Not available (that invitation no longer works)")
+            if self.visibility == "invite_only" and via and not (via == self.organiser and not self.organiser_out):
+                asking = True                      # a member's invitation: the organiser approves
         if self.visibility == "invite_only" and route not in ("link", "member_link", "past_kaki_invite"):
             raise Refused("Not available (invite only)")
         if when >= self.cutoff: raise Refused("Not available (after the cut-off)")
@@ -470,11 +482,12 @@ class Session:
         if asking:
             self.members[who] = Member(who, state="waiting", level=level, sit_on_top_ok=sit_on_top_ok, route=route,
                                        invited_by=via)
-            self.say(when, f"{who} asks to join via {via}'s link ({said}) · waiting for the organiser")
+            self.say(when, f"{who} asks to join via {via}'s {'invitation' if route == 'past_kaki_invite' else 'link'} ({said})"
+                     " · waiting for the organiser")
             self.email(when, "Someone is waiting to join", {self.organiser})
             return
         self.members[who] = Member(who, level=level, sit_on_top_ok=sit_on_top_ok, route=route,
-                                   invited_by=via if route == "member_link" else None)
+                                   invited_by=via if route in ("member_link", "past_kaki_invite") else None)
         self.say(when, f"{who} joins via {route} ({said}) · {len(self.active())}/{self.maximum}")
         if self.opens <= when < self.cutoff:
             self.email(when, "Are you going?", {who})
@@ -603,6 +616,22 @@ class Session:
         self.guide_booked = True
         self.say(when, "Guide booked (as reported by the organiser)")
         self.announce_formed(when)
+
+    def _invite(self, when, who, target):
+        """Invite a past kaki (checked in with you at a group that went ahead). They get an email; joining is theirs."""
+        me = self.members.get(who)
+        if not me or not me.active: raise Refused("only members")
+        if self.stage != "open" or self.locked_at or when >= self.cutoff or not self.registration_open:
+            raise Refused("closed to new people")
+        if target not in self.world.kakis_of(who): raise Refused("not someone you've paddled with")
+        if target in self.invitations: raise Refused("already invited")
+        if target in self.members and self.members[target].state != "withdrawn": raise Refused("already in it, or was")
+        if self.women_only and self.world.people[target].gender != "woman": raise Refused("women only")
+        if any(self.world.blocked(target, n) for n in self.active()): raise Refused("a block")
+        if sum(1 for v in self.invitations.values() if v == who) >= MAX_INVITES: raise Refused(f"{MAX_INVITES} invitations at most")
+        self.invitations[target] = who
+        self.say(when, f"{who} invites {target} (paddled together before)")
+        self.email(when, "You're invited", {target})
 
     def _approve(self, when, who, target):
         if not self.is_organiser(who): raise Refused("only the organiser")

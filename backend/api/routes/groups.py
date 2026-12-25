@@ -45,7 +45,7 @@ from services.accounts import RateLimiter
 from services.profile import GENDERS, birth_year_allowed
 from services.sessions import open_to
 from services.guidance_policy import preview_mode
-from services.sessions import actions, mapping, safety, store, views
+from services.sessions import actions, kakis, mapping, safety, store, views
 
 router = APIRouter()
 writes = RateLimiter(limit=30, window=60)        # per person
@@ -224,6 +224,35 @@ def my_blocks(user: User = Depends(current_user)):
 def unblock(ref: str, user: User = Depends(current_user)):
     _limit(user)
     return _run(lambda db: {"blocks": safety.unblock(db, str(user.id), ref[:40])})
+
+
+class InviteBody(BaseModel):
+    kaki: str = Field(max_length=40)
+
+
+@router.get("/groups/{code}/kakis")
+def kakis_to_invite(code: str, user: User = Depends(current_user)):
+    """Your past kakis who could join this group, each marked invited or not."""
+    code, now, viewer = _code(code), now_local(), str(user.id)
+    return _run(lambda db: kakis.for_group(db, code, viewer, now))
+
+
+@router.post("/groups/{code}/invite")
+def invite_kaki(code: str, body: InviteBody, user: User = Depends(current_user)):
+    _limit(user)
+    code, now, viewer = _code(code), now_local(), str(user.id)
+    return _run(lambda db: kakis.invite(db, code, viewer, body.kaki, now))
+
+
+@router.get("/me/kakis")
+def my_kakis(user: User = Depends(current_user)):
+    return _run(lambda db: {"kakis": kakis.my_kakis(db, str(user.id))})
+
+
+@router.delete("/me/kakis/{ref}")
+def remove_kaki(ref: str, user: User = Depends(current_user)):
+    _limit(user)
+    return _run(lambda db: {"kakis": kakis.remove(db, str(user.id), ref[:40])})
 
 
 @router.post("/groups/{code}/{action}")

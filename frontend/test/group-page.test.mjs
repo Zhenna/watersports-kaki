@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countLine, nextLine, openBlockedList, openGroupPage, openMyDetails, openOpenToList, openToLine, totalsLines, whatLine, yearProblem } from "../group-page.js";
+import { countLine, nextLine, openBlockedList, openGroupPage, openKakisList, openMyDetails, openOpenToList, openToLine, totalsLines, whatLine, yearProblem } from "../group-page.js";
 
 // ---- a small fake page
 function node(tag) {
@@ -369,4 +369,48 @@ test("Account › Blocked people: the list and Unblock", async () => {
   await tick();
   assert.deepEqual(calls.at(-1), ["DELETE", "/api/me/blocks/b1"]);
   assert.match(doc.getElementById("wsk-blocked").textContent, /Nobody\./);
+});
+
+test("members can invite past kakis: each shows where you last paddled, then Invited", async () => {
+  const { doc } = page();
+  const sent = [];
+  let list = [{ ref: "k1", name: "Mei L.", spot: "Pasir Ris Beach (Carpark E)", last: "2026-12-12", invited: false },
+              { ref: "k2", name: "Raj K.", spot: "Bedok Reservoir (Car Park A)", last: "2026-11-28", invited: true }];
+  openGroupPage(ctx(), { api: async (m, p, b) => {
+    if (p.endsWith("/kakis")) return { ok: true, json: { kakis: list, can_invite: true } };
+    if (p.endsWith("/invite")) { sent.push(b); list = list.map((k) => (k.ref === b.kaki ? { ...k, invited: true } : k)); return { ok: true, json: { kakis: list, can_invite: true } }; }
+    return { ok: true, json: memberPage() }; }, link: () => "", onChanged() {} }, { doc });
+  await tick(); await tick();
+  let d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Invite someone you've paddled withMei L\.Pasir Ris Beach · Sat 12 DecInviteRaj K\.Bedok Reservoir · Sat 28 NovInvited/);
+  assert.match(d.textContent, /They get an email, and joining is up to them\./);
+  button(d, "Invite").click();
+  await tick();
+  assert.deepEqual(sent, [{ kaki: "k1" }]);
+  d = doc.getElementById("wsk-group-page");
+  assert.equal(button(d, "Invite"), undefined);
+});
+
+test("an invitation's Join goes straight to the questions, not the group's details", async () => {
+  const { doc } = page();
+  const joins = [];
+  openGroupPage(ctx({ joinNow: true }), { api: async () => ({ ok: true, json: base({ invited_by: "Ann T.", actions: { join: true } }) }), link: () => "",
+    onJoin: (pg, t) => joins.push(pg.code) }, { doc });
+  await tick();
+  assert.deepEqual(joins, ["KAYAK-0109-0800-K7P"]);
+  assert.equal(doc.getElementById("wsk-group-page").open, false);
+});
+
+test("Account › My kakis: how often and when, and Remove", async () => {
+  const { doc } = page();
+  const calls = [];
+  let list = [{ ref: "k1", name: "Mei L.", times: 3, last: "2026-12-12" }, { ref: "k2", name: "Raj K.", times: 1, last: "2026-11-28" }];
+  openKakisList({ api: async (m, p) => { calls.push([m, p]); if (m === "DELETE") list = list.slice(1); return { ok: true, json: { kakis: list } }; } }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-kakis");
+  assert.match(d.textContent, /Mei L\.3 times · last Sat 12 DecRemoveRaj K\.once · last Sat 28 Nov/);
+  buttons(d).filter((x) => x.textContent === "Remove")[0].click();
+  await tick();
+  assert.deepEqual(calls.at(-1), ["DELETE", "/api/me/kakis/k1"]);
+  assert.doesNotMatch(doc.getElementById("wsk-kakis").textContent, /Mei/);
 });

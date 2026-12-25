@@ -276,6 +276,40 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         self.assertTrue(all(x[0] == "moderator@example.com" and x[2] and x[2].startswith("wsk-test-") for x in mine))
         self.assertEqual(self.count("SELECT count(*) FROM reports WHERE reporter_id = :u AND emailed_at IS NULL", u=self.ben), 0)
 
+    # ---------- step 3c: past kakis (services/sessions/kakis.py) ----------
+    def test_past_kakis_invite_join_and_remove(self):
+        from services.sessions import kakis
+        past = self.start_group(start=self.start - timedelta(days=1), check_with_operator=False)
+        self.actions.join(self.db, past["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        sid = str(self.count("SELECT session_id FROM session_codes WHERE code = :c", c=past["code"]))
+        self.db.execute(self.text("UPDATE session_members SET state = 'going' WHERE session_id = CAST(:s AS uuid)"), {"s": sid})
+        self.db.execute(self.text("UPDATE activity_sessions SET stage = 'completed' WHERE id = CAST(:s AS uuid)"), {"s": sid})
+        for u in (self.org, self.ben):
+            self.db.execute(self.text("INSERT INTO checkins (session_id, user_id) VALUES (CAST(:s AS uuid), CAST(:u AS uuid))"),
+                            {"s": sid, "u": u})
+        mine = kakis.my_kakis(self.db, self.org)
+        self.assertEqual([(k["name"], k["times"]) for k in mine], [("Test B.", 1)])
+        group = self.start_group(visibility="invite_only", start=self.start + timedelta(hours=4))
+        listed = kakis.for_group(self.db, group["code"], self.org, self.now)
+        self.assertEqual([(k["name"], k["invited"]) for k in listed["kakis"]], [("Test B.", False)])
+        self.assertTrue(listed["can_invite"])
+        after = kakis.invite(self.db, group["code"], self.org, mine[0]["ref"], self.now)
+        self.assertEqual([k["invited"] for k in after["kakis"]], [True])
+        gid = str(self.count("SELECT session_id FROM session_codes WHERE code = :c", c=group["code"]))
+        mail = self.db.execute(self.text("SELECT kind, urgency FROM email_outbox WHERE session_id = CAST(:s AS uuid) "
+                                         "AND recipient_id = :u"), {"s": gid, "u": self.ben}).all()
+        self.assertEqual([(m.kind, m.urgency) for m in mail], [("kaki_invite", "action")])
+        ids = self.store.session_ids_by_code(self.db, group["code"])
+        _, by_id, _ = self.store.load(self.db, ids, self.ben, self.now)
+        seen = self.views.session_page(by_id[ids[0]], self.now, self.ben)
+        self.assertEqual((seen["available"], seen["invited_by"], seen.get("asks")), (True, "Test O.", None))
+        page = self.actions.join(self.db, group["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        self.assertEqual(page["joined"], 2)
+        self.assertEqual(self.count("SELECT join_route FROM session_members WHERE session_id = CAST(:s AS uuid) "
+                                    "AND user_id = :u", s=gid, u=self.ben), "past_kaki_invite")
+        self.assertEqual(kakis.remove(self.db, self.org, mine[0]["ref"]), [])
+        self.assertEqual(kakis.my_kakis(self.db, self.ben), [])                  # both ways
+
     def test_one_group_at_a_time(self):
         a = self.start_group()
         b = self.start_group(who=self.user("Test Pat", "man"), start=self.start + timedelta(hours=1))

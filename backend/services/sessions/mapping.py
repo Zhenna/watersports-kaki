@@ -17,11 +17,12 @@ SGT = timezone(timedelta(hours=8))
 
 EMAIL_KINDS = {"Are you going?": "are_you_going", "Group formed": "group_formed", "Didn't form": "didnt_form",
                "Change to your session": "change", "Sessions you're open to": "open_to_digest",
-               "Someone is waiting to join": "join_request", "You're in": "join_approved"}
+               "Someone is waiting to join": "join_request", "You're in": "join_approved",
+               "You're invited": "kaki_invite"}
 
 # How urgent each email is. action: needs a reply before a deadline (respond_by). alert: plans changed, go or don't.
 # info: can wait. Email is the only channel for now; these decide push and in-app behaviour after the app's release.
-URGENCY = {"are_you_going": "action", "join_request": "action",
+URGENCY = {"are_you_going": "action", "join_request": "action", "kaki_invite": "action",
            "group_formed": "alert", "didnt_form": "alert", "change": "alert",
            "join_approved": "info", "open_to_digest": "info"}
 
@@ -62,12 +63,13 @@ def dedupe_key(kind: str, session_id: str, to: str, schedule_version: int, when:
     each change once."""
     if kind == "are_you_going":
         return f"{kind}:{session_id}:{schedule_version}:{to}"
-    if kind in ("group_formed", "didnt_form", "join_approved"):
+    if kind in ("group_formed", "didnt_form", "join_approved", "kaki_invite"):
         return f"{kind}:{session_id}:{to}"
     return f"{kind}:{session_id}:{to}:{when.isoformat()}"
 
 
-def world_from_rows(*, sessions, members, codes, people, blocks=(), checkins=(), outbox_keys=(), suffixes=None):
+def world_from_rows(*, sessions, members, codes, people, blocks=(), checkins=(), outbox_keys=(), suffixes=None,
+                    invitations=()):
     """sessions: rows of activity_sessions (with sport and spot as slugs). members: session_members rows.
     codes: session_codes rows. people: {id, display_name, gender, birth_year}. blocks: (blocker, blocked) pairs.
     checkins: (session_id, user_id) pairs. outbox_keys: dedupe keys already queued. Returns (world, {id: session})."""
@@ -117,6 +119,10 @@ def world_from_rows(*, sessions, members, codes, people, blocks=(), checkins=(),
         for c in s.codes:
             w.sessions[c] = s
         by_id[sid] = s
+    for r in invitations:                        # session_invitations rows still standing
+        s = by_id.get(str(r["session_id"]))
+        if s is not None and not r.get("revoked_at"):
+            s.invitations[str(r["recipient_id"])] = str(r["invited_by"]) if r.get("invited_by") else ""
     return w, by_id
 
 
@@ -131,6 +137,7 @@ def snapshot(s: Session) -> dict:
         "members": {n: {f: getattr(m, f) for f in MEMBER_FIELDS} | {"checked_in": m.checked_in}
                     for n, m in s.members.items()},
         "codes": list(s.codes),
+        "invitations": dict(s.invitations),
         "outbox": len(s.world.outbox),
     }
 
@@ -140,7 +147,10 @@ def changes(s: Session, before: dict, when: datetime) -> dict:
     after = snapshot(s)
     sid = s.id
     out = {"session": {}, "members_new": [], "members_changed": [], "checkins_add": [], "checkins_remove": [],
-           "codes_new": [], "codes_retire": [], "events": [], "emails": []}
+           "codes_new": [], "codes_retire": [], "events": [], "emails": [], "invitations_new": []}
+    for target, inviter in after["invitations"].items():
+        if target not in before.get("invitations", {}):
+            out["invitations_new"].append({"recipient_id": target, "invited_by": inviter, "expires_at": to_utc(s.cutoff)})
     b, a = before["session"], after["session"]
     if a != b:
         out["session"] = {
@@ -189,6 +199,8 @@ def changes(s: Session, before: dict, when: datetime) -> dict:
         payload = {"code": s.code, "start": s.start.isoformat()}
         if k in ("change", "didnt_form"):         # what happened, for the email's words
             payload["why"] = why(s)
+        if k == "kaki_invite":
+            payload["invited_by"] = s.invitations.get(to)
         if k == "join_request":                  # who is waiting, and whose link they came through
             payload["waiting"] = [{"user_id": n, "invited_by": m.invited_by} for n, m in s.members.items()
                                   if m.state == "waiting"]

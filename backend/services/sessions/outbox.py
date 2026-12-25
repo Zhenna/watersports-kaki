@@ -36,7 +36,7 @@ DUE_SQL = (
     "ORDER BY CASE o.urgency WHEN 'action' THEN 0 WHEN 'alert' THEN 1 ELSE 2 END, o.send_after, o.id "
     "LIMIT :batch FOR UPDATE OF o SKIP LOCKED")
 SESSION_SQL = (
-    "SELECT s.id, s.starts_at, s.ends_at, s.stage, s.kind, s.route_slug, s.schedule_version, s.min_size, s.max_size, "
+    "SELECT s.id, s.starts_at, s.ends_at, s.stage, s.roster_locked_at, s.kind, s.route_slug, s.schedule_version, s.min_size, s.max_size, "
     "s.organiser_id, a.slug AS sport, a.name AS sport_name, sp.name AS spot_name, sa.config, "
     "(SELECT code FROM session_codes c WHERE c.session_id = s.id AND c.status = 'current') AS code "
     "FROM activity_sessions s JOIN activities a ON a.id = s.activity_id JOIN spots sp ON sp.id = s.spot_id "
@@ -87,6 +87,11 @@ def decide(kind: str, row: dict, session: dict | None, members: dict, now_utc: d
     elif kind == "join_request":
         if session["stage"] != "open" or not any(m["state"] == "waiting" for m in members.values()):
             return Decision(False, "nobody is waiting any more")
+    elif kind == "kaki_invite":
+        if session["stage"] != "open" or session.get("roster_locked_at"):
+            return Decision(False, "closed to new people")
+        if me is not None and me["state"] not in ("withdrawn",):
+            return Decision(False, "already in it, or was")
     elif kind in ("join_approved", "group_formed"):
         if session["stage"] != "open" or state not in ACTIVE:
             return Decision(False, "not in the group any more, or it stopped")
@@ -118,6 +123,8 @@ def context(row: dict, session: dict | None, members: dict, *, app_url: str, ext
                          if m.get("invited_by") else None}
                         for m in members.values() if m["state"] == "waiting"],
         })
+    if payload.get("invited_by"):
+        c["inviter"] = short_name((members.get(str(payload["invited_by"])) or {}).get("display_name"))
     c.update(extra or {})
     return c
 

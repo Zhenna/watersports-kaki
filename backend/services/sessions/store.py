@@ -38,6 +38,28 @@ PEOPLE_SQL = "SELECT id, display_name, gender, birth_year FROM users WHERE id = 
 BLOCKS_SQL = ("SELECT blocker_id, blocked_id FROM user_blocks "
               "WHERE blocker_id = ANY(CAST(:ids AS uuid[])) OR blocked_id = ANY(CAST(:ids AS uuid[]))")
 CHECKINS_SQL = "SELECT session_id, user_id FROM checkins WHERE session_id = ANY(CAST(:ids AS uuid[]))"
+INVITATIONS_SQL = ("SELECT session_id, recipient_id, invited_by, revoked_at FROM session_invitations "
+                   "WHERE session_id = ANY(CAST(:ids AS uuid[]))")
+# People who checked in with this person at a group that went ahead, minus Remove and Block either way.
+KAKIS_SQL = (
+    "SELECT o.user_id, u.display_name, u.gender, count(DISTINCT s.id) AS times, max(s.starts_at) AS last_at, "
+    "(array_agg(sp.name ORDER BY s.starts_at DESC))[1] AS last_spot "
+    "FROM checkins mine JOIN activity_sessions s ON s.id = mine.session_id AND s.stage = 'completed' "
+    "JOIN checkins o ON o.session_id = mine.session_id AND o.user_id <> mine.user_id "
+    "JOIN session_members om ON om.session_id = o.session_id AND om.user_id = o.user_id AND om.state = 'going' "
+    "JOIN users u ON u.id = o.user_id JOIN spots sp ON sp.id = s.spot_id "
+    "WHERE mine.user_id = CAST(:u AS uuid) "
+    "AND NOT EXISTS (SELECT 1 FROM kaki_removals k WHERE (k.remover_id = mine.user_id AND k.removed_id = o.user_id) "
+    "OR (k.remover_id = o.user_id AND k.removed_id = mine.user_id)) "
+    "AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id = mine.user_id AND b.blocked_id = o.user_id) "
+    "OR (b.blocker_id = o.user_id AND b.blocked_id = mine.user_id)) "
+    "GROUP BY o.user_id, u.display_name, u.gender ORDER BY max(s.starts_at) DESC")
+
+
+def kakis(db, user: str) -> list[dict]:
+    return _rows(db, KAKIS_SQL, u=user)
+
+
 OUTBOX_SQL = "SELECT dedupe_key FROM email_outbox WHERE session_id = ANY(CAST(:ids AS uuid[]))"
 
 
@@ -70,6 +92,7 @@ def load(db, ids: list[str], viewer: str, now_local: datetime):
         blocks=[(r["blocker_id"], r["blocked_id"]) for r in _rows(db, BLOCKS_SQL, ids=people_ids)],
         checkins=[(r["session_id"], r["user_id"]) for r in _rows(db, CHECKINS_SQL, ids=ids)] if ids else [],
         outbox_keys=[r["dedupe_key"] for r in _rows(db, OUTBOX_SQL, ids=ids)] if ids else [],
+        invitations=_rows(db, INVITATIONS_SQL, ids=ids) if ids else [],
         suffixes=random_suffixes())
     before = {sid: mapping.snapshot(s) for sid, s in by_id.items()}
     world.tick(now_local)
@@ -137,6 +160,11 @@ def save(db, s, before: dict, now_local: datetime, actor: str | None = None) -> 
                         "VALUES (:s, :actor, :subject, :kind, CAST(:detail AS jsonb), :at)"),
                    {"s": sid, "actor": actor, "subject": subject, "kind": kind, "detail": json.dumps(detail),
                     "at": now_utc})
+    for inv in ch.get("invitations_new", []):
+        db.execute(text("INSERT INTO session_invitations (id, session_id, recipient_id, invited_by, expires_at) VALUES "
+                        "(gen_random_uuid(), CAST(:s AS uuid), CAST(:r AS uuid), CAST(:by AS uuid), :exp) "
+                        "ON CONFLICT ON CONSTRAINT uq_invitations_once DO NOTHING"),
+                   {"s": sid, "r": inv["recipient_id"], "by": inv["invited_by"], "exp": inv["expires_at"]})
     for e in ch["emails"]:
         db.execute(text("INSERT INTO email_outbox (kind, recipient_id, session_id, dedupe_key, payload, send_after, "
                         "urgency, respond_by) VALUES (:kind, :to, :s, :key, CAST(:payload AS jsonb), :after, :urgency, "
