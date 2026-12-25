@@ -84,6 +84,16 @@ def row(kind, **kw):
             "dedupe_key": f"{kind}:s1:2:u1" if kind == "are_you_going" else f"{kind}:s1:u1", **kw}
 
 
+class Context(unittest.TestCase):
+    def test_the_sport_is_named_by_its_slug_whatever_the_activity_is_called(self):
+        session = {"starts_at": datetime(2027, 1, 9, 0, tzinfo=timezone.utc), "ends_at": datetime(2027, 1, 9, 2, tzinfo=timezone.utc),
+                   "kind": "recreational", "route_slug": None, "config": {}, "sport": "kayak", "sport_name": "Kayaking",
+                   "spot_name": "Pasir Ris", "code": "C1", "organiser_id": "org"}
+        c = O.context({"display_name": "Ann Tan"}, session, {}, app_url="https://x/app/")
+        self.assertEqual((c["sport_name"], c["first_name"], c["start"], c["link"]), ("Kayak", "Ann", SAT8, "https://x/app/?group=C1"))
+        self.assertTrue(E.render("are_you_going", {**c, "waiting": []})["subject"].startswith("Are you going? Kayak, Sat 9 Jan"))
+
+
 class StillMakesSense(unittest.TestCase):
     S = {"stage": "open", "schedule_version": 2}
 

@@ -106,7 +106,7 @@ def context(row: dict, session: dict | None, members: dict, *, app_url: str, ext
         c.update({
             "code": session["code"], "start": start, "end": end, "kind": session["kind"],
             "opens": start - timedelta(hours=24), "cutoff": start - timedelta(hours=3),
-            "sport_name": session["sport_name"], "spot_name": session["spot_name"],
+            "sport_name": emails.SPORT_NAMES.get(session["sport"], session["sport_name"]), "spot_name": session["spot_name"],
             "route_name": route.get("name") if route else None,
             "link": group_link(app_url, session["code"]),
             "going": sum(1 for m in members.values() if m["state"] == "going"),

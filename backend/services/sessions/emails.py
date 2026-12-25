@@ -11,6 +11,9 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
+# The sport as the emails say it ("your kayak group"), by the activity's slug; otherwise the activity's own name.
+SPORT_NAMES = {"kayak": "Kayak", "sup": "SUP", "windsurf": "Windsurf", "sailing": "Sailing"}
+
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 

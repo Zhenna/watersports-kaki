@@ -222,7 +222,7 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         outbox.send_due(self.db, sender=Fake(), app_url="https://example.com/app/", now_utc=t + timedelta(minutes=1))
         mine = [x for x in sent if x[0] == ben_email]
         self.assertEqual(len(mine), 1)
-        self.assertTrue(mine[0][1].startswith("Are you going? Kayak,"))
+        self.assertTrue(mine[0][1].startswith("Are you going? Kayak, "), mine[0][1])
         state = {str(r.recipient_id): (r.sent_at is not None, r.cancelled_at is not None, r.last_error) for r in self.db.execute(
             self.text("SELECT recipient_id, sent_at, cancelled_at, last_error FROM email_outbox WHERE session_id = CAST(:s AS uuid)"),
             {"s": sid})}
