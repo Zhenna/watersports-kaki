@@ -26,6 +26,18 @@ URGENCY = {"are_you_going": "action", "join_request": "action",
            "join_approved": "info", "open_to_digest": "info"}
 
 
+def why(s) -> str:
+    """Why a Change or Didn't form email: cancelled, no_lead (enough going, but no Lead or guide), lead_lost (still
+    open, the Lead left) or not_enough."""
+    if s.stage == "cancelled":
+        return "cancelled"
+    if s.stage == "open":
+        return "lead_lost"
+    if s.kind == "expedition" and len(s.going()) >= s.minimum:
+        return "no_lead"
+    return "not_enough"
+
+
 def respond_by(kind: str, s) -> datetime | None:
     """The deadline of an action email, as an instant: answers and approvals end at the cut-off at the latest."""
     return to_utc(s.cutoff) if URGENCY.get(kind) == "action" and s is not None else None
@@ -175,6 +187,8 @@ def changes(s: Session, before: dict, when: datetime) -> dict:
     for t, kind, to, _code in s.world.outbox[before["outbox"]:]:
         k = EMAIL_KINDS.get(kind, kind)
         payload = {"code": s.code, "start": s.start.isoformat()}
+        if k in ("change", "didnt_form"):         # what happened, for the email's words
+            payload["why"] = why(s)
         if k == "join_request":                  # who is waiting, and whose link they came through
             payload["waiting"] = [{"user_id": n, "invited_by": m.invited_by} for n, m in s.members.items()
                                   if m.state == "waiting"]

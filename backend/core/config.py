@@ -24,6 +24,15 @@ class Settings(BaseSettings):
     # The quiet thunder record (services/thunder_record.py): "1" on Render only. It logs MET Norway's thunder forecast and NEA's
     # lightning per public spot, for checking the forecast later. Shown to nobody.
     WSK_THUNDER_RECORDER: str = ""
+    # The groups' background job (services/sessions/worker.py): "1" on Render only. Every minute it applies the groups'
+    # clock (Are you going?, the cut-off), sends the queued emails, and at 6pm queues the Open to digest.
+    WSK_GROUPS_WORKER: str = ""
+    # Group emails go through Brevo. No key: nothing is sent and the emails wait in email_outbox. Render and .env only.
+    BREVO_API_KEY: str = ""
+    WSK_EMAIL_MODE: str = "send"               # "log": never send, even with a key
+    WSK_EMAIL_FROM: str = "hello@watersportskaki.sg"
+    WSK_EMAIL_FROM_NAME: str = "WaterSports Kaki"
+    WSK_APP_URL: str = "https://www.watersportskaki.sg/app/"     # the group links in emails
 
     # ---- Accounts (Phase 2) ----
     # off: no account endpoints (404). pilot: only the emails in WSK_PILOT_EMAILS can create an account. on: everyone.

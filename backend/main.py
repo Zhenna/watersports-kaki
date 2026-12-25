@@ -51,6 +51,26 @@ async def start_thunder_record():
     task.add_done_callback(_background.discard)
 
 
+@app.on_event("startup")
+async def start_groups_worker():
+    """The groups' clock, emails and 6pm digest, only when WSK_GROUPS_WORKER is "1" (on Render).
+    See services/sessions/worker.py."""
+    if str(settings.WSK_GROUPS_WORKER or "").strip() != "1":
+        return
+    import asyncio
+    import logging
+    from core.db import get_session
+    from services.sessions.worker import GroupsWorker, sender_from_settings
+
+    sender = sender_from_settings(settings)
+    if sender is None:
+        logging.getLogger("wsk.groups.worker").warning("groups worker: no Brevo key, so emails wait in the queue")
+    worker = GroupsWorker(get_session=get_session, sender=sender, app_url=settings.WSK_APP_URL)
+    task = asyncio.create_task(worker.run_forever())
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
 @app.get("/")
 def root():
     return {"status": "ok", "app": "Watersports Kaki"}

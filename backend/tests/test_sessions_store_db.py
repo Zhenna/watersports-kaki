@@ -194,6 +194,55 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         self.assertEqual(self.count("SELECT state FROM session_members WHERE user_id = :u", u=cat), "joined")
         self.assertEqual(self.count("SELECT urgency FROM email_outbox WHERE recipient_id = :u", u=cat), "info")
 
+    # ---------- step 3: the clock, the sender and the digest (services/sessions/worker.py, outbox.py) ----------
+    def email(self, uid):
+        addr = f"wsk-test-{uuid.uuid4().hex}@example.com"
+        self.db.execute(self.text("UPDATE users SET email = :e WHERE id = :u"), {"e": addr, "u": uid})
+        return addr
+
+    def test_the_clock_queues_are_you_going_and_the_sender_sends_it(self):
+        from services.sessions import outbox, worker
+        ben_email = self.email(self.ben)
+        page = self.start_group()
+        self.actions.join(self.db, page["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        sid = str(self.count("SELECT session_id FROM session_codes WHERE code = :c", c=page["code"]))
+        t = self.mapping.to_utc(self.start - timedelta(hours=23))              # an hour into the window
+        worker.run_clock(self.db, t)
+        rows = self.db.execute(self.text("SELECT kind, recipient_id, urgency, respond_by FROM email_outbox "
+                                         "WHERE session_id = CAST(:s AS uuid) ORDER BY recipient_id"), {"s": sid}).all()
+        self.assertEqual(sorted((r.kind, str(r.recipient_id)) for r in rows),
+                         sorted([("are_you_going", self.org), ("are_you_going", self.ben)]))
+        self.assertTrue(all(r.urgency == "action" and r.respond_by is not None for r in rows))
+        sent = []
+
+        class Fake:
+            def send(self, to, name, message, tag):
+                sent.append((to, message["subject"], tag))
+                return "m"
+        outbox.send_due(self.db, sender=Fake(), app_url="https://example.com/app/", now_utc=t + timedelta(minutes=1))
+        mine = [x for x in sent if x[0] == ben_email]
+        self.assertEqual(len(mine), 1)
+        self.assertTrue(mine[0][1].startswith("Are you going? Kayak,"))
+        state = {str(r.recipient_id): (r.sent_at is not None, r.cancelled_at is not None, r.last_error) for r in self.db.execute(
+            self.text("SELECT recipient_id, sent_at, cancelled_at, last_error FROM email_outbox WHERE session_id = CAST(:s AS uuid)"),
+            {"s": sid})}
+        self.assertEqual(state[self.ben], (True, False, None))
+        self.assertEqual(state[self.org], (False, True, "no email address"))     # the test organiser has none
+
+    def test_the_6pm_digest_queues_one_email_for_a_matching_open_to(self):
+        from services.sessions import open_to, worker
+        ann = self.user("Test Ann", "woman")
+        open_to.add(self.db, ann, sport="kayak", spot="pasir-ris-beach-carpark-e", days="any", parts=["am", "pm"],
+                    allowed_sports=("kayak",))
+        page = self.start_group()                                               # offered at self.now (8am)
+        worker.queue_digest(self.db, self.now.date(), self.mapping.to_utc(self.now))
+        row = self.db.execute(self.text("SELECT kind, urgency, payload FROM email_outbox WHERE recipient_id = :u"),
+                              {"u": ann}).one()
+        self.assertEqual((row.kind, row.urgency), ("open_to_digest", "info"))
+        self.assertIn(page["code"], row.payload["codes"])
+        worker.queue_digest(self.db, self.now.date(), self.mapping.to_utc(self.now))      # again: still one
+        self.assertEqual(self.count("SELECT count(*) FROM email_outbox WHERE recipient_id = :u", u=ann), 1)
+
     def test_one_group_at_a_time(self):
         a = self.start_group()
         b = self.start_group(who=self.user("Test Pat", "man"), start=self.start + timedelta(hours=1))

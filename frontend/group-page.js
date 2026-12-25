@@ -357,7 +357,7 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
           if (!times.some((x) => x.iso === moving.start)) moving.start = (times[0] || {}).iso || null;
           sel.addEventListener("change", () => { moving.start = sel.value; });
           tools.appendChild(sel);
-          tools.appendChild(el("p", "wsk-gs-note", "The group gets a new code, and everyone in it gets an email about the change."));
+          tools.appendChild(el("p", "wsk-gs-note", "The group gets a new code. Members see the new time on the group's page, and \"Are you going?\" comes a day before the new time."));
           const pair = el("div", "wsk-gp-pair");
           const go = b("wsk-gs-go", "Move the group", () => moving.start && act("reschedule", { start: moving.start }));
           go.disabled = !moving.start;
