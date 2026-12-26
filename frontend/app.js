@@ -629,9 +629,9 @@ function groupsCtx() {
 function paintGroups(hostId, day, today) {
   const host = $(hostId);
   if (!host) return null;
-  // While groups are a pilot, people who aren't signed in see nothing new (groupsModel's "signin" card is for later).
-  if (!groupsOn() || !account.signedIn()) { renderGroupsCard(host, null); return null; }
-  const signedIn = true;
+  // Not signed in: Plan ahead shows a "Paddle with others" card with Sign in (groupsModel's "signin"); Right now nothing.
+  const signedIn = account.signedIn();
+  if (!groupsOn() || (!signedIn && hostId !== "groups-plan")) { renderGroupsCard(host, null); return null; }
   const entry = signedIn && day ? loadGroups(day) : null;
   const m = groupsModel({ ...groupsCtx(), resp: entry && entry.resp, status: entry ? (entry.resp ? "ok" : entry.status) : "idle",
     dayIso: day, signedIn, today });
