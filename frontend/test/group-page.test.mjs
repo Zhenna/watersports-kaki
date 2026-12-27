@@ -497,6 +497,14 @@ test("the preview before signing in: the basics, What to expect, and Sign in", a
   assert.equal(find(d, (x) => x.tag === "a" && x.textContent === "What is WaterSports Kaki?").length, 1);
 });
 
+test("the preview says when the spot's rental needs a level", async () => {
+  const { doc } = page();
+  openGroupPreview({ ...pctx(SAFARI), rentalFor: (slug) => (slug === "pasir-ris-beach-carpark-e" ? "At Pasir Ris Beach, PAssion WaVe's rental needs a 1 Star or above." : "") },
+    { api: async () => ({ ok: true, json: preview() }), onSignIn() {} }, { doc });
+  await tick();
+  assert.match(doc.getElementById("wsk-group-page").textContent, /can't find the group\.At Pasir Ris Beach, PAssion WaVe's rental needs a 1 Star or above\./);
+});
+
 test("inside Instagram: no Google button, but how to get out (iPhone: two taps; Android: Open in Chrome)", async () => {
   const { doc } = page();
   openGroupPreview(pctx(IG_IPHONE), { api: async () => ({ ok: true, json: preview() }), onSignIn() { throw new Error("no"); } }, { doc });

@@ -641,3 +641,15 @@ test("Sources and limits names MET Norway when the card shows the stations, and 
   assert.match(m.outlook, /The grey line has no values: the hours from 9am to 5pm have gone\./);
   assert.doesNotMatch(m.outlook, /same model|dashed/);
 });
+
+test("the rental's level at a spot: a note only below it", async () => {
+  const { rentalNote } = await import("../lib.js");
+  const L = [{ key: "no_cert", label: "No cert" }, { key: "star_1", label: "1 Star" }, { key: "star_2", label: "2 Star" }];
+  const pr = { slug: "pr", name: "Pasir Ris Beach (Carpark E)", config: { rental_min_level: "star_1", rental_operator: "PAssion WaVe" } };
+  assert.equal(rentalNote(pr, L, "no_cert"), "At Pasir Ris Beach, PAssion WaVe's rental needs a 1 Star or above.");
+  assert.equal(rentalNote(pr, L, "star_1"), "");
+  assert.equal(rentalNote(pr, L, "star_2"), "");
+  assert.equal(rentalNote(pr, L, null), "At Pasir Ris Beach, PAssion WaVe's rental needs a 1 Star or above.", "no level known (joining a group): always said");
+  assert.equal(rentalNote({ slug: "mr", name: "Marina Reservoir", config: {} }, L, "no_cert"), "");
+  assert.equal(rentalNote({ ...pr, config: { rental_min_level: "star_1" } }, L, "no_cert"), "At Pasir Ris Beach, the rental needs a 1 Star or above.");
+});

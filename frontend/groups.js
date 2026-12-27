@@ -670,6 +670,8 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
         "Your own statement: WSK doesn't check certificates.", (v) => { f.levelTick = v; f.routeLevel = routeLevel; }));
     } else {
       youIn.appendChild(sitOnTopBlock(el, f, ctx.levels, draw));
+      const rent = ctx.rentalFor ? ctx.rentalFor(f.spot) : "";
+      if (rent) youIn.appendChild(el("p", "wsk-gs-warn", rent));
     }
     youIn.appendChild(tick(el, f.checkWithOperator, "I'll check with the operator",
       `that they're open, have enough ${ctx.equipment || "kayaks"}, and let each member pay for themselves (someone else can take this on)`,
@@ -984,6 +986,8 @@ export function openJoinSheet(page, ctx, h, { doc = globalThis.document, token =
         "Your own statement: WSK doesn't check certificates. Only the organiser sees it next to your name.", (v) => { a.levelTick = v; }));
     } else {
       box.appendChild(sitOnTopBlock(el, a, ctx.levels, draw));
+      const rent = ctx.rentalFor ? ctx.rentalFor(page.spot) : "";
+      if (rent) box.appendChild(el("p", "wsk-gs-warn", rent));
     }
     const who = el("p", "wsk-gs-note");
     who.style.borderTop = "1px solid #e6ecf5";

@@ -101,6 +101,12 @@ def public_config(raw, levels=None) -> dict:
     crafts = clean_crafts(raw.get("crafts"))
     if crafts:
         out["crafts"] = crafts
+    # The rental here needs this level or above (the page warns anyone below it); and who rents, as people know them
+    if isinstance(raw.get("rental_min_level"), str) and raw["rental_min_level"] in allowed:
+        out["rental_min_level"] = raw["rental_min_level"]
+        op = _clean_note(raw.get("rental_operator"))
+        if op and len(op) <= 40:
+            out["rental_operator"] = op
     return out
 
 

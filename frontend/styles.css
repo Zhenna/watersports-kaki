@@ -257,3 +257,7 @@ dialog.sheet input.field{width:100%;box-sizing:border-box;min-height:48px;margin
 .main-tabs button:focus-visible{outline:3px solid #2a6fdb;outline-offset:2px}
 .mt-badge{display:inline-block;margin-left:5px;font-size:.7rem;font-weight:800;color:#fff;background:#1565c0;border-radius:999px;padding:2px 7px;vertical-align:2px}
 .mt-badge[hidden]{display:none}
+/* The rental here needs a level the person doesn't have (spot config rental_min_level) */
+.rental-note{margin:.6rem 0 0;background:#fff7e6;border:1px solid #f3d08a;border-radius:12px;padding:.7rem .85rem;color:#5c3d00;font-size:.88rem;line-height:1.45}
+.rental-note[hidden]{display:none}
+#rental-banner{margin:0 0 1rem}

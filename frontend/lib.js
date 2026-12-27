@@ -882,3 +882,18 @@ export function sourcesModel(v, om) {
   const sources = list.filter((x) => typeof x === "string" && x.trim() && !seen.has(x) && seen.add(x));
   return { headline, stations, outlook, limits, sources: sources.length ? `Sources: ${sources.join(" \u00b7 ")}` : null };
 }
+
+// ---------- the rental's level at a spot (spot_activities.config.rental_min_level / rental_operator) ----------
+// "At Pasir Ris Beach, PAssion WaVe's rental needs a 1 Star or above." Empty when the spot has no such rule, or when
+// levelKey is given and is at or above it.
+export function rentalNote(spot, levels, levelKey = null) {
+  const cfg = spot && spot.config;
+  const min = cfg && typeof cfg.rental_min_level === "string" ? cfg.rental_min_level : null;
+  if (!min || !Array.isArray(levels)) return "";
+  const at = (k) => levels.findIndex((l) => l && l.key === k);
+  if (at(min) < 0) return "";
+  if (levelKey !== null && at(levelKey) >= at(min)) return "";
+  const where = String(spot.name || "").replace(/\s*\(.*\)\s*$/, "");
+  const who = cfg.rental_operator ? `${cfg.rental_operator}'s rental` : "the rental";
+  return `At ${where}, ${who} needs a ${levelLabelFor(levels, min)} or above.`;
+}

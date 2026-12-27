@@ -290,6 +290,12 @@ class ThroughTheCatalog(unittest.TestCase):
         self.assertEqual(got["expedition"], E.clean_expedition(raw(), KEYS))
         self.assertNotIn("expedition", public_config({"expedition": raw(start={})}, KEYS))
         self.assertNotIn("expedition", public_config({"expedition": "yes"}, KEYS))
+
+    def test_the_rental_level_and_operator_pass_through_only_when_valid(self):
+        got = public_config({"rental_min_level": "star_1", "rental_operator": "PAssion WaVe"}, KEYS)
+        self.assertEqual((got.get("rental_min_level"), got.get("rental_operator")), ("star_1", "PAssion WaVe"))
+        self.assertNotIn("rental_min_level", public_config({"rental_min_level": "gold"}, KEYS))
+        self.assertNotIn("rental_operator", public_config({"rental_operator": "X"}, KEYS))
         self.assertNotIn("expedition", public_config({"equipment_rental": True}, KEYS))
 
     def test_it_is_checked_against_the_activitys_own_levels(self):

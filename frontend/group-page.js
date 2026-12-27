@@ -1039,6 +1039,8 @@ export function openGroupPreview(ctx, h, { doc = globalThis.document } = {}) {
     exp.appendChild(ol);
     exp.appendChild(el("div", "wsk-gs-box info", "More details are shared when the group is confirmed, including the organiser's number in case you can't find the group."));
     inner.appendChild(exp);
+    const rent = page.kind !== "expedition" && ctx.rentalFor ? ctx.rentalFor(page.spot) : "";
+    if (rent) inner.appendChild(el("p", "wsk-gs-warn", rent));
     if (page.women_only) inner.appendChild(el("p", "wsk-gs-note", "Women only: to join, you'll set your gender to Female in My details."));
     joinPart(inner, el, b);
     inner.appendChild(el("p", "wsk-gp-lock", "\ud83d\udd12 Who's going stays private until you join. People in your groups see your display name, never your email. You can leave any time."));

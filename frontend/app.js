@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import {
-  DEFAULT_LEVELS, levelsFor, levelHintFor, pilotSentence, resolveLevel, levelLabelFor, levelTag, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
+  DEFAULT_LEVELS, rentalNote, levelsFor, levelHintFor, pilotSentence, resolveLevel, levelLabelFor, levelTag, selectionFromQuery, pickOption, pickSpotOption, catalogActivitiesUrl,
   catalogSpotsUrl, conditionsUrl, forecastUrl, buildView, planDayView, forecastDates, forecastBands, bandLabels, errorMessage,
   FAIL_CLOSED_NOTE, upcomingDays, formHint,
   sourcesModel,
@@ -116,6 +116,28 @@ function drawLevels() {
     drawLevels();
     refreshAll();
   });
+  paintRental();
+}
+
+// The rental at this spot needs a level above the one picked (Pasir Ris Beach, Sembawang: 1 Star): say so under the
+// level picker and above the conditions.
+function paintRental() {
+  try {
+    const text = state.spot && !isExpedition() ? rentalNote(state.spot, state.levels, state.level) : "";
+    for (const id of ["rental-note", "rental-banner"]) {
+      const el = $(id);
+      if (el) { el.textContent = text; el.hidden = !text; }
+    }
+    if (text) track("rental_note_shown");
+  } catch { /* never breaks the page */ }
+}
+
+/** The same rule for a group's spot, for anyone joining or starting one (no level known yet). */
+function rentalFor(slug) {
+  try {
+    const sp = (state.spots || []).find((x) => x.slug === slug);
+    return sp && state.activity && GROUP_SPORTS.includes(state.activity.slug) ? rentalNote(sp, state.levels, null) : "";
+  } catch { return ""; }
 }
 
 function renderSummary() {
@@ -648,6 +670,7 @@ function paintGroups(hostId, day, today) {
 }
 
 function renderGroups() {
+  paintRental();
   try {
     const day = state.plan.days[state.plan.dayIdx];
     const entry = paintGroups("groups-plan", day ? day.iso.slice(0, 10) : null, day && day.iso.slice(0, 10) === todayIso());
@@ -680,7 +703,7 @@ async function startGroup(day, atSpot = null, from = {}) {
     days: [{ iso: todayIso(), short: "Today", num: Number(todayIso().slice(8, 10)) }, ...state.plan.days], dayIso: day || todayIso(), nowIso: sgtNowIso(),
     routes: here ? ctx.routes : [], levels: state.levels,
     equipment: "kayaks", kind: here && isExpedition() ? "expedition" : "recreational", route: here && isExpedition() ? (currentRoute() || {}).slug : null,
-    gender: det.ok && det.json ? det.json.gender : null, idea: from.idea || null, womenOnly: !!from.womenOnly,
+    gender: det.ok && det.json ? det.json.gender : null, idea: from.idea || null, womenOnly: !!from.womenOnly, rentalFor,
     alreadyFor: async (d) => {
       const r = await account.api("GET", `/api/groups?${new URLSearchParams({ sport: state.activity.slug, spot: sp.slug, day: d })}`);
       return r.ok && r.json ? (r.json.groups || []).map((c) => groupLine(c, { routes: ctx.routes })) : [];
@@ -704,7 +727,7 @@ async function startJoin(code, hostId) {
     renderGroups();
     return;
   }
-  openJoinSheet(page.json, {
+  openJoinSheet(page.json, { rentalFor,
     levels: state.levels, gender: det.ok && det.json ? det.json.gender : null, nowIso: sgtNowIso(),
     sportName: state.activity.name, spotName: state.spot.name, routes: groupsCtx().routes,
   }, {
@@ -752,7 +775,7 @@ function openGroup(code, token = null, joinNow = false) {
     link: (c, t) => groupLink(location.href, c, t),
     onJoin: async (pg, t) => {
       const det = await account.api("GET", "/api/me/details");
-      openJoinSheet(pg, { levels: state.levels, gender: det.ok && det.json ? det.json.gender : null, nowIso: sgtNowIso(),
+      openJoinSheet(pg, { rentalFor, levels: state.levels, gender: det.ok && det.json ? det.json.gender : null, nowIso: sgtNowIso(),
         sportName: state.activity ? state.activity.name : "Kayak", spotName: spotNameFor(pg.spot), routes: (expeditionSettings() || {}).routes || [] },
       { api: account.api, onJoined: () => { track("group_joined", { via: t ? "link" : "page" }); forgetGroups(); renderGroups(); groupPage && groupPage.reload(); },
         onDetails: () => openMyDetails({ api: account.api }) }, { token: t });
@@ -804,7 +827,7 @@ function previewGroup(code) {
   openGroupPreview({
     code, sportName: g ? sportWords(g.sport).name : state.activity ? state.activity.name : "Kayak",
     spotName: (slug) => (g && g.spot === slug ? g.spot_name : spotNameFor(slug)),
-    routes: (expeditionSettings() || {}).routes || [], href: location.href, aboutUrl: "https://www.watersportskaki.sg/about.html",
+    routes: (expeditionSettings() || {}).routes || [], href: location.href, aboutUrl: "https://www.watersportskaki.sg/about.html", rentalFor,
   }, {
     api: account.api,
     onSignIn: () => { track("group_preview_sign_in"); const b = $("signin-google"); if (b) b.click(); },
