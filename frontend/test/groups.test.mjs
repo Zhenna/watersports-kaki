@@ -329,3 +329,57 @@ test("asking to join an invite-only group through a member's link", async () => 
 test("a request waiting shows under Your groups", () => {
   assert.equal(groupLine(card({ spot: "x", waiting: true }), { spots: [], withDay: true, withSpot: true }).sub, "Waiting for the organiser \u00b7 3 of 5 joined");
 });
+
+test("the invitation people paste into WhatsApp: when, where, the link and how to join", async () => {
+  const { shareText } = await import("../groups.js");
+  const g = { code: "KAYAK-0102-1000-NBV", start: "2027-01-02T10:00:00", end: "2027-01-02T12:00:00", kind: "recreational", women_only: false };
+  const t = shareText(g, { link: "https://www.watersportskaki.sg/app/?group=KAYAK-0102-1000-NBV", spot: "Pasir Ris Beach (Carpark E)", organiser: true });
+  assert.equal(t.split("\n")[0], "\ud83d\udef6 Kayak kakis wanted! Sat 2 Jan, 10am\u201312pm at Pasir Ris Beach");
+  assert.match(t, /Join my group on WaterSports Kaki, so nobody goes alone\. Recreational sit-on-top kayaks\. All levels welcome\./);
+  assert.match(t, /\ud83d\udc49 Join: https:\/\/www\.watersportskaki\.sg\/app\/\?group=KAYAK-0102-1000-NBV\n\(group code KAYAK-0102-1000-NBV\)/);
+  assert.match(t, /3\. From Fri 10:00am, confirm "I'm going" by Sat 7:00am\. No answer counts as not going\./);
+  assert.match(t, /Each person pays the operator directly\./);
+  const ex = shareText({ ...g, kind: "expedition", women_only: true, start: "2027-01-02T08:00:00", end: "2027-01-02T13:00:00" },
+    { link: "x", spot: "Pasir Ris", route: { name: "Pulau Ubin via Pulau Ketam", level: "2 Star" }, asks: true });
+  assert.match(ex, /8am\u20131pm/);
+  assert.match(ex, /Join our group .* Expedition: Pulau Ubin via Pulau Ketam, 2 Star or above\. Women only\./);
+  assert.match(ex, /tap Ask to join \(the organiser approves\)/);
+});
+
+test("Share uses the phone's share sheet, else copies; WhatsApp carries the same text", async () => {
+  const { shareButtons } = await import("../groups.js");
+  const { doc } = page();
+  const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const shared = [];
+  const nav = globalThis.navigator;
+  Object.defineProperty(globalThis, "navigator", { value: { share: async (d) => shared.push(d.text) }, configurable: true });
+  const pair = shareButtons(el, "hello \ud83d\udef6");
+  button(pair, "Share").click();
+  await tick();
+  assert.deepEqual(shared, ["hello \ud83d\udef6"]);
+  assert.equal(find(pair, (n) => n.tag === "a")[0].href, "https://wa.me/?text=" + encodeURIComponent("hello \ud83d\udef6"));
+  const copied = [];
+  Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (t) => copied.push(t) } }, configurable: true });
+  const pair2 = shareButtons(el, "hi");
+  button(pair2, "Share").click();
+  await tick();
+  assert.deepEqual(copied, ["hi"]);
+  assert.ok(button(pair2, "Copied"));
+  Object.defineProperty(globalThis, "navigator", { value: nav, configurable: true });
+});
+
+test("the headline follows the sport, in WhatsApp and on the story", async () => {
+  const { shareText, storyContent } = await import("../groups.js");
+  const g = { code: "SAILING-0102-1000-ABC", start: "2027-01-02T10:00:00", end: "2027-01-02T12:00:00", kind: "recreational", sport: "sailing" };
+  const t = shareText(g, { link: "x", spot: "Pasir Ris" });
+  assert.equal(t.split("\n")[0], "\u26f5 Sailing kakis wanted! Sat 2 Jan, 10am\u201312pm at Pasir Ris");
+  assert.match(t, /so nobody goes alone\. All levels welcome\./);
+  const k = storyContent({ ...g, sport: "kayak", code: "KAYAK-0102-1000-NBV" }, { spot: "Pasir Ris Beach (Carpark E)" });
+  assert.deepEqual(k, { headline: "Kayak kakis wanted!", chip: "\ud83d\udef6 Kayak \u00b7 All levels welcome", day: "Sat 2 Jan", time: "10am \u2013 12pm",
+    spot: "Pasir Ris Beach", note: ["Recreational sit-on-top kayaks.", "Each person pays the operator directly."], code: "KAYAK-0102-1000-NBV",
+    footer: "Join on WaterSportsKaki.sg" });
+  const ex = storyContent({ ...g, sport: "kayak", kind: "expedition", women_only: true }, { spot: "Pasir Ris", route: { name: "Pulau Ubin via Pulau Ketam", level: "2 Star" } });
+  assert.equal(ex.chip, "\ud83d\udef6 Kayak \u00b7 2 Star or above");
+  assert.deepEqual(ex.note, ["Pulau Ubin via Pulau Ketam.", "Women only.", "Each person pays the operator directly."]);
+  assert.equal(storyContent({ ...g, sport: "windsurf" }, { spot: "x" }).headline, "Windsurf kakis wanted!");
+});

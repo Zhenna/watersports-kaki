@@ -5,7 +5,7 @@
 //
 // Everything is set with textContent, never innerHTML.
 
-import { STATUS_LABELS, addHours, dayTitle, problemText, rangeText, shortWhen, startTimes, timeText, ui, waLink } from "./groups.js";
+import { STATUS_LABELS, addHours, dayTitle, problemText, rangeText, shareButtons, shareText, shortWhen, storyButton, storyContent, startTimes, timeText, ui } from "./groups.js";
 
 const PAGE_CSS = `
 .wsk-gs .wsk-gp-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
@@ -462,6 +462,15 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
     }
 
     // share, and leaving
+    function routeInfo() {
+      const route = (ctx.routes || []).find((r) => r.slug === page.route);
+      return route ? { name: route.name, level: page.level_name } : null;
+    }
+    function invitation(link, asks) {
+      return shareText(page, { link, spot: ctx.spotName(page.spot), asks, organiser: page.members && page.members.some((m) => m.you && m.organiser),
+        route: routeInfo() });
+    }
+    const story = (link) => storyButton(el, storyContent(page, { spot: ctx.spotName(page.spot), route: routeInfo() }), link, { doc });
     if (page.invite_token) {
       const link = h.link(page.code, page.invite_token);
       const inv = el("div", "wsk-gs-box");
@@ -470,25 +479,17 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
         ? `This group is invite only. People who open your link ask to join, and ${page.started_by || "the organiser"} (the organiser) approves each one.`
         : "People who open your link join straight away."));
       inv.appendChild(el("p", "wsk-gp-linkbox", link));
-      const pair = el("div", "wsk-gp-pair");
-      const cp = b("wsk-gs-go", "Copy my link", async () => { cp.textContent = (await copyText(link)) ? "Copied" : "Copy my link"; });
-      pair.appendChild(cp);
-      const wa = el("a", "wsk-gp-out", "WhatsApp");
-      wa.href = waLink(`Join my kayak group on WaterSports Kaki, ${dayTitle(page.start)} ${timeText(page.start)}: ${link}`);
-      wa.target = "_blank";
-      wa.rel = "noopener";
-      wa.style.textAlign = "center";
-      wa.style.textDecoration = "none";
-      pair.appendChild(wa);
-      inv.appendChild(pair);
+      inv.appendChild(shareButtons(el, invitation(link, !!page.invite_needs_approval)));
+      inv.appendChild(story(link));
       inv.appendChild(el("p", "wsk-gs-note", "Your link stops working once the first person says I'm going."));
       inner.appendChild(inv);
     } else if (page.visibility !== "invite_only" && ["gathering", "confirming"].includes(page.status) && !page.locked) {
-      const share = b("wsk-gs-copy", "Share the code and link", async () => {
-        const ok = await copyText(`${page.code} \u00b7 ${h.link(page.code)}`);
-        share.textContent = ok ? "Copied" : h.link(page.code);
-      });
-      inner.appendChild(share);
+      const box = el("div", "wsk-gs-box");
+      box.appendChild(el("h3", null, "Invite people"));
+      box.appendChild(el("p", "wsk-gs-note", "The invitation has the day, the link and how to join. Share it in WhatsApp or anywhere."));
+      box.appendChild(shareButtons(el, invitation(h.link(page.code), false)));
+      box.appendChild(story(h.link(page.code)));
+      inner.appendChild(box);
     }
     const foot = el("div", "wsk-gp-foot");
     if (a.leave && page.you !== "going") foot.appendChild(b("wsk-gp-link", "Leave this group", () => act("leave")));

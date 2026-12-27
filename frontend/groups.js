@@ -15,6 +15,17 @@ export const FIRST_START = 7 * 60;          // 7:00am
 export const LAST_START = 17 * 60;          // 5:00pm
 export const STEP = 30;                     // minutes between start times offered
 
+/** Each sport as invitations say it. line: what to expect, for recreational groups (null: none yet). */
+export const SPORT_WORDS = {
+  kayak: { name: "Kayak", emoji: "\ud83d\udef6", line: "Recreational sit-on-top kayaks." },
+  sailing: { name: "Sailing", emoji: "\u26f5", line: null },
+  sup: { name: "SUP", emoji: "\ud83c\udfc4", line: null },
+  windsurf: { name: "Windsurf", emoji: "\ud83c\udfc4", line: null },
+};
+export function sportWords(slug) {
+  return SPORT_WORDS[slug] || { name: slug ? slug[0].toUpperCase() + slug.slice(1) : "Water", emoji: "\ud83c\udf0a", line: null };
+}
+
 export const STATUS_LABELS = { gathering: "Gathering", confirming: "Confirming", formed: "Group formed", needs_lead: "Needs a Lead",
   didnt_form: "Didn't form", cancelled: "Cancelled", completed: "Completed" };
 
@@ -235,6 +246,7 @@ dialog.wsk-gs::backdrop{background:rgba(13,44,91,.45)}
 .wsk-gs .wsk-gs-step{width:34px;padding:0;height:34px;border-radius:10px;border:1.5px solid #c5d3e8;background:#fff;color:#1565c0;font-weight:700;font-size:1.1rem;cursor:pointer}
 .wsk-gs .wsk-gs-step:disabled{opacity:.4;cursor:default}
 .wsk-gs .wsk-gs-n{min-width:26px;text-align:center;font-weight:700;font-size:1.2rem}
+.wsk-gs .wsk-share a{display:flex;align-items:center;justify-content:center}
 .wsk-gs .wsk-gs-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .wsk-gs .wsk-gs-two button,.wsk-gs .wsk-gs-go,.wsk-gs .wsk-gs-copy{width:100%}
 .wsk-gs .wsk-gs-pick{border:1.5px solid #c5d3e8;background:#fff;color:#0d2c5b;font:inherit;font-weight:600;border-radius:12px;padding:10px 6px;cursor:pointer}
@@ -687,14 +699,13 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
     box.appendChild(el("span", "wsk-gs-code", page.code));
     box.appendChild(el("p", "wsk-gs-note", page.visibility === "invite_only"
       ? "Invite only: send people the link. The code lets them find it once they've joined."
-      : "Share the code or the link, in your chat groups or WhatsApp community, so people can find it."));
+      : "Share the invitation in your chat groups or WhatsApp community: it has the link and how to join."));
     const link = h.link(page.code, page.visibility === "invite_only" ? page.invite_token : null);
-    const copy = button(el, "wsk-gs-copy", "Copy the link", async () => {
-      let ok = false;
-      try { await globalThis.navigator.clipboard.writeText(link); ok = true; } catch { /* clipboard refused */ }
-      copy.textContent = ok ? "Copied" : link;
-    });
-    box.appendChild(copy);
+    const route = routeOf(ctx.routes, page.route);
+    const rinfo = route ? { name: route.name, level: levelName(ctx.levels, route.min_level) } : null;
+    const g = { ...page, sport: page.sport || ctx.sport.slug };
+    box.appendChild(shareButtons(el, shareText(g, { link, spot: ctx.spot.name, organiser: true, route: rinfo })));
+    box.appendChild(storyButton(el, storyContent(g, { spot: ctx.spot.name, route: rinfo }), link, { doc }));
     inner.appendChild(box);
     for (const r of timeline({ start: page.start, kind: page.kind, minimum: page.minimum, nowIso: ctx.nowIso })) {
       const line = el("div", "wsk-gs-line");
@@ -714,6 +725,187 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
 
 /** The words of a WhatsApp message with a group's link. */
 export function waLink(text) { return `https://wa.me/?text=${encodeURIComponent(text)}`; }
+
+/** "10am–12pm": hours without ":00". */
+function shortRange(a, b) {
+  const t = (iso) => timeText(iso).replace(":00", "");
+  const x = t(a), y = t(b);
+  return x.slice(-2) === y.slice(-2) ? `${x.slice(0, -2)}\u2013${y}` : `${x}\u2013${y}`;
+}
+
+/**
+ * The invitation people paste into WhatsApp: when and where, the link, and how joining works.
+ * g: {start, end, code, kind, women_only}; link: the group's link (with t= for invite only);
+ * spot: a spot name; route: {name, level} for an expedition; organiser: the sharer started it;
+ * asks: joining through this link needs the organiser's approval.
+ */
+export function shareText(g, { link, spot, route = null, organiser = false, asks = false }) {
+  const where = (spot || "").replace(/\s*\(.*\)\s*$/, "");
+  const opens = addHours(g.start, -24), cutoff = addHours(g.start, -3);
+  const sw = sportWords(g.sport || "kayak");
+  const what = g.kind === "expedition"
+    ? `Expedition${route && route.name ? `: ${route.name}` : ""}${route && route.level ? `, ${route.level} or above` : ""}.`
+    : `${sw.line ? `${sw.line} ` : ""}All levels welcome.`;
+  const lines = [
+    `${sw.emoji} ${sw.name} kakis wanted! ${dayTitle(g.start)}, ${shortRange(g.start, g.end)}${where ? ` at ${where}` : ""}`,
+    "",
+    `Join ${organiser ? "my" : "our"} group on WaterSports Kaki, so nobody goes alone. ${what}${g.women_only ? " Women only." : ""}`,
+    "",
+    `\ud83d\udc49 Join: ${link}`,
+    `(group code ${g.code})`,
+    "",
+    "How it works:",
+    "1. Open the link and sign in with Google",
+    `2. Answer one question and tap ${asks ? "Ask to join (the organiser approves)" : "Join"}`,
+    `3. From ${shortWhen(opens)}, confirm "I'm going" by ${shortWhen(cutoff)}. No answer counts as not going.`,
+    "",
+    "Each person pays the operator directly. You can leave any time, no penalty.",
+  ];
+  return lines.join("\n");
+}
+
+/** What the Instagram story says (pure, for tests). */
+export function storyContent(g, { spot, route = null }) {
+  const sw = sportWords(g.sport || "kayak");
+  return {
+    headline: `${sw.name} kakis wanted!`,
+    chip: `${sw.emoji} ${sw.name} \u00b7 ${g.kind === "expedition" ? (route && route.level ? `${route.level} or above` : "Expedition") : "All levels welcome"}`,
+    day: dayTitle(g.start),
+    time: shortRange(g.start, g.end).replace("\u2013", " \u2013 "),
+    spot: (spot || "").replace(/\s*\(.*\)\s*$/, ""),
+    note: [g.kind === "expedition" && route && route.name ? `${route.name}.` : sw.line, g.women_only ? "Women only." : null,
+      "Each person pays the operator directly."].filter(Boolean),
+    code: g.code,
+    footer: "Join on WaterSportsKaki.sg",
+  };
+}
+
+const W = 1080, H = 1920;
+function wrap(ctx, text, max) {
+  const words = text.split(" "), lines = [];
+  let line = "";
+  for (const w of words) {
+    const t = line ? `${line} ${w}` : w;
+    if (ctx.measureText(t).width > max && line) { lines.push(line); line = w; } else line = t;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+/** Draws the 1080×1920 story on a canvas; resolves to a PNG Blob. The space above the footer is left for the link sticker. */
+export async function drawStory(c, { doc = globalThis.document, logoSrc = "logo-emblem.png" } = {}) {
+  try { await Promise.all(["900 80px Nunito", "800 40px Nunito", "700 110px Caveat", "400 34px Inter"].map((f) => doc.fonts.load(f))); } catch { /* fallback fonts */ }
+  const logo = await new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = logoSrc; });
+  const canvas = doc.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const x = canvas.getContext("2d");
+  x.fillStyle = "#eef5fd"; x.fillRect(0, 0, W, H);
+  // logo
+  x.save(); x.shadowColor = "rgba(13,44,91,.10)"; x.shadowBlur = 30; x.fillStyle = "#fff";
+  x.beginPath(); x.arc(W / 2, 235, 115, 0, Math.PI * 2); x.fill(); x.restore();
+  if (logo) x.drawImage(logo, W / 2 - 85, 150, 170, 170 * (logo.height / logo.width || 1));
+  // headline
+  x.textAlign = "center"; x.fillStyle = "#1e5bbf";
+  let size = 120;
+  do { x.font = `700 ${size}px Caveat, 'Segoe Script', cursive`; size -= 4; } while (x.measureText(c.headline).width > W - 120 && size > 60);
+  x.fillText(c.headline, W / 2, 500);
+  const hw = Math.min(x.measureText(c.headline).width * 0.8, W - 200);
+  x.fillStyle = "#9ccbf4"; roundRect(x, W / 2 - hw / 2, 528, hw, 8, 4); x.fill();
+  // card
+  const cx = 90, cw = W - 180, pad = 60;
+  x.textAlign = "left";
+  x.font = "400 34px Inter, sans-serif";
+  const noteLines = c.note.flatMap((n) => wrap(x, n, cw - pad * 2));
+  const ch = 630 + noteLines.length * 46;          // chip, day, time, spot, notes, rule, code, padding
+  const cy = 610;
+  x.save(); x.shadowColor = "rgba(13,44,91,.12)"; x.shadowBlur = 40; x.shadowOffsetY = 14; x.fillStyle = "#fff";
+  roundRect(x, cx, cy, cw, ch, 44); x.fill(); x.restore();
+  let y = cy + pad;
+  x.font = "800 34px Nunito, sans-serif";
+  const chipW = x.measureText(c.chip).width + 56;
+  x.fillStyle = "#e3f0fd"; roundRect(x, cx + pad, y, chipW, 58, 29); x.fill();
+  x.fillStyle = "#1565c0"; x.fillText(c.chip, cx + pad + 28, y + 41);
+  y += 58 + 100;
+  x.fillStyle = "#0d2c5b"; x.font = "900 84px Nunito, sans-serif"; x.fillText(c.day, cx + pad, y);
+  y += 82; x.fillStyle = "#1565c0"; x.font = "800 64px Nunito, sans-serif"; x.fillText(c.time, cx + pad, y);
+  y += 82; x.fillStyle = "#0d2c5b"; x.font = "800 46px Nunito, sans-serif"; x.fillText(`\ud83d\udccd ${c.spot}`, cx + pad, y);
+  y += 58; x.fillStyle = "#4b5d7c"; x.font = "400 34px Inter, sans-serif";
+  for (const l of noteLines) { x.fillText(l, cx + pad, y); y += 46; }
+  y += 14; x.fillStyle = "#e3eaf5"; x.fillRect(cx + pad, y, cw - pad * 2, 2);
+  y += 56; x.fillStyle = "#4b5d7c"; x.font = "400 30px Inter, sans-serif"; x.fillText("Group code", cx + pad, y);
+  y += 56; x.fillStyle = "#0d2c5b"; x.font = "700 44px Menlo, 'DejaVu Sans Mono', monospace"; x.fillText(c.code, cx + pad, y);
+  // footer and waves
+  x.textAlign = "center"; x.fillStyle = "#0d2c5b"; x.font = "800 42px Nunito, sans-serif"; x.fillText(c.footer, W / 2, 1560);
+  const waves = [["#c4e0fa", 70, 0, 120, 60], ["#7fbdf7", 130, 60, 170, 120], ["#2f7be0", 190, 130, 230, 180], ["#1d58c4", 250, 190, 290, 240], ["#0f2a5a", 290, 250, 330, 285]];
+  const top = H - 330;
+  for (const [col, a, b2, c2, d2] of waves) {
+    x.fillStyle = col; x.beginPath(); x.moveTo(0, top + a);
+    x.bezierCurveTo(250, top + b2, 450, top + c2, 700, top + (a + c2) / 2);
+    x.bezierCurveTo(900, top + b2 + 10, 1000, top + d2 - 20, W, top + d2);
+    x.lineTo(W, H); x.lineTo(0, H); x.closePath(); x.fill();
+  }
+  return new Promise((ok) => canvas.toBlob((b) => ok(b), "image/png"));
+}
+
+/** The Story image button: on a phone, the share sheet with the image (choose Instagram › Story); else a download.
+ *  The group's link is copied at the same tap, for Instagram's link sticker. */
+export function storyButton(el, content, link, { doc = globalThis.document } = {}) {
+  const wrapEl = el("div");
+  const btn = button(el, "wsk-gs-copy", "Story image for Instagram", async () => {
+    const nav = globalThis.navigator || {};
+    try { await nav.clipboard.writeText(link); } catch { /* not allowed: the hint still says where the link is */ }
+    btn.textContent = "Making the image\u2026";
+    const blob = await drawStory(content, { doc });
+    const name = `${content.code}.png`;
+    let done = "";
+    try {
+      const file = new File([blob], name, { type: "image/png" });
+      if (nav.canShare && nav.canShare({ files: [file] })) { await nav.share({ files: [file] }); done = "shared"; }
+    } catch { done = ""; }
+    if (!done) {
+      const a = doc.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name; doc.body.appendChild(a); a.click(); a.remove();
+      done = "downloaded";
+    }
+    btn.textContent = "Story image for Instagram";
+    hint.textContent = done === "shared"
+      ? "Pick Instagram \u203a Story. The link is copied: add a Link sticker and paste it."
+      : "Image saved. Post it as a Story from your phone, and add a Link sticker with the group's link.";
+  });
+  const hint = el("p", "wsk-gs-note", "Then add Instagram's Link sticker: the group's link is copied for you.");
+  wrapEl.appendChild(btn);
+  wrapEl.appendChild(hint);
+  return wrapEl;
+}
+
+/** Share and WhatsApp buttons for an invitation: the phone's share sheet where there is one, else copy. */
+export function shareButtons(el, text, { onShared } = {}) {
+  const pair = el("div", "wsk-gp-pair wsk-share");
+  const share = button(el, "wsk-gs-go", "Share", async () => {
+    const nav = globalThis.navigator || {};
+    let how = "";
+    try {
+      if (nav.share) { await nav.share({ text }); how = "shared"; }
+      else { await nav.clipboard.writeText(text); how = "copied"; }
+    } catch { how = ""; }
+    if (how === "copied") share.textContent = "Copied";
+    if (how && onShared) onShared(how);
+  });
+  pair.appendChild(share);
+  const wa = el("a", "wsk-gp-out", "WhatsApp");
+  wa.href = waLink(text);
+  wa.target = "_blank";
+  wa.rel = "noopener";
+  wa.style.textAlign = "center";
+  wa.style.textDecoration = "none";
+  pair.appendChild(wa);
+  return pair;
+}
 
 /**
  * The Join questions for one group. page: GET /api/groups/{code} (public part). ctx: {levels, gender, nowIso, sportName,
