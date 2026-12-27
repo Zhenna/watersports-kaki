@@ -1,4 +1,4 @@
-"""Sending the queued group emails (email_outbox) through Brevo.
+"""Sending the queued group emails (email_outbox) through Resend (or Brevo, if only its key is set).
 
 Each run takes the due rows (send_after has come, not sent or cancelled, fewer than MAX_ATTEMPTS tries), looks at the
 session as it is now, and either sends, or cancels the row with a reason when the email no longer makes sense:
@@ -133,7 +133,31 @@ def group_link(app_url: str, code: str) -> str:
     return f"{app_url.rstrip('/')}/?group={code}"
 
 
+RESEND_URL = "https://api.resend.com/emails"
+
+
+class Resend:
+    """Sends one email through Resend's API (the provider WSK uses). client: an httpx.Client (a fake in tests)."""
+
+    def __init__(self, api_key: str, sender_email: str, sender_name: str, client=None):
+        import httpx
+        self.api_key, self.sender = api_key, f"{sender_name} <{sender_email}>"
+        self.client = client or httpx.Client(timeout=15)
+
+    def send(self, to_email: str, to_name: str | None, message: dict, tag: str, reply_to: str | None = None) -> str:
+        body = {"from": self.sender, "to": [to_email], "subject": message["subject"], "html": message["html"],
+                "text": message["text"], "tags": [{"name": "kind", "value": tag}]}
+        if reply_to:
+            body["reply_to"] = reply_to
+        r = self.client.post(RESEND_URL, json=body, headers={"Authorization": f"Bearer {self.api_key}",
+                                                            "Content-Type": "application/json"})
+        if r.status_code >= 300:
+            raise RuntimeError(f"Resend {r.status_code}: {r.text[:300]}")
+        return (r.json() or {}).get("id", "")
+
+
 class Brevo:
+    """Brevo's API, kept in case it's ever wanted; WSK sends through Resend."""
     """Sends one email through Brevo's transactional API. client: an httpx.Client (a fake in tests)."""
 
     def __init__(self, api_key: str, sender_email: str, sender_name: str, client=None):

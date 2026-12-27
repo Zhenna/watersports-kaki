@@ -4,7 +4,7 @@ Every minute:
   1. The clock. Every open session starting within the next day is loaded, which applies its clock (the 24-hour
      "Are you going?", the 3-hour cut-off, the start, the end), and saved. That is the same code a page load runs,
      so the rules happen on time even when nobody opens the group.
-  2. Emails. The due rows in email_outbox are sent through Brevo (outbox.py). Without BREVO_API_KEY nothing is sent:
+  2. Emails. The due rows in email_outbox are sent through Resend (outbox.py). Without RESEND_API_KEY nothing is sent:
      rows wait in the queue, and action rows lapse at their deadline.
   2b. Reports: each new report is emailed to WSK_REPORTS_TO, Reply-To the reporter (safety.py).
   3. At 6pm Singapore time, once a day: the Open to digest. For each active Open to, the public groups first offered
@@ -174,14 +174,14 @@ class GroupsWorker:
 
     def _reports(self, now):
         if self.sender is None or not self.reports_to:
-            return None                       # no Brevo key or no address: reports wait (moderate.py reports)
+            return None                       # no email key or no address: reports wait (moderate.py reports)
         from . import safety
         with self.get_session() as db:
             return safety.email_reports(db, sender=self.sender, to=self.reports_to, now_utc=now)
 
     def _emails(self, now):
         if self.sender is None:
-            return None                       # no Brevo key: the queue waits
+            return None                       # no email key: the queue waits
         with self.get_session() as db:
             return outbox.send_due(db, sender=self.sender, app_url=self.app_url, now_utc=now,
                                    digest_groups=digest_groups(db, self.app_url, now))
@@ -196,10 +196,16 @@ class GroupsWorker:
 
 
 def sender_from_settings(settings):
-    key = str(getattr(settings, "BREVO_API_KEY", "") or "").strip()
-    if not key or str(getattr(settings, "WSK_EMAIL_MODE", "send")).strip() == "log":
+    """Resend when RESEND_API_KEY is set (WSK's provider); else Brevo when BREVO_API_KEY is; else none (emails wait)."""
+    if str(getattr(settings, "WSK_EMAIL_MODE", "send")).strip() == "log":
         return None
-    return outbox.Brevo(key, settings.WSK_EMAIL_FROM, settings.WSK_EMAIL_FROM_NAME)
+    resend = str(getattr(settings, "RESEND_API_KEY", "") or "").strip()
+    if resend:
+        return outbox.Resend(resend, settings.WSK_EMAIL_FROM, settings.WSK_EMAIL_FROM_NAME)
+    brevo = str(getattr(settings, "BREVO_API_KEY", "") or "").strip()
+    if brevo:
+        return outbox.Brevo(brevo, settings.WSK_EMAIL_FROM, settings.WSK_EMAIL_FROM_NAME)
+    return None
 
 
 def main(argv: list[str]) -> int:

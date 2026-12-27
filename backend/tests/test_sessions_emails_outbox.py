@@ -152,8 +152,29 @@ class BrevoClient(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             O.Brevo("k", "a@b", "n", client=FakeHttp(400)).send("x@y", None, {"subject": "", "html": "", "text": ""}, "x")
 
+    def test_resend_sends_one_email(self):
+        http = FakeHttp(200)
+        r = O.Resend("re_key", "hello@watersportskaki.sg", "WaterSports Kaki", client=http)
+        r.send("ann@example.com", "Ann Tan", {"subject": "S", "html": "<p>h</p>", "text": "t"}, "are_you_going", reply_to="ben@example.com")
+        url, body, headers = http.calls[0]
+        self.assertEqual(url, "https://api.resend.com/emails")
+        self.assertEqual(headers["Authorization"], "Bearer re_key")
+        self.assertEqual(body, {"from": "WaterSports Kaki <hello@watersportskaki.sg>", "to": ["ann@example.com"], "subject": "S",
+                                "html": "<p>h</p>", "text": "t", "tags": [{"name": "kind", "value": "are_you_going"}],
+                                "reply_to": "ben@example.com"})
+        with self.assertRaises(RuntimeError):
+            O.Resend("k", "a@b", "n", client=FakeHttp(422)).send("x@y", None, {"subject": "", "html": "", "text": ""}, "x")
+
+    def test_resend_is_chosen_first(self):
+        s = lambda **kw: SimpleNamespace(**{"RESEND_API_KEY": "", "BREVO_API_KEY": "", "WSK_EMAIL_MODE": "send",
+                                            "WSK_EMAIL_FROM": "hello@watersportskaki.sg", "WSK_EMAIL_FROM_NAME": "WSK", **kw})
+        self.assertIsInstance(W.sender_from_settings(s(RESEND_API_KEY="re", BREVO_API_KEY="b")), O.Resend)
+        self.assertIsInstance(W.sender_from_settings(s(BREVO_API_KEY="b")), O.Brevo)
+        self.assertIsNone(W.sender_from_settings(s()))
+        self.assertIsNone(W.sender_from_settings(s(RESEND_API_KEY="re", WSK_EMAIL_MODE="log")))
+
     def test_no_key_or_log_mode_means_no_sender(self):
-        self.assertIsNone(W.sender_from_settings(SimpleNamespace(BREVO_API_KEY="", WSK_EMAIL_MODE="send")))
+        self.assertIsNone(W.sender_from_settings(SimpleNamespace(RESEND_API_KEY="", BREVO_API_KEY="", WSK_EMAIL_MODE="send")))
         self.assertIsNone(W.sender_from_settings(SimpleNamespace(BREVO_API_KEY="k", WSK_EMAIL_MODE="log")))
 
 

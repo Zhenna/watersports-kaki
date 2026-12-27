@@ -27,7 +27,9 @@ class Settings(BaseSettings):
     # The groups' background job (services/sessions/worker.py): "1" on Render only. Every minute it applies the groups'
     # clock (Are you going?, the cut-off), sends the queued emails, and at 6pm queues the Open to digest.
     WSK_GROUPS_WORKER: str = ""
-    # Group emails go through Brevo. No key: nothing is sent and the emails wait in email_outbox. Render and .env only.
+    # Group emails go through Resend (RESEND_API_KEY; Brevo's key is only a fallback). No key: nothing is sent and the
+    # emails wait in email_outbox. Render only, never in the code or the app.
+    RESEND_API_KEY: str = ""
     BREVO_API_KEY: str = ""
     WSK_EMAIL_MODE: str = "send"               # "log": never send, even with a key
     WSK_EMAIL_FROM: str = "hello@watersportskaki.sg"
