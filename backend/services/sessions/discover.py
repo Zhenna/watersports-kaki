@@ -24,6 +24,31 @@ NAMES_SQL = ("SELECT s.id, sp.name AS spot_name, sa.config FROM activity_session
              "WHERE s.id = ANY(CAST(:ids AS uuid[]))")
 
 
+# ---------- Good days to go: how many people are open to a sport at each spot ----------
+MIN_SHOWN = 3            # fewer than this: no number at all, so nobody can be picked out
+OPEN_TO_SQL = ("SELECT sp.slug AS spot, i.time_slot FROM intents i JOIN spots sp ON sp.id = i.spot_id "
+               "WHERE i.intent_type = 'open_to' AND i.is_active AND i.sport = :sport")
+
+
+def open_to_counts(rows: list[dict]) -> dict:
+    """{spot: {"weekend": {"am": n, "pm": n}, "weekday": {...}}} from Open to rows, each count 0 when under MIN_SHOWN.
+    "Any day" counts for both. Pure, for tests."""
+    from .open_to import parse
+    raw: dict = {}
+    for r in rows:
+        days, parts = parse(r.get("time_slot"))
+        spot = raw.setdefault(r["spot"], {"weekend": {"am": 0, "pm": 0}, "weekday": {"am": 0, "pm": 0}})
+        for kind in ("weekend", "weekday"):
+            if days == "any" or days == kind + "s":
+                for part in parts:
+                    spot[kind][part] += 1
+    return {sp: {k: {p: (n if n >= MIN_SHOWN else 0) for p, n in v.items()} for k, v in d.items()} for sp, d in raw.items()}
+
+
+def open_to_for(db, sport: str) -> dict:
+    return {"sport": sport, "spots": open_to_counts([dict(r) for r in db.execute(text(OPEN_TO_SQL), {"sport": sport}).mappings()])}
+
+
 def card(s, when: datetime, names: dict) -> dict:
     """One group on Discover: the preview's basics, with the spot's and route's names."""
     out = views.preview(s, when)

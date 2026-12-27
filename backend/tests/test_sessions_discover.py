@@ -44,5 +44,14 @@ class Listing(unittest.TestCase):
         self.assertEqual(discover.card(self.a, self.now, names)["route_name"], "Pulau Ubin")
 
 
+class OpenToCounts(unittest.TestCase):
+    def test_counts_by_weekend_and_part_only_from_three(self):
+        rows = ([{"spot": "pr", "time_slot": "weekends:am"}] * 3 + [{"spot": "pr", "time_slot": "any:am,pm"}] * 2
+                + [{"spot": "jl", "time_slot": "weekdays:pm"}] * 2 + [{"spot": "jl", "time_slot": None}])
+        out = discover.open_to_counts(rows)
+        self.assertEqual(out["pr"], {"weekend": {"am": 5, "pm": 0}, "weekday": {"am": 0, "pm": 0}})
+        self.assertEqual(out["jl"], {"weekend": {"am": 0, "pm": 0}, "weekday": {"am": 0, "pm": 3}})
+
+
 if __name__ == "__main__":
     unittest.main()

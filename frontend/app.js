@@ -22,7 +22,7 @@ import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./sessio
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
 import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
   inAppBrowser, problemText, renderGroupsCard, sgtNowIso, sportWords, GROUP_SPORTS } from "./groups.js";
-import { badgeText, peekWords, renderDiscover, renderPeek } from "./discover.js";
+import { badgeText, goodWindows, peekWords, renderDiscover, renderPeek } from "./discover.js";
 import { leaveAppWords, openBlockedList, openGroupPage, openGroupPreview, openKakisList, openMyDetails, openOpenToList } from "./group-page.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
@@ -669,18 +669,20 @@ function markGroupChips() {
 
 function forgetGroups() { groups.cache.clear(); disc.at = 0; loadDiscover(); }
 
-async function startGroup(day) {
+async function startGroup(day, atSpot = null) {
   track("group_start_opened");
   const det = await account.api("GET", "/api/me/details");
   const ctx = groupsCtx();
+  const sp = atSpot || state.spot, here = sp.slug === state.spot.slug;     // Good days to go can start one at another spot
   openStartSheet({
     sport: { slug: state.activity.slug, name: state.activity.name },
-    spot: { slug: state.spot.slug, name: state.spot.name, short: ctx.spotShort },
-    days: [{ iso: todayIso(), short: "Today", num: Number(todayIso().slice(8, 10)) }, ...state.plan.days], dayIso: day || todayIso(), nowIso: sgtNowIso(), routes: ctx.routes, levels: state.levels,
-    equipment: "kayaks", kind: isExpedition() ? "expedition" : "recreational", route: isExpedition() ? (currentRoute() || {}).slug : null,
+    spot: { slug: sp.slug, name: sp.name, short: spotShort(sp.name) },
+    days: [{ iso: todayIso(), short: "Today", num: Number(todayIso().slice(8, 10)) }, ...state.plan.days], dayIso: day || todayIso(), nowIso: sgtNowIso(),
+    routes: here ? ctx.routes : [], levels: state.levels,
+    equipment: "kayaks", kind: here && isExpedition() ? "expedition" : "recreational", route: here && isExpedition() ? (currentRoute() || {}).slug : null,
     gender: det.ok && det.json ? det.json.gender : null,
     alreadyFor: async (d) => {
-      const r = await account.api("GET", `/api/groups?${new URLSearchParams({ sport: state.activity.slug, spot: state.spot.slug, day: d })}`);
+      const r = await account.api("GET", `/api/groups?${new URLSearchParams({ sport: state.activity.slug, spot: sp.slug, day: d })}`);
       return r.ok && r.json ? (r.json.groups || []).map((c) => groupLine(c, { routes: ctx.routes })) : [];
     },
   }, {
@@ -812,7 +814,55 @@ function previewGroup(code) {
 // ---------- Discover (Phase 2A) ----------
 // Every public group in the next 7 days, across sports and spots (GET /api/discover, no sign-in). Conditions stays the
 // default tab; Discover sits beside it with a count, and Conditions shows a link to its spot's groups.
-const disc = { status: "idle", groups: [], at: 0, filters: {}, view: "conditions", note: null };
+const disc = { status: "idle", groups: [], at: 0, filters: {}, view: "conditions", note: null, good: null };
+const goodCache = new Map();          // sport|level -> {status, items, counts, at}
+
+// Good days to go: the forecast for each of the sport's spots at Your activity's level (the same request Plan ahead
+// makes), and how many people are open to it. Remembered for 10 minutes.
+function loadGood() {
+  if (!state.activity || !(state.spots || []).length) return;
+  const key = `${state.activity.slug}|${state.level}`;
+  const have = goodCache.get(key);
+  if (have && (have.status === "loading" || Date.now() - have.at < 600000)) return;
+  const entry = { status: "loading", items: have ? have.items : [], counts: have ? have.counts : null, at: Date.now() };
+  goodCache.set(key, entry);
+  const spots = state.spots.slice(0, 8);
+  const sport = state.activity.slug, level = state.level;
+  Promise.all([
+    Promise.all(spots.map((sp) => getJson(forecastUrl(CONFIG, { spot: sp.slug, activity: sport, level }))
+      .then((r) => ({ spot: { slug: sp.slug, name: sp.name }, payload: r.ok ? r.data : null }), () => ({ spot: sp, payload: null })))),
+    account.api("GET", `/api/discover/open-to?${new URLSearchParams({ sport })}`).then((r) => (r.ok ? r.json : null), () => null),
+  ]).then(([forecasts, counts]) => {
+    entry.items = goodWindows(forecasts.filter((f) => f.payload), sgtNowIso());
+    entry.counts = counts;
+    entry.status = forecasts.some((f) => f.payload) ? "ok" : "error";
+    entry.at = Date.now();
+  }, () => { entry.status = "error"; }).then(() => paintDiscover());
+}
+
+function goodState() {
+  if (!state.activity) return null;
+  const entry = goodCache.get(`${state.activity.slug}|${state.level}`) || { status: "loading", items: [] };
+  const levelLabel = levelLabelFor(state.levels, state.level);
+  return { ...entry, forText: [state.activity.name, levelLabel].filter(Boolean).join(" \u00b7 "), levelLabel,
+    sportNoun: state.activity.name, canStart: GROUP_SPORTS.includes(state.activity.slug) };
+}
+
+function spotBySlug(slug) { return (state.spots || []).find((x) => x.slug === slug) || null; }
+
+function goodConditions(w) {
+  track("good_day_conditions");
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("activity", state.activity.slug);
+    u.searchParams.set("spot", w.spot);
+    u.searchParams.set("level", state.level);
+    u.searchParams.set("tab", "plan");
+    u.searchParams.set("day", w.date);
+    for (const k of ["view", "group", "t", "trip", "route", "start"]) u.searchParams.delete(k);
+    location.assign(u.toString());
+  } catch { /* fine */ }
+}
 
 function loadDiscover(force = false) {
   if (!account || (disc.status === "loading") || (!force && disc.at && Date.now() - disc.at < 60000)) return;
@@ -832,7 +882,22 @@ function paintDiscover() {
     const badge = $("mt-badge"), text = badgeText(disc.groups);
     if (badge) { badge.textContent = text; badge.hidden = !text; }
     if (disc.view === "discover") {
-      renderDiscover($("discover"), disc, {
+      loadGood();
+      renderDiscover($("discover"), { ...disc, good: goodState() }, {
+        onChangeActivity: () => { track("good_day_change"); setView("conditions"); const c = $("activity-change"); if (c && c.getAttribute("aria-expanded") !== "true") c.click(); },
+        onGoodStart: (w) => {
+          track("good_day_start");
+          if (!account.signedIn()) { const b = $("account-btn"); if (b) b.click(); return; }
+          startGroup(w.date, spotBySlug(w.spot));
+        },
+        onGoodConditions: (w) => goodConditions(w),
+        onGoodOpenTo: (w) => {
+          track("good_day_open_to");
+          if (!account.signedIn()) { const b = $("account-btn"); if (b) b.click(); return; }
+          const sp = spotBySlug(w.spot) || state.spot;
+          openOpenToSheet({ sportName: state.activity.name, sportSlug: state.activity.slug, spotName: spotShort(sp.name), spotSlug: sp.slug },
+            { api: account.api, onSaved: () => track("open_to_saved") });
+        },
         onOpen: (code) => { track("discover_group_opened"); if (account.signedIn()) openGroup(code); else previewGroup(code); },
         onStart: () => startFromDiscover(),
         onFilters: (f) => { disc.filters = f; disc.note = null; track("discover_filtered"); paintDiscover(); },
@@ -1315,7 +1380,7 @@ async function init() {
   state.startH = link.get("start");       // put on the slider's grid once the settings are known
   applyCraft();
   const sharedDay = link.get("day") ? state.plan.days.findIndex((d) => d.iso === link.get("day")) : -1;
-  if (state.trip === "exp" && sharedDay >= 0) state.plan.dayIdx = sharedDay;       // an expedition invitation opens on its day
+  if (sharedDay >= 0 && (state.trip === "exp" || wanted.tab === "plan")) state.plan.dayIdx = sharedDay;    // an invitation, or Good days to go, opens on its day
   applyTripControls();
   setTab(wanted.tab);
   renderPlan();

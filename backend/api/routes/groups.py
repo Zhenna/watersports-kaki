@@ -12,6 +12,7 @@ POST /api/groups/{code}/join          Join: {sit_on_top_ok, level, t}
 POST /api/groups/{code}/plan          The day plan {operator_name, meet_at, meet_time, note} and/or {phone}
 GET  /api/groups/{code}/preview       No sign-in: a public group's basics, for a link opened from Instagram or chat
 GET  /api/discover                    No sign-in: every public group in the next 7 days still open to new people
+GET  /api/discover/open-to?sport=     No sign-in: how many are open to the sport at each spot (only from 3)
 POST /api/groups/{code}/{action}      going, out, leave, cancel, check_in, undo_check_in, food {on}, lead, sweep,
                                       check_with_operator, step_down {role}, guide_booked, close, reopen,
                                       remove {member}, reschedule {start}, approve {member}, decline {member},
@@ -239,6 +240,18 @@ def discover_groups(request: Request):
         out = discover.groups(db, now)
         db.rollback()
         return out
+
+
+@router.get("/discover/open-to")
+def discover_open_to(request: Request, sport: str = Query(...)):
+    """How many people are open to this sport at each spot, weekend or weekday, morning or afternoon. Totals only,
+    and only from 3 people. No sign-in."""
+    if not SLUG_RE.match(sport):
+        raise HTTPException(status_code=422, detail="Unknown sport.")
+    if not previews.allow(request.client.host if request.client else "?"):
+        raise HTTPException(status_code=429, detail="Too many requests. Wait a minute and try again.")
+    with get_session() as db:
+        return discover.open_to_for(db, sport)
 
 
 class ReportBody(BaseModel):

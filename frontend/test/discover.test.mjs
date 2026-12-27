@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyFilters, badgeText, byDay, cardWords, peekWords, renderDiscover, renderPeek, sportsIn } from "../discover.js";
+import { applyFilters, badgeText, byDay, cardWords, goodWindows, openToLine, peekWords, renderDiscover, renderPeek, sportsIn, windText } from "../discover.js";
 
 function node(tag) {
   const n = { tag, children: [], attrs: {}, listeners: {}, style: {}, className: "", _t: "", hidden: false };
@@ -87,4 +87,57 @@ test("Conditions' link shows only when the spot has groups", () => {
   assert.equal(seen, 1);
   renderPeek(host, null, () => {}, { doc: d });
   assert.equal(host.hidden, true);
+});
+
+
+// ---- Good days to go
+const day = (date, am, pm, extra = {}) => ({ date, weather: "Partly Cloudy (Day)", wind: { kmh_low: 9.3, kmh_high: 18.5 },
+  slots: { AM: { text: "Fair (Day)" }, PM: { text: "Thundery Showers" } }, rating: { slots: { AM: { band: am }, PM: { band: pm } } }, ...extra });
+const FC = [
+  { spot: { slug: "pr", name: "Pasir Ris Beach (Carpark E)" }, payload: { days: [day("2027-01-01", "good", "good"), day("2027-01-02", "good", "marginal")] } },
+  { spot: { slug: "jl", name: "Jurong Lake Gardens" }, payload: { days: [day("2027-01-01", "not_suitable", "marginal"), day("2027-01-03", "good", "good",
+    { slots: { AM: { text: "Fair", wind: { knots_low: 3.2, knots_high: 4.6 } }, PM: { text: "Fair" } } })] } },
+  { spot: { slug: "bd", name: "Bedok Reservoir" }, payload: { days: [day("2027-01-02", "marginal", "marginal")] } },
+  { spot: { slug: "mr", name: "Marina Reservoir" }, payload: { days: [day("2027-01-04", null, "good")] } },
+];
+
+test("good windows: Good only, soonest first, one per spot, at most 3, nothing already over", () => {
+  const w = goodWindows(FC, "2027-01-01T12:30:00");                     // today's morning is over
+  assert.deepEqual(w.map((x) => [x.spot, x.date, x.slot]), [["pr", "2027-01-01", "PM"], ["jl", "2027-01-03", "AM"], ["mr", "2027-01-04", "PM"]]);
+  assert.equal(w[0].when, "Fri 1 Jan, afternoon");
+  assert.equal(w[0].wind, "5\u201310 knots");
+  assert.equal(w[1].wind, "3\u20135 knots");                              // the model's wind for the slot
+  assert.equal(w[1].weather, "Fair");
+  assert.equal(goodWindows(FC, "2027-01-01T08:00:00")[0].slot, "AM");
+  assert.equal(windText({}, "AM"), null);
+});
+
+test("people open to it, from 3 and by weekend or weekday", () => {
+  const counts = { spots: { pr: { weekend: { am: 5, pm: 0 }, weekday: { am: 0, pm: 3 } } } };
+  assert.equal(openToLine(counts, { spot: "pr", date: "2027-01-02", slot: "AM" }, "Kayaking"), "5 people are open to kayaking here on weekends");
+  assert.equal(openToLine(counts, { spot: "pr", date: "2027-01-01", slot: "PM" }, "Kayaking"), "3 people are open to kayaking here on weekdays");
+  assert.equal(openToLine(counts, { spot: "pr", date: "2027-01-02", slot: "PM" }, "Kayaking"), null);
+  assert.equal(openToLine(null, { spot: "pr", date: "2027-01-02", slot: "AM" }), null);
+});
+
+test("Good days to go on Discover: the cards, Start a group here, See conditions, Change", () => {
+  const d = doc(), host = node("section");
+  const calls = [];
+  const items = goodWindows(FC, "2027-01-01T12:30:00");
+  const h = { onOpen() {}, onStart() {}, onFilters() {}, onChangeActivity: () => calls.push("change"), onGoodStart: (w) => calls.push(["start", w.spot]),
+    onGoodConditions: (w) => calls.push(["cond", w.spot]), onGoodOpenTo: (w) => calls.push(["open", w.spot]) };
+  const good = { status: "ok", items, counts: { spots: { pr: { weekend: { am: 0, pm: 0 }, weekday: { am: 0, pm: 4 } } } }, forText: "Kayaking \u00b7 1 Star", levelLabel: "1 Star", sportNoun: "Kayaking", canStart: true };
+  renderDiscover(host, { status: "ok", groups: [], filters: {}, good }, h, { doc: d });
+  const t = host.textContent;
+  assert.match(t, /Good days to goFor Kayaking \u00b7 1 Star, from Your activityChange/);
+  assert.match(t, /Fri 1 Jan, afternoonGOOD FOR 1 STARPasir Ris Beach \u00b7 5\u201310 knots \u00b7 Thundery Showers4 people are open to kayaking here on weekdays/);
+  assert.match(t, /Sun 3 Jan, morningGOOD FOR 1 STARJurong Lake Gardens \u00b7 3\u20135 knots \u00b7 FairBe the first to start one here/);
+  find(host, (x) => x.tag === "button" && x.textContent === "Start a group here")[1].click();
+  find(host, (x) => x.tag === "button" && x.textContent === "See conditions")[0].click();
+  button(host, "Change").click();
+  assert.deepEqual(calls, [["start", "jl"], ["cond", "pr"], "change"]);
+  renderDiscover(host, { status: "ok", groups: [], filters: {}, good: { ...good, canStart: false } }, h, { doc: d });
+  assert.ok(button(host, "I'm open to this"));
+  renderDiscover(host, { status: "ok", groups: [], filters: {}, good: { ...good, items: [] } }, h, { doc: d });
+  assert.match(host.textContent, /No good windows for Kayaking \u00b7 1 Star in the next few days/);
 });

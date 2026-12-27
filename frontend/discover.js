@@ -25,6 +25,19 @@ const CSS = `
 .wsk-dc-bar i{display:block;height:100%;background:#1565c0;border-radius:9px}
 .wsk-dc-empty{background:#fff;border:1px dashed #b9c7de;border-radius:16px;padding:16px;text-align:center;color:#4b5d7c;font-size:.92rem;line-height:1.45}
 .wsk-dc-empty .wsk-dc-link{display:inline-block;margin-top:6px}
+.wsk-dc-for{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid #dbe3f0;border-radius:12px;padding:8px 12px;font-size:.85rem;color:#4b5d7c;margin:0 0 8px}
+.wsk-dc-for b{color:#0d2c5b}
+.wsk-dc-good{background:linear-gradient(180deg,#eaf6ec,#fff);border:1px solid #cde9d3;border-radius:16px;padding:13px 14px;margin:0 0 8px}
+.wsk-dc-good .wsk-dc-gtop{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.wsk-dc-good .wsk-dc-gtop b{color:#0d2c5b;font-size:.98rem}
+.wsk-dc-ok{flex:none;font-size:.68rem;font-weight:800;color:#1d6b34;background:#d6f0dc;border-radius:7px;padding:2px 7px}
+.wsk-dc-good p{margin:4px 0 0;font-size:.85rem;color:#3c4d6a;line-height:1.4}
+.wsk-dc-good p.ppl{color:#1565c0;font-weight:700}
+.wsk-dc-good p.first{color:#5b6b86;font-weight:600}
+.wsk-dc-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.wsk-dc-two button{min-height:0;width:100%;border-radius:11px;padding:9px 6px;font:inherit;font-size:.86rem;font-weight:800;cursor:pointer}
+.wsk-dc-two .p{background:#1565c0;border:1.5px solid #1565c0;color:#fff}
+.wsk-dc-two .s{background:#fff;border:1.5px solid #cfdbea;color:#1565c0}
 .wsk-dc-peek{min-height:0;display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:#fff;border:1.5px solid #1565c0;border-radius:16px;padding:12px 14px;margin:0 0 14px;font:inherit;color:inherit;cursor:pointer}
 .wsk-dc-peek b{display:block;color:#0d2c5b;font-size:.92rem}
 .wsk-dc-peek small{display:block;color:#5b6b86;font-size:.8rem;margin-top:2px}
@@ -91,6 +104,70 @@ export function peekWords(groups, sport, spot, spotName) {
   const n = here.length;
   return { emoji: sportWords(sport).emoji, title: `${n} group${n === 1 ? "" : "s"} at ${spotLabel(spotName || next.spot_name)} this week`,
     sub: `Next: ${dayTitle(next.start)}, ${timeText(next.start)} \u00b7 ${next.joined} of ${next.maximum} joined` };
+}
+
+// ---------- Good days to go (pure) ----------
+const KMH_PER_KN = 1.852;
+const PART = { AM: "morning", PM: "afternoon" };
+
+/** "6–8 knots", from the model's wind for the slot, or the day's NEA range. */
+export function windText(day, slot) {
+  const w = day && day.slots && day.slots[slot] && day.slots[slot].wind;
+  let lo = null, hi = null;
+  if (w && typeof w.knots_low === "number") { lo = w.knots_low; hi = w.knots_high; }
+  else if (day && day.wind && typeof day.wind.kmh_low === "number") { lo = day.wind.kmh_low / KMH_PER_KN; hi = day.wind.kmh_high / KMH_PER_KN; }
+  if (lo === null || hi === null) return null;
+  const a = Math.round(lo), b = Math.round(hi);
+  return a === b ? `about ${a} knots` : `${a}\u2013${b} knots`;
+}
+
+/** The weather words for a slot, shortened: "Partly cloudy". */
+export function weatherText(day, slot) {
+  const t = (day && day.slots && day.slots[slot] && day.slots[slot].text) || (day && day.weather) || "";
+  return t.replace(/\s*\(.*\)\s*$/, "").trim() || null;
+}
+
+/** A slot already over today: the morning from 11am, the afternoon from 4pm. */
+function slotOver(dateIso, slot, nowIso) {
+  if (dateIso !== nowIso.slice(0, 10)) return dateIso < nowIso.slice(0, 10);
+  const h = Number(nowIso.slice(11, 13));
+  return slot === "AM" ? h >= 11 : h >= 16;
+}
+
+/**
+ * The best windows: slots rated Good for this level, soonest first, at most one per spot, up to max.
+ * forecasts: [{spot: {slug, name}, payload}] (GET /api/spots/{slug}/forecast for the sport and level).
+ */
+export function goodWindows(forecasts, nowIso, max = 3) {
+  const all = [];
+  for (const f of forecasts || []) {
+    for (const day of (f.payload && f.payload.days) || []) {
+      const slots = day && day.rating && day.rating.slots;
+      if (!slots || !day.date) continue;
+      for (const slot of ["AM", "PM"]) {
+        if (!slots[slot] || slots[slot].band !== "good" || slotOver(day.date, slot, nowIso)) continue;
+        all.push({ spot: f.spot.slug, spotName: f.spot.name, date: day.date, slot,
+          when: `${dayTitle(`${day.date}T00:00:00`)}, ${PART[slot]}`, wind: windText(day, slot), weather: weatherText(day, slot) });
+      }
+    }
+  }
+  all.sort((a, b) => (a.date + a.slot < b.date + b.slot ? -1 : 1));
+  const out = [], seen = new Set();
+  for (const w of all) {
+    if (seen.has(w.spot)) continue;
+    seen.add(w.spot);
+    out.push(w);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** "5 people are open to kayaking here on weekends", from GET /api/discover/open-to; null under 3. */
+export function openToLine(counts, w, sportNoun) {
+  const spot = counts && counts.spots && counts.spots[w.spot];
+  const kind = isWeekend(w.date) ? "weekend" : "weekday";
+  const n = spot && spot[kind] ? spot[kind][w.slot === "AM" ? "am" : "pm"] : 0;
+  return n ? `${n} people are open to ${(sportNoun || "it").toLowerCase()} here on ${kind}s` : null;
 }
 
 // ---------- drawing ----------
@@ -180,7 +257,51 @@ export function renderDiscover(host, state, h, { doc = globalThis.document } = {
       }
     }
   }
+  if (state.good) goodPart(nodes, el, state.good, h);
   host.replaceChildren(...nodes);
+}
+
+/** Good days to go. g: {status, items, counts, forText, levelLabel, sportNoun, canStart} */
+function goodPart(nodes, el, g, h) {
+  const head = el("div", "wsk-dc-head");
+  head.appendChild(el("h2", null, "Good days to go"));
+  nodes.push(head);
+  const f = el("div", "wsk-dc-for");
+  const tx = el("span");
+  tx.appendChild(el("span", null, "For "));
+  tx.appendChild(el("b", null, g.forText));
+  tx.appendChild(el("span", null, ", from Your activity"));
+  f.appendChild(tx);
+  f.appendChild(btn(el, "wsk-dc-link", "Change", () => h.onChangeActivity()));
+  nodes.push(f);
+  if (g.status === "loading" && !(g.items || []).length) { nodes.push(el("p", "wsk-dc-intro", "Checking the forecast\u2026")); return; }
+  if (!(g.items || []).length) {
+    nodes.push(el("div", "wsk-dc-empty", g.status === "error"
+      ? "Can't check the forecast right now. Try again shortly."
+      : `No good windows for ${g.forText} in the next few days. Check again tomorrow, or change Your activity.`));
+    return;
+  }
+  for (const w of g.items) {
+    const c = el("div", "wsk-dc-good");
+    const top = el("div", "wsk-dc-gtop");
+    top.appendChild(el("b", null, w.when));
+    top.appendChild(el("span", "wsk-dc-ok", `GOOD FOR ${(g.levelLabel || "YOUR LEVEL").toUpperCase()}`));
+    c.appendChild(top);
+    c.appendChild(el("p", null, [spotLabel(w.spotName), w.wind, w.weather].filter(Boolean).join(" \u00b7 ")));
+    const ppl = openToLine(g.counts, w, g.sportNoun);
+    c.appendChild(el("p", ppl ? "ppl" : "first", ppl || (g.canStart ? "Be the first to start one here" : "Be the first to say you're open to it")));
+    const two = el("div", "wsk-dc-two");
+    if (g.canStart) {
+      two.appendChild(btn(el, "p", "Start a group here", () => h.onGoodStart(w)));
+      two.appendChild(btn(el, "s", "See conditions", () => h.onGoodConditions(w)));
+    } else {
+      two.appendChild(btn(el, "p", "I'm open to this", () => h.onGoodOpenTo(w)));
+      two.appendChild(btn(el, "s", "See conditions", () => h.onGoodConditions(w)));
+    }
+    c.appendChild(two);
+    nodes.push(c);
+  }
+  nodes.push(el("p", "wsk-dc-intro", "The soonest good windows in the forecast for your sport and level, at most one per spot. Counts of people open to it show from 3, never who."));
 }
 
 /** Conditions' link to the spot's groups on Discover; hidden when there are none. */

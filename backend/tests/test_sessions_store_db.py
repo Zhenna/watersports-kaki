@@ -258,6 +258,11 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         mine = next(g for g in out["groups"] if g["code"] == pub["code"])
         self.assertTrue(mine["spot_name"].startswith("Pasir Ris"))
         self.assertEqual((mine["joined"], mine["started_by"]), (1, "Test O."))
+        counts = discover.open_to_for(self.db, "kayak")              # runs against the real table; numbers vary
+        self.assertEqual(counts["sport"], "kayak")
+        for spot in counts["spots"].values():
+            for n in (spot["weekend"]["am"], spot["weekday"]["pm"]):
+                self.assertTrue(n == 0 or n >= 3)
 
     def test_the_clock_queues_are_you_going_and_the_sender_sends_it(self):
         from services.sessions import outbox, worker
