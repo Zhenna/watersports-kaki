@@ -249,3 +249,11 @@ dialog.sheet input.field{width:100%;box-sizing:border-box;min-height:48px;margin
 .wz-credit{margin:.6rem 0 0;font-size:.72rem;color:var(--mist)}
 .wz-sw-zone{background:#7cc4ef;border:1px dashed #1565c0}.wz-sw-closed{background:#b9c4d4}
 .wz-sw-marks{width:9px;height:9px;border-radius:50%;background:#0d2c5b}
+/* Conditions | Discover (Phase 2A): Conditions is the default; Discover shows a count of groups */
+.main-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#dfe8f5;border-radius:14px;padding:4px;margin:0 0 1rem}
+.main-tabs[hidden]{display:none}
+.main-tabs button{min-height:2.7rem;border:none;background:transparent;border-radius:11px;font:inherit;font-weight:800;font-size:.95rem;color:var(--mist);cursor:pointer}
+.main-tabs button.on{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(13,44,91,.15)}
+.main-tabs button:focus-visible{outline:3px solid #2a6fdb;outline-offset:2px}
+.mt-badge{display:inline-block;margin-left:5px;font-size:.7rem;font-weight:800;color:#fff;background:#1565c0;border-radius:999px;padding:2px 7px;vertical-align:2px}
+.mt-badge[hidden]{display:none}

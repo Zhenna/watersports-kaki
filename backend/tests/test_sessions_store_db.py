@@ -245,6 +245,20 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         self.assertEqual((row.payload["missing"], row.urgency), (["plan", "number"], "action"))
         self.assertEqual(worker.plan_alerts(self.db, self.mapping.to_utc(later - timedelta(hours=28))), 0)   # once
 
+    def test_discover_lists_public_groups_without_locking_or_saving(self):
+        from services.sessions import discover
+        pub = self.start_group()
+        later = self.start + timedelta(days=1)
+        priv = self.actions.create(self.db, self.org, {"sport": "kayak", "spot": "pasir-ris-beach-carpark-e",
+                                                       "start": later, "visibility": "invite_only"}, self.now)
+        out = discover.groups(self.db, self.now)
+        codes = [g["code"] for g in out["groups"]]
+        self.assertIn(pub["code"], codes)
+        self.assertNotIn(priv["code"], codes)
+        mine = next(g for g in out["groups"] if g["code"] == pub["code"])
+        self.assertTrue(mine["spot_name"].startswith("Pasir Ris"))
+        self.assertEqual((mine["joined"], mine["started_by"]), (1, "Test O."))
+
     def test_the_clock_queues_are_you_going_and_the_sender_sends_it(self):
         from services.sessions import outbox, worker
         ben_email = self.email(self.ben)

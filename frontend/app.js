@@ -21,7 +21,8 @@ import {
 import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./session-share.js";
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
 import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
-  inAppBrowser, problemText, renderGroupsCard, sgtNowIso, GROUP_SPORTS } from "./groups.js";
+  inAppBrowser, problemText, renderGroupsCard, sgtNowIso, sportWords, GROUP_SPORTS } from "./groups.js";
+import { badgeText, peekWords, renderDiscover, renderPeek } from "./discover.js";
 import { leaveAppWords, openBlockedList, openGroupPage, openGroupPreview, openKakisList, openMyDetails, openOpenToList } from "./group-page.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
@@ -653,6 +654,7 @@ function renderGroups() {
     paintGroups("groups-now", todayIso(), true);
     groups.counts = entry && entry.resp ? countsByDay(entry.resp) : {};
     markGroupChips();
+    paintDiscover();
   } catch { /* groups never break the conditions page */ }
 }
 
@@ -665,7 +667,7 @@ function markGroupChips() {
   } catch { /* never breaks the page */ }
 }
 
-function forgetGroups() { groups.cache.clear(); }
+function forgetGroups() { groups.cache.clear(); disc.at = 0; loadDiscover(); }
 
 async function startGroup(day) {
   track("group_start_opened");
@@ -725,7 +727,12 @@ function openTo() {
 
 // A group's own page, over the conditions page. ?group=CODE (and &t= for an invite-only link) opens it on arrival.
 let groupPage = null;
-function spotNameFor(slug) { const s = (state.spots || []).find((x) => x.slug === slug); return s ? s.name : slug; }
+function spotNameFor(slug) {
+  const s = (state.spots || []).find((x) => x.slug === slug);
+  if (s) return s.name;
+  const g = (disc.groups || []).find((x) => x.spot === slug);          // a group found on Discover, at another spot
+  return g ? g.spot_name : slug;
+}
 function openGroup(code, token = null, joinNow = false) {
   if (!account) return;
   try {
@@ -779,15 +786,90 @@ function openArrival() {
     openGroup(arriving.code, arriving.token, arriving.join);
   } else if (!arrivalAsked) {
     arrivalAsked = true;
-    track("group_preview_opened", { in_app: inAppBrowser() ? inAppBrowser().app : "no" });
-    openGroupPreview({
-      code: arriving.code, sportName: state.activity ? state.activity.name : "Kayak", spotName: spotNameFor,
-      routes: (expeditionSettings() || {}).routes || [], href: location.href, aboutUrl: "https://www.watersportskaki.sg/about.html",
-    }, {
-      api: account.api,
-      onSignIn: () => { track("group_preview_sign_in"); const g = $("signin-google"); if (g) g.click(); },
-    });
+    previewGroup(arriving.code);
   }
+}
+
+// A group's preview, before signing in (from a shared link or from Discover). Sign in comes back to the group.
+function previewGroup(code) {
+  track("group_preview_opened", { in_app: inAppBrowser() ? inAppBrowser().app : "no" });
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("group", code);
+    history.replaceState(null, "", u);
+  } catch { /* fine */ }
+  const g = (disc.groups || []).find((x) => x.code === code);
+  openGroupPreview({
+    code, sportName: g ? sportWords(g.sport).name : state.activity ? state.activity.name : "Kayak",
+    spotName: (slug) => (g && g.spot === slug ? g.spot_name : spotNameFor(slug)),
+    routes: (expeditionSettings() || {}).routes || [], href: location.href, aboutUrl: "https://www.watersportskaki.sg/about.html",
+  }, {
+    api: account.api,
+    onSignIn: () => { track("group_preview_sign_in"); const b = $("signin-google"); if (b) b.click(); },
+  });
+}
+
+// ---------- Discover (Phase 2A) ----------
+// Every public group in the next 7 days, across sports and spots (GET /api/discover, no sign-in). Conditions stays the
+// default tab; Discover sits beside it with a count, and Conditions shows a link to its spot's groups.
+const disc = { status: "idle", groups: [], at: 0, filters: {}, view: "conditions", note: null };
+
+function loadDiscover(force = false) {
+  if (!account || (disc.status === "loading") || (!force && disc.at && Date.now() - disc.at < 60000)) return;
+  disc.status = "loading";
+  account.api("GET", "/api/discover").then((r) => {
+    disc.status = r.ok && r.json ? "ok" : "error";
+    if (r.ok && r.json) disc.groups = r.json.groups || [];
+    disc.at = Date.now();
+  }, () => { disc.status = "error"; }).then(() => paintDiscover());
+}
+
+function paintDiscover() {
+  try {
+    const tabs = $("main-tabs");
+    if (!tabs || !account) return;
+    tabs.hidden = false;
+    const badge = $("mt-badge"), text = badgeText(disc.groups);
+    if (badge) { badge.textContent = text; badge.hidden = !text; }
+    if (disc.view === "discover") {
+      renderDiscover($("discover"), disc, {
+        onOpen: (code) => { track("discover_group_opened"); if (account.signedIn()) openGroup(code); else previewGroup(code); },
+        onStart: () => startFromDiscover(),
+        onFilters: (f) => { disc.filters = f; disc.note = null; track("discover_filtered"); paintDiscover(); },
+      });
+    }
+    renderPeek($("groups-peek"), state.activity && state.spot ? peekWords(disc.groups, state.activity.slug, state.spot.slug, state.spot.name) : null,
+      () => { track("discover_peek_clicked"); disc.filters = { sport: state.activity.slug }; setView("discover"); });
+  } catch { /* Discover never breaks the conditions page */ }
+}
+
+function setView(view) {
+  disc.view = view === "discover" ? "discover" : "conditions";
+  const on = disc.view === "discover";
+  for (const [id, yes] of [["mt-conditions", !on], ["mt-discover", on]]) {
+    const b = $(id);
+    if (b) { b.className = yes ? "on" : ""; b.setAttribute("aria-selected", String(yes)); }
+  }
+  setShown("view-discover", on);
+  setShown("view-conditions", !on);
+  try {
+    const u = new URL(location.href);
+    if (on) u.searchParams.set("view", "discover"); else u.searchParams.delete("view");
+    history.replaceState(null, "", u);
+  } catch { /* fine */ }
+  if (on) { track("discover_opened"); loadDiscover(); }
+  paintDiscover();
+}
+
+function startFromDiscover() {
+  track("discover_start_clicked");
+  if (!account.signedIn()) { const b = $("account-btn"); if (b) b.click(); return; }
+  if (!groupsOn()) {
+    disc.note = "Groups are open for kayaking first. To start one, choose Kayaking in Your activity on the Conditions tab.";
+    paintDiscover();
+    return;
+  }
+  startGroup(null);
 }
 
 // In an app's own browser (Instagram, Facebook, ...) Google sign-in fails: say how to leave it, on the sign-in sheet.
@@ -1283,6 +1365,12 @@ init();
 try {
   account = initAccount();
   warnInAppSignIn();
+  if (account) {
+    $("mt-conditions").addEventListener("click", () => setView("conditions"));
+    $("mt-discover").addEventListener("click", () => setView("discover"));
+    setView(new URLSearchParams(location.search).get("view") === "discover" ? "discover" : "conditions");
+    loadDiscover();
+  }
   if (account) account.onChange((signedIn) => {
     loadRecent().catch(() => {});
     forgetGroups();

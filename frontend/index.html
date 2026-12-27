@@ -39,6 +39,7 @@
 <link rel="modulepreload" href="account.js">
 <link rel="modulepreload" href="groups.js">
 <link rel="modulepreload" href="group-page.js">
+<link rel="modulepreload" href="discover.js">
 <link rel="modulepreload" href="recent.js">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@800;900&family=Caveat:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -58,6 +59,16 @@
     <p class="lede">Know when to go, find people to go with, and discover what to try next.</p>
   </section>
 
+  <div id="main-tabs" class="main-tabs" role="tablist" aria-label="Conditions or Discover" hidden>
+    <button id="mt-conditions" class="on" type="button" role="tab" aria-selected="true" aria-controls="view-conditions">Conditions</button>
+    <button id="mt-discover" type="button" role="tab" aria-selected="false" aria-controls="view-discover">Discover <span id="mt-badge" class="mt-badge" hidden></span></button>
+  </div>
+
+  <div id="view-discover" role="tabpanel" aria-labelledby="mt-discover" hidden>
+    <section id="discover"></section>
+  </div>
+
+  <div id="view-conditions" role="tabpanel" aria-labelledby="mt-conditions">
   <section class="panel" id="activity-panel">
     <div id="activity-summary" class="act-summary" style="display:none" hidden>
       <div class="act-sum-text">
@@ -113,6 +124,7 @@
   </section>
 
   <section id="entry-panel" class="card" hidden></section>
+  <section id="groups-peek" hidden></section>
 
   <h2 id="context" class="section-title">Conditions</h2>
   <div id="tabs" class="tabs" role="tablist">
@@ -147,6 +159,7 @@
     <section id="plan" class="card"></section>
     <section id="groups-plan" class="card" hidden></section>
     <p class="crosslink"><button id="go-now" class="link-btn" type="button">Want the conditions right now? See Right now</button></p>
+  </div>
   </div>
 
   <p class="pilot small"><span id="pilot-text">A pilot for windsurfing.</span> More sports and places are on the way as more people ask for them.

@@ -76,11 +76,13 @@ def session_ids_for_days(db, *, sport: str, spot: str, viewer: str, start_utc: d
                                         start=start_utc, end=start_utc + timedelta(days=days))]
 
 
-def load(db, ids: list[str], viewer: str, now_local: datetime):
+def load(db, ids: list[str], viewer: str, now_local: datetime, *, lock: bool = True):
     """Lock and load these sessions with everyone in them and the viewer, apply the clock, and return
-    (world, {id: session}, {id: snapshot taken before the clock})."""
+    (world, {id: session}, {id: snapshot taken before the clock}). lock=False: read only, for pages that save
+    nothing (the signed-out preview, Discover)."""
     ids = sorted(set(ids))
-    sessions = _rows(db, SESSION_SQL, ids=ids) if ids else []
+    sql = SESSION_SQL if lock else SESSION_SQL.replace(" FOR UPDATE OF s", "")
+    sessions = _rows(db, sql, ids=ids) if ids else []
     ids = [str(r["id"]) for r in sessions]
     members = _rows(db, MEMBERS_SQL, ids=ids) if ids else []
     people_ids = sorted({str(m["user_id"]) for m in members} | {viewer} |

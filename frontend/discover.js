@@ -1,0 +1,201 @@
+// Discover: the public groups anyone can join in the next 7 days, across sports and spots (GET /api/discover).
+// Conditions stays the default tab; Discover sits beside it with a count, and Conditions links to its spot's groups.
+// Tapping a group opens its page (signed in) or its preview (signed out). Everything is set with textContent.
+
+import { dayTitle, rangeText, sportWords, timeText } from "./groups.js";
+
+const CSS = `
+.wsk-dc-intro{margin:0 0 10px;color:#4b5d7c;font-size:.9rem;line-height:1.45}
+.wsk-dc-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.wsk-dc-chip{width:auto;min-height:0;border:1.5px solid #cfdbea;border-radius:999px;padding:5px 12px;font:inherit;font-size:.84rem;font-weight:700;color:#0d2c5b;background:#fff;cursor:pointer}
+.wsk-dc-chip.on{background:#1565c0;border-color:#1565c0;color:#fff}
+.wsk-dc-head{display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 4px}
+.wsk-dc-head h2{margin:0;font-size:1.05rem;color:#0d2c5b}
+.wsk-dc-link{width:auto;min-height:0;flex:none;border:none;background:none;padding:0;font:inherit;font-size:.88rem;font-weight:700;color:#1565c0;cursor:pointer}
+.wsk-dc-day{margin:14px 0 6px;font-size:.74rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#6b7a93}
+.wsk-dc-card{min-height:0;display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #dbe3f0;border-radius:16px;padding:13px 14px;margin:0 0 8px;font:inherit;color:inherit;cursor:pointer}
+.wsk-dc-card:hover{border-color:#9cc0ea}
+.wsk-dc-em{font-size:1.5rem;line-height:1}
+.wsk-dc-tx{display:block;flex:1;min-width:0}
+.wsk-dc-tx b{display:block;color:#0d2c5b;font-size:.98rem}
+.wsk-dc-tx small{display:block;color:#5b6b86;font-size:.82rem;margin-top:2px;line-height:1.35}
+.wsk-dc-tag{display:inline-block;font-size:.68rem;font-weight:800;border-radius:6px;padding:1px 6px;margin:5px 4px 0 0}
+.wsk-dc-tag.lv{background:#e2f4e6;color:#1d6b34}.wsk-dc-tag.ex{background:#fff1d6;color:#7a5200}.wsk-dc-tag.wo{background:#fde8f1;color:#9b2160}
+.wsk-dc-bar{display:block;height:6px;border-radius:9px;background:#e3eaf5;margin-top:8px;overflow:hidden}
+.wsk-dc-bar i{display:block;height:100%;background:#1565c0;border-radius:9px}
+.wsk-dc-empty{background:#fff;border:1px dashed #b9c7de;border-radius:16px;padding:16px;text-align:center;color:#4b5d7c;font-size:.92rem;line-height:1.45}
+.wsk-dc-empty .wsk-dc-link{display:inline-block;margin-top:6px}
+.wsk-dc-peek{min-height:0;display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:#fff;border:1.5px solid #1565c0;border-radius:16px;padding:12px 14px;margin:0 0 14px;font:inherit;color:inherit;cursor:pointer}
+.wsk-dc-peek b{display:block;color:#0d2c5b;font-size:.92rem}
+.wsk-dc-peek small{display:block;color:#5b6b86;font-size:.8rem;margin-top:2px}
+.wsk-dc-peek .see{margin-left:auto;color:#1565c0;font-weight:800;font-size:.86rem;white-space:nowrap}
+`;
+
+function injectCss(doc) {
+  if (!doc.head || doc.getElementById("wsk-dc-css")) return;
+  const s = doc.createElement("style");
+  s.id = "wsk-dc-css";
+  s.textContent = CSS;
+  doc.head.appendChild(s);
+}
+
+// ---------- words (pure) ----------
+/** "Pasir Ris Beach (Carpark E)" -> "Pasir Ris Beach". */
+export function spotLabel(name) { return (name || "").replace(/\s*\(.*\)\s*$/, ""); }
+
+export function isWeekend(iso) { const d = new Date(`${(iso || "").slice(0, 10)}T00:00:00Z`).getUTCDay(); return d === 0 || d === 6; }
+export function beginnerFriendly(g) { return g.kind !== "expedition" && !g.level_required; }
+
+/** The filters' effect. f: {sport: slug|null, beginner: bool, when: "weekend"|"weekday"|null}. */
+export function applyFilters(groups, f = {}) {
+  return (groups || []).filter((g) => (!f.sport || g.sport === f.sport) && (!f.beginner || beginnerFriendly(g))
+    && (!f.when || (f.when === "weekend") === isWeekend(g.start)));
+}
+
+/** [{day: "2027-01-02", title: "Sat 2 Jan", groups: [...]}], soonest first. */
+export function byDay(groups) {
+  const out = [];
+  for (const g of [...(groups || [])].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))) {
+    const day = g.start.slice(0, 10);
+    if (!out.length || out[out.length - 1].day !== day) out.push({ day, title: dayTitle(g.start), groups: [] });
+    out[out.length - 1].groups.push(g);
+  }
+  return out;
+}
+
+/** The sports that have at least one group, for the chips. */
+export function sportsIn(groups) { return [...new Set((groups || []).map((g) => g.sport))]; }
+
+/** One card's words. */
+export function cardWords(g) {
+  const sw = sportWords(g.sport);
+  const where = g.kind === "expedition" && g.route_name ? `${spotLabel(g.spot_name)} \u2192 ${g.route_name}` : spotLabel(g.spot_name);
+  const kind = g.kind === "expedition" ? `${sw.name} expedition` : `${sw.name} \u00b7 recreational`;
+  const tags = [];
+  if (g.women_only) tags.push(["wo", "WOMEN ONLY"]);
+  if (g.kind === "expedition") tags.push(["ex", g.level_name ? `${g.level_name.toUpperCase()} OR ABOVE` : "EXPEDITION"]);
+  else tags.push(["lv", "ALL LEVELS"]);
+  return { emoji: sw.emoji, title: `${rangeText(g.start, g.end)} \u00b7 ${where}`,
+    sub: [kind, g.started_by ? `started by ${g.started_by}` : null].filter(Boolean).join(" \u00b7 "),
+    tags, joined: `${g.joined} of ${g.maximum} joined`, fill: Math.min(1, g.maximum ? g.joined / g.maximum : 0) };
+}
+
+/** The badge on the Discover tab: "4 groups", or nothing. */
+export function badgeText(groups) { const n = (groups || []).length; return n ? `${n} group${n === 1 ? "" : "s"}` : ""; }
+
+/** Conditions' link to its spot's groups: {title, sub} or null when there are none. */
+export function peekWords(groups, sport, spot, spotName) {
+  const here = (groups || []).filter((g) => g.sport === sport && g.spot === spot);
+  if (!here.length) return null;
+  const next = here.slice().sort((a, b) => (a.start < b.start ? -1 : 1))[0];
+  const n = here.length;
+  return { emoji: sportWords(sport).emoji, title: `${n} group${n === 1 ? "" : "s"} at ${spotLabel(spotName || next.spot_name)} this week`,
+    sub: `Next: ${dayTitle(next.start)}, ${timeText(next.start)} \u00b7 ${next.joined} of ${next.maximum} joined` };
+}
+
+// ---------- drawing ----------
+const mk = (doc) => (tag, cls, text) => {
+  const n = doc.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = text;
+  return n;
+};
+function btn(el, cls, text, fn) { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", fn); return b; }
+
+/**
+ * Draws Discover into host. state: {status: "loading"|"ok"|"error", groups, filters}
+ * h: onOpen(code), onStart(), onFilters(filters)
+ */
+export function renderDiscover(host, state, h, { doc = globalThis.document } = {}) {
+  if (!host) return;
+  injectCss(doc);
+  const el = mk(doc);
+  const f = state.filters || {};
+  const all = state.groups || [];
+  const nodes = [];
+  nodes.push(el("p", "wsk-dc-intro", "Groups anyone can join in the next 7 days. Each person rents and pays the operator directly."));
+
+  const set = (patch) => h.onFilters({ ...f, ...patch });
+  const sports = sportsIn(all);
+  if (sports.length > 1) {
+    const row = el("div", "wsk-dc-chips");
+    row.appendChild(btn(el, `wsk-dc-chip${!f.sport ? " on" : ""}`, "All sports", () => set({ sport: null })));
+    for (const s of sports) {
+      const w = sportWords(s);
+      row.appendChild(btn(el, `wsk-dc-chip${f.sport === s ? " on" : ""}`, `${w.emoji} ${w.name}`, () => set({ sport: f.sport === s ? null : s })));
+    }
+    nodes.push(row);
+  }
+  const row2 = el("div", "wsk-dc-chips");
+  row2.appendChild(btn(el, `wsk-dc-chip${f.beginner ? " on" : ""}`, "Beginner-friendly", () => set({ beginner: !f.beginner })));
+  row2.appendChild(btn(el, `wsk-dc-chip${f.when === "weekend" ? " on" : ""}`, "Weekend", () => set({ when: f.when === "weekend" ? null : "weekend" })));
+  row2.appendChild(btn(el, `wsk-dc-chip${f.when === "weekday" ? " on" : ""}`, "Weekday", () => set({ when: f.when === "weekday" ? null : "weekday" })));
+  for (const b of row2.children) b.setAttribute("aria-pressed", String(b.className.includes(" on")));
+  nodes.push(row2);
+
+  if (state.note) nodes.push(el("div", "wsk-dc-empty", state.note));
+  const head = el("div", "wsk-dc-head");
+  head.appendChild(el("h2", null, "Groups you can join"));
+  head.appendChild(btn(el, "wsk-dc-link", "Start a group", () => h.onStart()));
+  nodes.push(head);
+
+  if (state.status === "loading" && !all.length) {
+    nodes.push(el("p", "wsk-dc-intro", "Loading groups\u2026"));
+  } else if (state.status === "error" && !all.length) {
+    nodes.push(el("div", "wsk-dc-empty", "Can't load groups right now. Try again shortly."));
+  } else {
+    const shown = applyFilters(all, f);
+    if (!shown.length) {
+      const e = el("div", "wsk-dc-empty");
+      if (all.length) {
+        e.appendChild(el("span", null, "No groups match these filters."));
+        e.appendChild(el("br"));
+        e.appendChild(btn(el, "wsk-dc-link", "Show all groups", () => h.onFilters({})));
+      } else {
+        e.appendChild(el("span", null, "No groups this week yet. Start one, and people open to it hear about it at 6pm."));
+        e.appendChild(el("br"));
+        e.appendChild(btn(el, "wsk-dc-link", "Start a group", () => h.onStart()));
+      }
+      nodes.push(e);
+    }
+    for (const d of byDay(shown)) {
+      nodes.push(el("p", "wsk-dc-day", d.title));
+      for (const g of d.groups) {
+        const w = cardWords(g);
+        const c = btn(el, "wsk-dc-card", null, () => h.onOpen(g.code));
+        c.setAttribute("aria-label", `${d.title}, ${w.title}. ${w.joined}. Open the group`);
+        c.appendChild(el("span", "wsk-dc-em", w.emoji));
+        const tx = el("span", "wsk-dc-tx");
+        tx.appendChild(el("b", null, w.title));
+        tx.appendChild(el("small", null, w.sub));
+        for (const [cls, t] of w.tags) tx.appendChild(el("span", `wsk-dc-tag ${cls}`, t));
+        const bar = el("span", "wsk-dc-bar");
+        const fill = el("i");
+        fill.style.width = `${Math.round(w.fill * 100)}%`;
+        bar.appendChild(fill);
+        tx.appendChild(bar);
+        tx.appendChild(el("small", null, w.joined));
+        c.appendChild(tx);
+        nodes.push(c);
+      }
+    }
+  }
+  host.replaceChildren(...nodes);
+}
+
+/** Conditions' link to the spot's groups on Discover; hidden when there are none. */
+export function renderPeek(host, words, onSee, { doc = globalThis.document } = {}) {
+  if (!host) return;
+  injectCss(doc);
+  if (!words) { host.replaceChildren(); host.hidden = true; return; }
+  const el = mk(doc);
+  const b = btn(el, "wsk-dc-peek", null, onSee);
+  b.appendChild(el("span", "wsk-dc-em", words.emoji || "\ud83c\udf0a"));
+  const tx = el("span");
+  tx.appendChild(el("b", null, words.title));
+  tx.appendChild(el("small", null, words.sub));
+  b.appendChild(tx);
+  b.appendChild(el("span", "see", "See \u203a"));
+  host.replaceChildren(b);
+  host.hidden = false;
+}
