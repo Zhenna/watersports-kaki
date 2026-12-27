@@ -13,6 +13,9 @@ POST /api/groups/{code}/plan          The day plan {operator_name, meet_at, meet
 GET  /api/groups/{code}/preview       No sign-in: a public group's basics, for a link opened from Instagram or chat
 GET  /api/discover                    No sign-in: every public group in the next 7 days still open to new people
 GET  /api/discover/open-to?sport=     No sign-in: how many are open to the sport at each spot (only from 3)
+GET  /api/ideas, /api/me/ideas        What should we try next? (counts only from 3; /me adds which are yours)
+POST /api/ideas/{slug}/interest       I'd go {on}
+POST /api/ideas/organise, /suggest    Notes to WSK {idea, note}
 POST /api/groups/{code}/{action}      going, out, leave, cancel, check_in, undo_check_in, food {on}, lead, sweep,
                                       check_with_operator, step_down {role}, guide_booked, close, reopen,
                                       remove {member}, reschedule {start}, approve {member}, decline {member},
@@ -49,7 +52,7 @@ from services.accounts import RateLimiter
 from services.profile import GENDERS, birth_year_allowed
 from services.sessions import open_to
 from services.guidance_policy import preview_mode
-from services.sessions import actions, discover, kakis, mapping, safety, store, views
+from services.sessions import actions, discover, ideas, kakis, mapping, safety, store, views
 
 router = APIRouter()
 writes = RateLimiter(limit=30, window=60)        # per person
@@ -134,6 +137,7 @@ class CreateBody(BaseModel):
     level: Optional[str] = None
     check_with_operator: bool = False
     phone: Optional[str] = Field(default=None, max_length=30)
+    idea: Optional[str] = Field(default=None, max_length=60)
 
 
 class JoinBody(BaseModel):
@@ -252,6 +256,73 @@ def discover_open_to(request: Request, sport: str = Query(...)):
         raise HTTPException(status_code=429, detail="Too many requests. Wait a minute and try again.")
     with get_session() as db:
         return discover.open_to_for(db, sport)
+
+
+# ---------- What should we try next? ----------
+@router.get("/ideas")
+def list_ideas(request: Request):
+    """The ideas, with how many would go (only from 3). No sign-in."""
+    if not previews.allow(request.client.host if request.client else "?"):
+        raise HTTPException(status_code=429, detail="Too many requests. Wait a minute and try again.")
+    with get_session() as db:
+        return {"ideas": ideas.listing(db)}
+
+
+@router.get("/me/ideas")
+def my_ideas(user: User = Depends(current_user)):
+    """The same, with which ones you said you'd go to."""
+    with get_session() as db:
+        return {"ideas": ideas.listing(db, str(user.id))}
+
+
+class InterestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool = True
+
+
+@router.post("/ideas/{slug}/interest")
+def idea_interest(slug: str, body: InterestBody, user: User = Depends(current_user)):
+    """I'd go (on), or not any more (off). Never commits anyone."""
+    _limit(user)
+    try:
+        with get_session() as db:
+            out = ideas.set_interest(db, slug, str(user.id), body.on)
+            db.commit()
+            return {"ideas": out}
+    except ideas.IdeaProblem as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+class IdeaNoteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    idea: Optional[str] = Field(default=None, max_length=60)
+    note: Optional[str] = Field(default=None, max_length=1000)
+
+
+@router.post("/ideas/organise")
+def idea_organise(body: IdeaNoteBody, user: User = Depends(current_user)):
+    """I'll organise this, for an idea whose sport has no groups yet: a note to WSK, who replies to set it up."""
+    _limit(user)
+    try:
+        with get_session() as db:
+            ideas.note(db, str(user.id), "organise", body.idea, body.note)
+            db.commit()
+            return {"ok": True}
+    except ideas.IdeaProblem as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.post("/ideas/suggest")
+def idea_suggest(body: IdeaNoteBody, user: User = Depends(current_user)):
+    """Suggest an idea: a note to WSK."""
+    _limit(user)
+    try:
+        with get_session() as db:
+            ideas.note(db, str(user.id), "suggest", None, body.note)
+            db.commit()
+            return {"ok": True}
+    except ideas.IdeaProblem as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
 
 class ReportBody(BaseModel):

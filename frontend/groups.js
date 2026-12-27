@@ -146,6 +146,7 @@ export function createBody(f) {
     visibility: f.visibility, women_only: !!f.womenOnly, check_with_operator: !!f.checkWithOperator,
   };
   if ((f.phone || "").trim()) body.phone = f.phone.trim();
+  if (f.idea) body.idea = f.idea;
   if (f.kind === "expedition") { body.route = f.route; body.level = f.levelTick ? f.routeLevel : null; body.sit_on_top_ok = null; }
   else if (f.sitOnTop === false) { body.sit_on_top_ok = false; body.level = f.level || null; }
   else body.sit_on_top_ok = true;
@@ -506,8 +507,8 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
     sport: ctx.sport.slug, spot: ctx.spot.slug, day: ctx.dayIso.slice(0, 10), start: null,
     kind: ctx.kind === "expedition" && (ctx.routes || []).length ? "expedition" : "recreational",
     route: ctx.route || ((ctx.routes || [])[0] || {}).slug || null, maximum: DEFAULT_MAX, visibility: "public",
-    womenOnly: false, sitOnTop: true, level: null, levelTick: false, checkWithOperator: false,
-    phone: recallPhone(),
+    womenOnly: !!ctx.womenOnly, sitOnTop: true, level: null, levelTick: false, checkWithOperator: false,
+    phone: recallPhone(), idea: ctx.idea || null,
   };
   let error = "", busy = false;
   const already = {};                      // day → lines, or "loading"

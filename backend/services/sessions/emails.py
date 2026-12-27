@@ -185,6 +185,22 @@ def kaki_invite(c: dict) -> dict:
     }
 
 
+def idea_organised(c: dict) -> dict:
+    """To everyone who tapped I'd go on an idea, when someone starts a group from it."""
+    idea = c.get("idea") or "an idea you liked"
+    who = c.get("organiser") or "Someone"
+    return {
+        "subject": f"Someone's organising {idea}: {when(c['start'])}",
+        "lines": [hello(c),
+                  f"You said you'd go to \"{idea}\" on WaterSports Kaki. {who} has started a group: "
+                  f"{span(c['start'], c['end'])} at {c.get('spot_name', 'the spot')}.",
+                  f"{c.get('joined', 1)} of {c.get('maximum', '?')} places are taken. Join to see who's going; you can leave any time."],
+        "button": ("See the group", c["link"]),
+        "after": ["Each person rents and pays the operator directly."],
+        "footer": "You get this because you tapped I'd go on this idea. Tapping it again on Discover stops these.",
+    }
+
+
 def day_plan_needed(c: dict) -> dict:
     """To whoever checks with the operator (or the organiser), 6 hours before "Are you going?"."""
     need = c.get("missing") or ["plan"]
@@ -203,7 +219,7 @@ def day_plan_needed(c: dict) -> dict:
     }
 
 
-KINDS = {"day_plan_needed": day_plan_needed, "kaki_invite": kaki_invite, "are_you_going": are_you_going, "group_formed": group_formed, "didnt_form": didnt_form, "change": change,
+KINDS = {"idea_organised": idea_organised, "day_plan_needed": day_plan_needed, "kaki_invite": kaki_invite, "are_you_going": are_you_going, "group_formed": group_formed, "didnt_form": didnt_form, "change": change,
          "join_request": join_request, "join_approved": join_approved, "open_to_digest": open_to_digest}
 GROUP_FOOTER = ("You get this because you're in a group on WaterSports Kaki. Group emails can't be turned off while "
                 "you're in one: leave the group to stop them.")

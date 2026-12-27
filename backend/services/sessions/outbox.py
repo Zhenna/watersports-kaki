@@ -89,7 +89,7 @@ def decide(kind: str, row: dict, session: dict | None, members: dict, now_utc: d
     elif kind == "join_request":
         if session["stage"] != "open" or not any(m["state"] == "waiting" for m in members.values()):
             return Decision(False, "nobody is waiting any more")
-    elif kind == "kaki_invite":
+    elif kind in ("kaki_invite", "idea_organised"):
         if session["stage"] != "open" or session.get("roster_locked_at"):
             return Decision(False, "closed to new people")
         if me is not None and me["state"] not in ("withdrawn",):
@@ -129,6 +129,8 @@ def context(row: dict, session: dict | None, members: dict, *, app_url: str, ext
             "route_name": route.get("name") if route else None,
             "link": group_link(app_url, session["code"]),
             "going": sum(1 for m in members.values() if m["state"] == "going"),
+            "joined": sum(1 for m in members.values() if m["state"] in ACTIVE),
+            "maximum": session.get("max_size") or session.get("maximum"),
             "organiser": short_name((members.get(str(session["organiser_id"])) or {}).get("display_name")),
             "operator_check": next((short_name(m["display_name"]) for m in members.values()
                                     if m.get("checks_with_operator") and m["state"] in ACTIVE), None),
@@ -141,6 +143,8 @@ def context(row: dict, session: dict | None, members: dict, *, app_url: str, ext
                          if m.get("invited_by") else None}
                         for m in members.values() if m["state"] == "waiting"],
         })
+    if payload.get("idea"):
+        c["idea"] = payload["idea"]
     if payload.get("invited_by"):
         c["inviter"] = short_name((members.get(str(payload["invited_by"])) or {}).get("display_name"))
     c.update(extra or {})

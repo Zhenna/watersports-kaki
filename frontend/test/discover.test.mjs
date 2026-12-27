@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyFilters, badgeText, byDay, cardWords, goodWindows, openToLine, peekWords, renderDiscover, renderPeek, sportsIn, windText } from "../discover.js";
+import { applyFilters, badgeText, byDay, cardWords, goodWindows, ideaCountText, openToLine, trySports, peekWords, renderDiscover, renderPeek, sportsIn, windText } from "../discover.js";
 
 function node(tag) {
   const n = { tag, children: [], attrs: {}, listeners: {}, style: {}, className: "", _t: "", hidden: false };
@@ -140,4 +140,43 @@ test("Good days to go on Discover: the cards, Start a group here, See conditions
   assert.ok(button(host, "I'm open to this"));
   renderDiscover(host, { status: "ok", groups: [], filters: {}, good: { ...good, items: [] } }, h, { doc: d });
   assert.match(host.textContent, /No good windows for Kayaking \u00b7 1 Star in the next few days/);
+});
+
+
+// ---- Try a sport, and What should we try next?
+const IDEAS = [
+  { slug: "efoil-taster", title: "eFoil taster", emoji: "E", sport: "efoil", place: null, when: null, group_size: 4, women_only: false, abroad: null, level_tag: "First-timers welcome", count: 0, mine: false, groups_open: false },
+  { slug: "surf-desaru", title: "Surf trip to Desaru", emoji: "S", sport: "surf", place: null, when: "A weekend", group_size: 4, women_only: true, abroad: "Malaysia", level_tag: null, count: 6, mine: true, groups_open: false },
+  { slug: "paddle-clean-up", title: "Paddle and beach clean-up", emoji: "K", sport: "kayak", place: "Pasir Ris", when: null, group_size: null, women_only: false, abroad: null, level_tag: "All levels", count: 3, mine: false, groups_open: true },
+];
+
+test("Try a sport: only the catalog's sports, with this week's groups; the ideas' counts", () => {
+  const t = trySports([{ slug: "kayak", name: "Kayaking" }, { slug: "rowing", name: "Rowing" }, { slug: "sailing", name: "Sailing" }], GROUPS);
+  assert.deepEqual(t.map((x) => [x.slug, x.groups]), [["kayak", 3], ["sailing", 0]]);
+  assert.equal(t[0].beginners, "Yes, all levels");
+  assert.equal(ideaCountText(IDEAS[0]), "Be one of the first");
+  assert.equal(ideaCountText({ ...IDEAS[0], mine: true }), "You're one of the first");
+  assert.equal(ideaCountText(IDEAS[1]), "6 would go \u00b7 enough for a group");
+  assert.equal(ideaCountText({ count: 3, group_size: 4 }), "3 would go \u00b7 1 more for a group");
+  assert.equal(ideaCountText(IDEAS[2]), "3 would go");
+});
+
+test("the ideas on Discover: I'd go, You'd go, I'll organise this, Suggest an idea", () => {
+  const d = doc(), host = node("section");
+  const calls = [];
+  const h = { onOpen() {}, onStart() {}, onFilters() {}, onTry: (x) => calls.push(["try", x.slug]), onIdeaToggle: (i) => calls.push(["toggle", i.slug]),
+    onIdeaOrganise: (i) => calls.push(["organise", i.slug]), onSuggest: () => calls.push("suggest") };
+  renderDiscover(host, { status: "ok", groups: [], filters: {}, tries: trySports([{ slug: "kayak", name: "Kayaking" }], []), ideas: { status: "ok", items: IDEAS } }, h, { doc: d });
+  const t = host.textContent;
+  assert.match(t, /Try a sportNew to watersports\? Start here\..*KayakingThe easiest start.*BeginnersYes, all levelsBest inLight windGroups this weekNone yetCheck the conditions/);
+  assert.match(t, /You rent from an operator at the spot and pay them directly\./);
+  assert.match(t, /What should we try next\?/);
+  assert.match(t, /eFoil tasterFIRST-TIMERS WELCOMEWhereTo be decidedWhenTo be decidedGroup4 peopleBe one of the firstI'd goI'll organise this/);
+  assert.match(t, /Surf trip to DesaruWOMEN ONLYMALAYSIAWhenA weekendGroup4 people6 would go \u00b7 enough for a group\u2713 You'd go/);
+  assert.match(t, /Paddle and beach clean-upALL LEVELSWherePasir RisWhenTo be decidedGroupTo be decided3 would go/);
+  button(host, "Check the conditions").click();
+  button(host, "\u2713 You'd go").click();
+  find(host, (x) => x.tag === "button" && x.textContent === "I'll organise this")[2].click();
+  button(host, "+ Suggest an idea").click();
+  assert.deepEqual(calls, [["try", "kayak"], ["toggle", "surf-desaru"], ["organise", "paddle-clean-up"], "suggest"]);
 });

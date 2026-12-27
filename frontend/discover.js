@@ -2,7 +2,7 @@
 // Conditions stays the default tab; Discover sits beside it with a count, and Conditions links to its spot's groups.
 // Tapping a group opens its page (signed in) or its preview (signed out). Everything is set with textContent.
 
-import { dayTitle, rangeText, sportWords, timeText } from "./groups.js";
+import { dayTitle, rangeText, sportWords, timeText, ui } from "./groups.js";
 
 const CSS = `
 .wsk-dc-intro{margin:0 0 10px;color:#4b5d7c;font-size:.9rem;line-height:1.45}
@@ -38,6 +38,25 @@ const CSS = `
 .wsk-dc-two button{min-height:0;width:100%;border-radius:11px;padding:9px 6px;font:inherit;font-size:.86rem;font-weight:800;cursor:pointer}
 .wsk-dc-two .p{background:#1565c0;border:1.5px solid #1565c0;color:#fff}
 .wsk-dc-two .s{background:#fff;border:1.5px solid #cfdbea;color:#1565c0}
+.wsk-dc-sport{background:#fff;border:1px solid #dbe3f0;border-radius:16px;overflow:hidden;margin:0 0 8px}
+.wsk-dc-sport .hd{background:#e3f0fd;padding:12px 14px;display:flex;gap:10px;align-items:center}
+.wsk-dc-sport .hd b{display:block;color:#0d2c5b;font-size:1rem}.wsk-dc-sport .hd small{display:block;color:#3c4d6a;font-size:.82rem;line-height:1.35}
+.wsk-dc-facts{padding:8px 14px 12px}
+.wsk-dc-facts div{display:flex;justify-content:space-between;gap:10px;font-size:.85rem;padding:5px 0;border-bottom:1px solid #eef2f8}
+.wsk-dc-facts span{color:#5b6b86}.wsk-dc-facts b{color:#0d2c5b;text-align:right}
+.wsk-dc-wide{display:block;width:100%;min-height:0;margin-top:10px;border-radius:11px;padding:9px;font:inherit;font-size:.88rem;font-weight:800;cursor:pointer;background:#1565c0;border:1.5px solid #1565c0;color:#fff}
+.wsk-dc-idea{background:#fff;border:1px solid #dbe3f0;border-radius:16px;padding:13px 14px;margin:0 0 8px}
+.wsk-dc-idea .hd{display:flex;gap:10px;align-items:flex-start}
+.wsk-dc-idea .hd b{display:block;color:#0d2c5b;font-size:.98rem}
+.wsk-dc-idea dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:8px 0 0;font-size:.85rem}
+.wsk-dc-idea dt{color:#5b6b86}.wsk-dc-idea dd{margin:0;color:#0d2c5b;font-weight:600}.wsk-dc-idea dd.tbd{color:#8a6200}
+.wsk-dc-cnt{display:flex;align-items:center;gap:10px;margin-top:10px}
+.wsk-dc-cnt .n{flex:1;font-size:.85rem;font-weight:700;color:#1565c0}.wsk-dc-cnt .n.m{color:#5b6b86;font-weight:600}
+.wsk-dc-go{width:auto;min-height:0;border-radius:11px;padding:8px 14px;font:inherit;font-size:.86rem;font-weight:800;cursor:pointer;background:#1565c0;border:1.5px solid #1565c0;color:#fff;white-space:nowrap}
+.wsk-dc-go.done{background:#e2f4e6;border-color:#e2f4e6;color:#1d6b34}
+.wsk-dc-org{width:auto;min-height:0;border:none;background:none;padding:6px 0 0;font:inherit;font-size:.84rem;font-weight:700;color:#1565c0;cursor:pointer}
+.wsk-dc-tag.ab{background:#ece6fb;color:#5b3aa6}
+.wsk-dc-sug{display:block;width:100%;min-height:0;border:1.5px dashed #b9c7de;background:transparent;border-radius:14px;padding:12px;font:inherit;font-size:.92rem;font-weight:800;color:#1565c0;cursor:pointer;margin-top:2px}
 .wsk-dc-peek{min-height:0;display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:#fff;border:1.5px solid #1565c0;border-radius:16px;padding:12px 14px;margin:0 0 14px;font:inherit;color:inherit;cursor:pointer}
 .wsk-dc-peek b{display:block;color:#0d2c5b;font-size:.92rem}
 .wsk-dc-peek small{display:block;color:#5b6b86;font-size:.8rem;margin-top:2px}
@@ -170,6 +189,31 @@ export function openToLine(counts, w, sportNoun) {
   return n ? `${n} people are open to ${(sportNoun || "it").toLowerCase()} here on ${kind}s` : null;
 }
 
+// ---------- Try a sport, and What should we try next? (pure) ----------
+// Only what WSK can stand behind without operators: no prices. Sports show when the catalog has them.
+export const TRY = {
+  kayak: { line: "The easiest start. Sit-on-top kayaks are stable, and you paddle from the first minute.", beginners: "Yes, all levels", best: "Light wind" },
+  sailing: { line: "Small boats with a sail. Most operators ask for a basic course first.", beginners: "After a basic course", best: "A steady breeze" },
+  sup: { line: "Stand on a big board and paddle. Best on calm water.", beginners: "Yes, on calm days", best: "Calm, little wind" },
+  windsurf: { line: "A board with a sail. It takes a lesson or two to get going.", beginners: "After a lesson or two", best: "A steady breeze" },
+};
+
+/** The Try a sport cards for the catalog's sports. activities: [{slug, name}] */
+export function trySports(activities, groups) {
+  return (activities || []).filter((a) => TRY[a.slug]).map((a) => {
+    const n = (groups || []).filter((g) => g.sport === a.slug).length;
+    return { slug: a.slug, name: a.name, emoji: sportWords(a.slug).emoji, ...TRY[a.slug], groups: n };
+  });
+}
+
+/** "6 would go · enough for a group", "3 would go · 1 more for a group", "4 would go", or "Be one of the first". */
+export function ideaCountText(i) {
+  if (!i.count) return i.mine ? "You're one of the first" : "Be one of the first";
+  if (!i.group_size) return `${i.count} would go`;
+  const more = i.group_size - i.count;
+  return more > 0 ? `${i.count} would go \u00b7 ${more} more for a group` : `${i.count} would go \u00b7 enough for a group`;
+}
+
 // ---------- drawing ----------
 const mk = (doc) => (tag, cls, text) => {
   const n = doc.createElement(tag);
@@ -258,6 +302,8 @@ export function renderDiscover(host, state, h, { doc = globalThis.document } = {
     }
   }
   if (state.good) goodPart(nodes, el, state.good, h);
+  if (state.tries && state.tries.length) tryPart(nodes, el, state.tries, h);
+  if (state.ideas) ideasPart(nodes, el, state.ideas, h);
   host.replaceChildren(...nodes);
 }
 
@@ -302,6 +348,107 @@ function goodPart(nodes, el, g, h) {
     nodes.push(c);
   }
   nodes.push(el("p", "wsk-dc-intro", "The soonest good windows in the forecast for your sport and level, at most one per spot. Counts of people open to it show from 3, never who."));
+}
+
+function tryPart(nodes, el, tries, h) {
+  const head = el("div", "wsk-dc-head");
+  head.appendChild(el("h2", null, "Try a sport"));
+  nodes.push(head);
+  nodes.push(el("p", "wsk-dc-intro", "New to watersports? Start here."));
+  for (const t of tries) {
+    const c = el("div", "wsk-dc-sport");
+    const hd = el("div", "hd");
+    hd.appendChild(el("span", "wsk-dc-em", t.emoji));
+    const tx = el("span");
+    tx.appendChild(el("b", null, t.name));
+    tx.appendChild(el("small", null, t.line));
+    hd.appendChild(tx);
+    c.appendChild(hd);
+    const facts = el("div", "wsk-dc-facts");
+    for (const [k, v] of [["Beginners", t.beginners], ["Best in", t.best], ["Groups this week", t.groups ? String(t.groups) : "None yet"]]) {
+      const r = el("div");
+      r.appendChild(el("span", null, k));
+      r.appendChild(el("b", null, v));
+      facts.appendChild(r);
+    }
+    facts.appendChild(btn(el, "wsk-dc-wide", t.groups ? `See ${t.groups} group${t.groups === 1 ? "" : "s"}` : "Check the conditions", () => h.onTry(t)));
+    c.appendChild(facts);
+    nodes.push(c);
+  }
+  nodes.push(el("p", "wsk-dc-intro", "You rent from an operator at the spot and pay them directly."));
+}
+
+/** ideas: {status, items, signedIn} */
+function ideasPart(nodes, el, st, h) {
+  const head = el("div", "wsk-dc-head");
+  head.appendChild(el("h2", null, "What should we try next?"));
+  nodes.push(head);
+  nodes.push(el("p", "wsk-dc-intro", "Tap I'd go on anything you'd join. It never commits you: when someone organises it, everyone who tapped it hears."));
+  if (st.status === "loading" && !(st.items || []).length) { nodes.push(el("p", "wsk-dc-intro", "Loading ideas\u2026")); return; }
+  for (const i of st.items || []) {
+    const c = el("div", "wsk-dc-idea");
+    const hd = el("div", "hd");
+    hd.appendChild(el("span", "wsk-dc-em", i.emoji || "\ud83c\udf0a"));
+    const tx = el("span");
+    tx.appendChild(el("b", null, i.title));
+    if (i.women_only) tx.appendChild(el("span", "wsk-dc-tag wo", "WOMEN ONLY"));
+    if (i.abroad) tx.appendChild(el("span", "wsk-dc-tag ab", i.abroad.toUpperCase()));
+    if (i.level_tag) tx.appendChild(el("span", "wsk-dc-tag lv", i.level_tag.toUpperCase()));
+    hd.appendChild(tx);
+    c.appendChild(hd);
+    const dl = el("dl");
+    for (const [k, v] of [["Where", i.place], ["When", i.when], ["Group", i.group_size ? `${i.group_size} people` : null]]) {
+      if (k === "Where" && i.abroad && !v) continue;
+      dl.appendChild(el("dt", null, k));
+      dl.appendChild(el("dd", v ? null : "tbd", v || "To be decided"));
+    }
+    c.appendChild(dl);
+    const cnt = el("div", "wsk-dc-cnt");
+    cnt.appendChild(el("span", i.count ? "n" : "n m", ideaCountText(i)));
+    const go = btn(el, i.mine ? "wsk-dc-go done" : "wsk-dc-go", i.mine ? "\u2713 You'd go" : "I'd go", () => h.onIdeaToggle(i));
+    go.setAttribute("aria-pressed", String(!!i.mine));
+    cnt.appendChild(go);
+    c.appendChild(cnt);
+    c.appendChild(btn(el, "wsk-dc-org", "I'll organise this", () => h.onIdeaOrganise(i)));
+    nodes.push(c);
+  }
+  nodes.push(btn(el, "wsk-dc-sug", "+ Suggest an idea", () => h.onSuggest()));
+  nodes.push(el("p", "wsk-dc-intro", "Counts show from 3 people, never who. Ideas abroad are interest only: WSK doesn't run trips."));
+}
+
+/** A short form in a sheet: a few words, then Send. opts: {title, lead, placeholder, required, sendLabel, done} */
+export function openNoteSheet(opts, send, { doc = globalThis.document } = {}) {
+  let error = "", busy = false, sent = false, words = "";
+  function draw() {
+    const { d, inner, el } = ui.sheet(doc, "wsk-idea-note", opts.title);
+    if (sent) {
+      inner.appendChild(el("div", "wsk-gs-box info", opts.done));
+      inner.appendChild(ui.button(el, "wsk-gs-go", "Done", () => d.close()));
+      ui.show(d);
+      return;
+    }
+    inner.appendChild(el("p", "wsk-gs-note", opts.lead));
+    const t = el("textarea", "wsk-gs-input");
+    t.rows = 4;
+    t.maxLength = 500;
+    t.placeholder = opts.placeholder || "";
+    t.value = words;
+    t.setAttribute("aria-label", opts.title);
+    t.addEventListener("input", () => { words = t.value; });
+    inner.appendChild(t);
+    if (error) inner.appendChild(el("p", "wsk-gs-err", error));
+    inner.appendChild(ui.button(el, "wsk-gs-go", busy ? "Sending\u2026" : opts.sendLabel || "Send", async () => {
+      if (busy) return;
+      if (opts.required && !words.trim()) { error = "Write a few words first."; return draw(); }
+      busy = true; error = ""; draw();
+      const r = await send(words.trim());
+      busy = false;
+      if (r && r.ok) sent = true; else error = (r && r.json && r.json.detail) || "Couldn't send. Try again shortly.";
+      draw();
+    }));
+    ui.show(d);
+  }
+  draw();
 }
 
 /** Conditions' link to the spot's groups on Discover; hidden when there are none. */

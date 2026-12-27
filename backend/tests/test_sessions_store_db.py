@@ -264,6 +264,36 @@ class StoreAgainstTheDatabase(unittest.TestCase):
             for n in (spot["weekend"]["am"], spot["weekday"]["pm"]):
                 self.assertTrue(n == 0 or n >= 3)
 
+    def test_ideas_interest_organise_and_notes(self):
+        from services.sessions import ideas
+        listed = ideas.listing(self.db, self.ben)
+        slugs = [i["slug"] for i in listed]
+        self.assertEqual(slugs[:5], ["efoil-taster", "surf-desaru", "sup-yoga", "paddle-clean-up", "learn-keelboat"])
+        out = ideas.set_interest(self.db, "paddle-clean-up", self.ben, True)
+        self.assertTrue(next(i for i in out if i["slug"] == "paddle-clean-up")["mine"])
+        ideas.set_interest(self.db, "paddle-clean-up", self.ben, True)                       # twice is fine
+        page = self.actions.create(self.db, self.org, {"sport": "kayak", "spot": "pasir-ris-beach-carpark-e",
+                                                       "start": self.start, "idea": "paddle-clean-up"}, self.now)
+        row = self.db.execute(self.text("SELECT kind, payload FROM email_outbox WHERE dedupe_key LIKE 'idea_organised:%' "
+                                        "AND recipient_id = CAST(:u AS uuid)"), {"u": self.ben}).one()
+        self.assertEqual((row.kind, row.payload["idea"]), ("idea_organised", "Paddle and beach clean-up"))
+        self.assertTrue(page["code"])
+        out = ideas.set_interest(self.db, "paddle-clean-up", self.ben, False)
+        self.assertFalse(next(i for i in out if i["slug"] == "paddle-clean-up")["mine"])
+        ideas.note(self.db, self.ben, "organise", "efoil-taster", "I know an instructor")
+        ideas.note(self.db, self.ben, "suggest", None, "Night kayak at Pasir Ris")
+        with self.assertRaises(ideas.IdeaProblem):
+            ideas.note(self.db, self.ben, "suggest", None, "  ")
+
+        class Sender:
+            sent = []
+
+            def send(self, to, name, m, tag, reply_to=None):
+                self.sent.append((to, m["subject"], reply_to))
+        snd = Sender()
+        self.assertGreaterEqual(ideas.email_notes(self.db, sender=snd, to="wsk@x"), 2)
+        self.assertTrue(any("will organise eFoil taster" in sub for _, sub, _ in snd.sent))
+
     def test_the_clock_queues_are_you_going_and_the_sender_sends_it(self):
         from services.sessions import outbox, worker
         ben_email = self.email(self.ben)

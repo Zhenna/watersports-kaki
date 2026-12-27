@@ -22,7 +22,7 @@ import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./sessio
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
 import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
   inAppBrowser, problemText, renderGroupsCard, sgtNowIso, sportWords, GROUP_SPORTS } from "./groups.js";
-import { badgeText, goodWindows, peekWords, renderDiscover, renderPeek } from "./discover.js";
+import { badgeText, goodWindows, openNoteSheet, peekWords, renderDiscover, renderPeek, trySports } from "./discover.js";
 import { leaveAppWords, openBlockedList, openGroupPage, openGroupPreview, openKakisList, openMyDetails, openOpenToList } from "./group-page.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
@@ -669,7 +669,7 @@ function markGroupChips() {
 
 function forgetGroups() { groups.cache.clear(); disc.at = 0; loadDiscover(); }
 
-async function startGroup(day, atSpot = null) {
+async function startGroup(day, atSpot = null, from = {}) {
   track("group_start_opened");
   const det = await account.api("GET", "/api/me/details");
   const ctx = groupsCtx();
@@ -680,7 +680,7 @@ async function startGroup(day, atSpot = null) {
     days: [{ iso: todayIso(), short: "Today", num: Number(todayIso().slice(8, 10)) }, ...state.plan.days], dayIso: day || todayIso(), nowIso: sgtNowIso(),
     routes: here ? ctx.routes : [], levels: state.levels,
     equipment: "kayaks", kind: here && isExpedition() ? "expedition" : "recreational", route: here && isExpedition() ? (currentRoute() || {}).slug : null,
-    gender: det.ok && det.json ? det.json.gender : null,
+    gender: det.ok && det.json ? det.json.gender : null, idea: from.idea || null, womenOnly: !!from.womenOnly,
     alreadyFor: async (d) => {
       const r = await account.api("GET", `/api/groups?${new URLSearchParams({ sport: state.activity.slug, spot: sp.slug, day: d })}`);
       return r.ok && r.json ? (r.json.groups || []).map((c) => groupLine(c, { routes: ctx.routes })) : [];
@@ -815,6 +815,75 @@ function previewGroup(code) {
 // Every public group in the next 7 days, across sports and spots (GET /api/discover, no sign-in). Conditions stays the
 // default tab; Discover sits beside it with a count, and Conditions shows a link to its spot's groups.
 const disc = { status: "idle", groups: [], at: 0, filters: {}, view: "conditions", note: null, good: null };
+const ideasState = { status: "idle", items: [], at: 0, signedIn: null };
+
+// What should we try next? Signed in, it also says which ones you tapped.
+function loadIdeas(force = false) {
+  if (!account) return;
+  const signedIn = account.signedIn();
+  if (ideasState.status === "loading" || (!force && ideasState.signedIn === signedIn && Date.now() - ideasState.at < 120000)) return;
+  ideasState.status = "loading";
+  ideasState.signedIn = signedIn;
+  account.api("GET", signedIn ? "/api/me/ideas" : "/api/ideas").then((r) => {
+    ideasState.status = r.ok && r.json ? "ok" : "error";
+    if (r.ok && r.json) ideasState.items = r.json.ideas || [];
+    ideasState.at = Date.now();
+  }, () => { ideasState.status = "error"; }).then(() => paintDiscover());
+}
+
+function needSignIn() {
+  if (account.signedIn()) return false;
+  const b = $("account-btn");
+  if (b) b.click();
+  return true;
+}
+
+const ideaHandlers = {
+  onTry: (t) => {
+    track("try_sport", { sport: t.slug });
+    if (t.groups) { disc.filters = { sport: t.slug }; paintDiscover(); const tabs = $("main-tabs"); if (tabs) tabs.scrollIntoView({ behavior: "smooth" }); return; }
+    try {
+      const u = new URL(location.href);
+      for (const k of [...u.searchParams.keys()]) u.searchParams.delete(k);
+      u.searchParams.set("activity", t.slug);
+      location.assign(u.toString());
+    } catch { /* fine */ }
+  },
+  onIdeaToggle: async (i) => {
+    track("idea_interest", { idea: i.slug, on: !i.mine });
+    if (needSignIn()) return;
+    const r = await account.api("POST", `/api/ideas/${encodeURIComponent(i.slug)}/interest`, { on: !i.mine });
+    if (r.ok && r.json) ideasState.items = r.json.ideas || ideasState.items;
+    paintDiscover();
+  },
+  onIdeaOrganise: (i) => {
+    track("idea_organise", { idea: i.slug });
+    if (needSignIn()) return;
+    if (i.groups_open) {
+      if (!state.activity || state.activity.slug !== i.sport) {
+        disc.note = `To organise "${i.title}", choose ${sportWords(i.sport).name} in Your activity on the Conditions tab first, then come back here.`;
+        paintDiscover();
+        return;
+      }
+      startGroup(null, spotBySlug(i.spot) || null, { idea: i.slug, womenOnly: i.women_only });
+      return;
+    }
+    openNoteSheet({ title: `Organise: ${i.title}`, required: false, sendLabel: "Send to WSK",
+      lead: "Groups for this aren't in the app yet, so we'll email you to set it up together: where, when and with which operator. Anything to add? (optional)",
+      placeholder: "e.g. I know an instructor; weekends suit me",
+      done: "Thanks! We'll email you soon to plan it. Everyone who tapped I'd go hears when it's on." },
+    (words) => account.api("POST", "/api/ideas/organise", { idea: i.slug, note: words || null }));
+  },
+  onSuggest: () => {
+    track("idea_suggest_opened");
+    if (needSignIn()) return;
+    openNoteSheet({ title: "Suggest an idea", required: true, sendLabel: "Send",
+      lead: "What would you like to try, where, and with whom? We read every suggestion.",
+      placeholder: "e.g. Night kayak at Pasir Ris, on weekends",
+      done: "Thanks! If it fits, it'll appear here for others to tap I'd go." },
+    (words) => account.api("POST", "/api/ideas/suggest", { note: words }));
+  },
+};
 const goodCache = new Map();          // sport|level -> {status, items, counts, at}
 
 // Good days to go: the forecast for each of the sport's spots at Your activity's level (the same request Plan ahead
@@ -883,7 +952,10 @@ function paintDiscover() {
     if (badge) { badge.textContent = text; badge.hidden = !text; }
     if (disc.view === "discover") {
       loadGood();
-      renderDiscover($("discover"), { ...disc, good: goodState() }, {
+      loadIdeas();
+      renderDiscover($("discover"), { ...disc, good: goodState(), tries: trySports(state.activities, disc.groups),
+        ideas: { ...ideasState } }, {
+        ...ideaHandlers,
         onChangeActivity: () => { track("good_day_change"); setView("conditions"); const c = $("activity-change"); if (c && c.getAttribute("aria-expanded") !== "true") c.click(); },
         onGoodStart: (w) => {
           track("good_day_start");

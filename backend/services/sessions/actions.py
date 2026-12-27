@@ -123,6 +123,9 @@ def create(db, viewer: str, body: dict, now: datetime, *, show_private: bool = F
         snap = mapping.snapshot(s)
         _attempt(s, now, viewer, "check_with_operator")
         store.save(db, s, snap, now, actor=viewer)
+    if body.get("idea"):                       # started from "What should we try next?": tell the others who'd go
+        from . import ideas
+        ideas.queue_organised(db, sid, str(body["idea"]), viewer, mapping.to_utc(now))
     page = views.session_page(s, now, viewer)
     page["invite_token"] = s.invite_token
     return page
