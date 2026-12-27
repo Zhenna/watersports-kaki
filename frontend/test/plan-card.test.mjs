@@ -496,3 +496,15 @@ test("the note about where the wind came from is a footnote, and only with model
 test("the narrow layout is unchanged: the cards still stack under 480px", () => {
   assert.match(PLAN_CSS, /@media \(max-width:480px\)\{#plan \.wsk-pc-two\{grid-template-columns:1fr\}\}/);
 });
+
+test("with groups on (tidy): no Create a session, no interest form, and the footnotes sit in Details", () => {
+  const rating = { day: { rated: true, band: "good", label: "Good on average wind", scope: null }, note: "Gusts not included \u00b7 Provisional." };
+  const r = run({ tidy: true, session: null, interest: null, view: { ...VIEW, rating, modelNote: "Wind from MET Norway." } });
+  const all = text(r.host);
+  assert.doesNotMatch(all, /Create a session/);
+  assert.doesNotMatch(all, /Register your interest/);
+  assert.match(all, /Wind only, and a provisional guide, not an official limit\. More in Details\./);
+  assert.doesNotMatch(all, /Tide is predicted by NEA, not measured\./);
+  const details = text(byClass(r.host, "block")[0]);
+  assert.match(details, /^Summary text\.Gusts not included \u00b7 Provisional\.Wind from MET Norway\./);
+});

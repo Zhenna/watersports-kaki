@@ -600,12 +600,15 @@ function renderPlanOnly() {
     view,
     dayLabel: day ? day.label : "",
     invited: state.plan.invite,
-    session: invite ? { open: state.plan.sessionOpen, slot: state.plan.slot, message: invite.message, shareUrl: invite.shareUrl } : null,
-    interest: {
+    // With groups on, Start a group and I'm open to this (in the groups box under this card) replace the old
+    // "Create a session" link and the interest form; the footnotes go into Details.
+    session: invite && !account ? { open: state.plan.sessionOpen, slot: state.plan.slot, message: invite.message, shareUrl: invite.shareUrl } : null,
+    interest: account ? null : {
       href: CONFIG.INTEREST_URL,
       text: "Prefer to be matched with others? Register your interest \u203a",
       hint: formHint(day, ["AM", "PM"]),
     },
+    tidy: !!account,
     focus,
   }, {
     onDay: (i) => { state.plan.dayIdx = i; state.plan.invite = null; resetPlanPanels(); state.plan.focus = `day-${i}`; renderPlan(); },
@@ -1148,7 +1151,7 @@ function renderExpedition() {
     errorText: `Forecast unavailable right now. ${FAIL_CLOSED_NOTE}`,
     sub: planSub(), route, settings, minLevelLabel: min ? min.label : null, spotName: state.spot ? state.spot.name : "",
     days: state.plan.days, dayIdx: state.plan.dayIdx, startH: snapStart(state.startH, settings.start),
-    session: (() => { const inv = expeditionInviteNow(); return inv ? { open: state.plan.sessionOpen, message: inv.message, shareUrl: inv.shareUrl, thundery: inv.thundery } : null; })(),
+    session: account ? null : (() => { const inv = expeditionInviteNow(); return inv ? { open: state.plan.sessionOpen, message: inv.message, shareUrl: inv.shareUrl, thundery: inv.thundery } : null; })(),
   });
   markGroupChips();
 }

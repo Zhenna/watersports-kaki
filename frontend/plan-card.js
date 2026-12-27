@@ -350,10 +350,13 @@ export function renderPlanCard(host, m, h) {
     }
     if (v.rating) {
       if (!v.rating.day.rated) host.appendChild(el("p", "small", `Not rated: ${v.rating.day.notRated}.`));
-      host.appendChild(el("p", "wsk-pc-fn", v.rating.note));
+      if (m.tidy) host.appendChild(el("p", "wsk-pc-fn", "Wind only, and a provisional guide, not an official limit. More in Details."));
+      else host.appendChild(el("p", "wsk-pc-fn", v.rating.note));
     }
-    if (v.modelNote) host.appendChild(el("p", "wsk-pc-fn", v.modelNote));
-    if (v.tidePredicted) host.appendChild(el("p", "wsk-pc-fn", "Tide is predicted by NEA, not measured."));
+    if (!m.tidy) {
+      if (v.modelNote) host.appendChild(el("p", "wsk-pc-fn", v.modelNote));
+      if (v.tidePredicted) host.appendChild(el("p", "wsk-pc-fn", "Tide is predicted by NEA, not measured."));
+    }
     if (v.stale) host.appendChild(el("p", "small", "This forecast is out of date."));
   }
 
@@ -373,11 +376,15 @@ export function renderPlanCard(host, m, h) {
     if (m.session.open) host.appendChild(sessionPanel(m, h));
   }
 
-  if (ok && (v.summary || v.small || v.tideNote)) {
+  if (ok && (v.summary || v.small || v.tideNote || (m.tidy && (v.rating || v.modelNote)))) {
     const d = document.createElement("details");
     d.appendChild(el("summary", null, "Details"));
     const b = el("div", "block");
     if (v.summary) b.appendChild(el("p", null, v.summary));
+    if (m.tidy) {     // the footnotes that used to sit under the rating, in one place
+      if (v.rating && v.rating.note) b.appendChild(el("p", "small", v.rating.note));
+      if (v.modelNote) b.appendChild(el("p", "small", v.modelNote));
+    }
     if (v.small) b.appendChild(el("p", "small", v.small));
     if (v.tideNote) b.appendChild(el("p", "small", v.tideNote));
     b.appendChild(el("p", "small", "Lightning is checked live on the day. See Right now."));
@@ -386,6 +393,7 @@ export function renderPlanCard(host, m, h) {
     host.appendChild(d);
   }
 
+  if (m.interest) {
   const interest = el("p", "wsk-pc-interest");
   const link = el("a", null, m.interest.text);
   link.href = m.interest.href;
@@ -396,6 +404,7 @@ export function renderPlanCard(host, m, h) {
   interest.appendChild(link);
   if (m.interest.hint) interest.appendChild(el("span", null, m.interest.hint));
   host.appendChild(interest);
+  }
 
   if (m.focus && typeof host.querySelector === "function") {
     const target = host.querySelector(`[data-k="${m.focus}"]`);
