@@ -132,6 +132,15 @@ function paintRental() {
   } catch { /* never breaks the page */ }
 }
 
+/** The level a group's spot's rental needs, as its label ("1 Star"), or null: invitations say "1 Star or above". */
+function needsFor(slug) {
+  try {
+    const sp = (state.spots || []).find((x) => x.slug === slug);
+    const min = sp && sp.config && sp.config.rental_min_level;
+    return min ? levelLabelFor(state.levels, min) || null : null;
+  } catch { return null; }
+}
+
 /** The same rule for a group's spot, for anyone joining or starting one (no level known yet). */
 function rentalFor(slug) {
   try {
@@ -703,7 +712,7 @@ async function startGroup(day, atSpot = null, from = {}) {
     days: [{ iso: todayIso(), short: "Today", num: Number(todayIso().slice(8, 10)) }, ...state.plan.days], dayIso: day || todayIso(), nowIso: sgtNowIso(),
     routes: here ? ctx.routes : [], levels: state.levels,
     equipment: "kayaks", kind: here && isExpedition() ? "expedition" : "recreational", route: here && isExpedition() ? (currentRoute() || {}).slug : null,
-    gender: det.ok && det.json ? det.json.gender : null, idea: from.idea || null, womenOnly: !!from.womenOnly, rentalFor,
+    gender: det.ok && det.json ? det.json.gender : null, idea: from.idea || null, womenOnly: !!from.womenOnly, rentalFor, needsFor,
     alreadyFor: async (d) => {
       const r = await account.api("GET", `/api/groups?${new URLSearchParams({ sport: state.activity.slug, spot: sp.slug, day: d })}`);
       return r.ok && r.json ? (r.json.groups || []).map((c) => groupLine(c, { routes: ctx.routes })) : [];
@@ -769,7 +778,7 @@ function openGroup(code, token = null, joinNow = false) {
   track("group_page_opened");
   groupPage = openGroupPage({
     code, token, joinNow, sportName: state.activity ? state.activity.name : "Kayak", spotName: spotNameFor,
-    routes: (expeditionSettings() || {}).routes || [], levels: state.levels, nowIso: sgtNowIso,
+    routes: (expeditionSettings() || {}).routes || [], levels: state.levels, nowIso: sgtNowIso, needsFor,
   }, {
     api: account.api,
     link: (c, t) => groupLink(location.href, c, t),

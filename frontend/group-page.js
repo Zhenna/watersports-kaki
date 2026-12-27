@@ -587,10 +587,10 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       return route ? { name: route.name, level: page.level_name } : null;
     }
     function invitation(link, asks) {
-      return shareText(page, { link, spot: ctx.spotName(page.spot), asks, organiser: page.members && page.members.some((m) => m.you && m.organiser),
+      return shareText(page, { link, spot: ctx.spotName(page.spot), asks, needs: ctx.needsFor ? ctx.needsFor(page.spot) : null, organiser: page.members && page.members.some((m) => m.you && m.organiser),
         route: routeInfo() });
     }
-    const story = (link) => storyButton(el, storyContent(page, { spot: ctx.spotName(page.spot), route: routeInfo() }), link, { doc });
+    const story = (link) => storyButton(el, storyContent(page, { spot: ctx.spotName(page.spot), route: routeInfo(), needs: ctx.needsFor ? ctx.needsFor(page.spot) : null }), link, { doc });
     if (page.invite_token) {
       const link = h.link(page.code, page.invite_token);
       const inv = el("div", "wsk-gs-box");

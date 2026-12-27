@@ -743,8 +743,8 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
     const route = routeOf(ctx.routes, page.route);
     const rinfo = route ? { name: route.name, level: levelName(ctx.levels, route.min_level) } : null;
     const g = { ...page, sport: page.sport || ctx.sport.slug };
-    box.appendChild(shareButtons(el, shareText(g, { link, spot: ctx.spot.name, organiser: true, route: rinfo })));
-    box.appendChild(storyButton(el, storyContent(g, { spot: ctx.spot.name, route: rinfo }), link, { doc }));
+    box.appendChild(shareButtons(el, shareText(g, { link, spot: ctx.spot.name, organiser: true, route: rinfo, needs: ctx.needsFor ? ctx.needsFor(ctx.spot.slug) : null })));
+    box.appendChild(storyButton(el, storyContent(g, { spot: ctx.spot.name, route: rinfo, needs: ctx.needsFor ? ctx.needsFor(ctx.spot.slug) : null }), link, { doc }));
     inner.appendChild(box);
     for (const r of timeline({ start: page.start, kind: page.kind, minimum: page.minimum, nowIso: ctx.nowIso })) {
       const line = el("div", "wsk-gs-line");
@@ -778,13 +778,13 @@ function shortRange(a, b) {
  * spot: a spot name; route: {name, level} for an expedition; organiser: the sharer started it;
  * asks: joining through this link needs the organiser's approval.
  */
-export function shareText(g, { link, spot, route = null, organiser = false, asks = false }) {
+export function shareText(g, { link, spot, route = null, organiser = false, asks = false, needs = null }) {
   const where = (spot || "").replace(/\s*\(.*\)\s*$/, "");
   const opens = addHours(g.start, -24), cutoff = addHours(g.start, -3);
   const sw = sportWords(g.sport || "kayak");
   const what = g.kind === "expedition"
     ? `Expedition${route && route.name ? `: ${route.name}` : ""}${route && route.level ? `, ${route.level} or above` : ""}.`
-    : `${sw.line ? `${sw.line} ` : ""}All levels welcome.`;
+    : `${sw.line ? `${sw.line} ` : ""}${needs ? `${needs} or above (for the rental here).` : "All levels welcome."}`;
   const lines = [
     `${sw.emoji} ${sw.name} kakis wanted! ${dayTitle(g.start)}, ${shortRange(g.start, g.end)}${where ? ` at ${where}` : ""}`,
     "",
@@ -796,7 +796,10 @@ export function shareText(g, { link, spot, route = null, organiser = false, asks
     "How it works:",
     "1. Open the link and sign in with Google",
     `2. Answer one question and tap ${asks ? "Ask to join (the organiser approves)" : "Join"}`,
-    `3. From ${shortWhen(opens)}, confirm "I'm going" by ${shortWhen(cutoff)}. No answer counts as not going.`,
+    "3. Before the day, the organiser picks the operator and shares the meet-up time and place",
+    `4. From ${shortWhen(opens)}, confirm "I'm going" by ${shortWhen(cutoff)}. No answer counts as not going.`,
+    "",
+    "Why sign in rather than DM: you'll see who's going and get the meet-up details in one place, and you stay connected with your kakis, so they can invite you to the next trip after this one ends.",
     "",
     "Each person pays the operator directly. You can leave any time, no penalty.",
   ];
@@ -804,11 +807,11 @@ export function shareText(g, { link, spot, route = null, organiser = false, asks
 }
 
 /** What the Instagram story says (pure, for tests). */
-export function storyContent(g, { spot, route = null }) {
+export function storyContent(g, { spot, route = null, needs = null }) {
   const sw = sportWords(g.sport || "kayak");
   return {
     headline: `${sw.name} kakis wanted!`,
-    chip: `${sw.emoji} ${sw.name} \u00b7 ${g.kind === "expedition" ? (route && route.level ? `${route.level} or above` : "Expedition") : "All levels welcome"}`,
+    chip: `${sw.emoji} ${sw.name} \u00b7 ${g.kind === "expedition" ? (route && route.level ? `${route.level} or above` : "Expedition") : needs ? `${needs} or above` : "All levels welcome"}`,
     day: dayTitle(g.start),
     time: shortRange(g.start, g.end).replace("\u2013", " \u2013 "),
     spot: (spot || "").replace(/\s*\(.*\)\s*$/, ""),
