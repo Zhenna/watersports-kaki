@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 from datetime import date, datetime, timedelta
 
+from . import day_plan
 from .engine import CUTOFF, LEVEL_NAMES, LEVELS, Refused, Session, World, equipment, operator_check
 
 DAYS_AHEAD = 8                  # today (Right now) and the 7 days Plan ahead shows
@@ -242,6 +243,7 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
                              "said": _said(s, m)}
                             for n, m in s.members.items() if m.state == "waiting"]
     base["can_report"] = when <= s.end + timedelta(days=REPORT_DAYS)
+    base.update(day_plan.page_part(s, when, viewer, lambda n: _name(s, n, viewer)))
     base.update({
         "available": True, "member": True, "you": me.state,
         "organiser_line": s.organiser_line(),
@@ -250,6 +252,27 @@ def session_page(s: Session, when: datetime, viewer: str, *, via_link: bool = Fa
         "schedule_version": s.schedule_version,
     })
     return base
+
+
+def preview(s: Session, when: datetime) -> dict:
+    """What anyone sees before signing in, from a shared link: a public group's basics (when, where, how many have
+    joined, who started it) and nothing about who is in it. An invite-only group shows nothing."""
+    if s.visibility != "public":
+        return {"code": s.code, "available": False, "invite_only": True}
+    org = s.world.people.get(s.organiser)
+    return {
+        "code": s.code, "available": True, "preview": True,
+        "status": STATUS_KEYS[s.status(when)],
+        "start": s.start.isoformat(), "end": s.end.isoformat(),
+        "sport": s.sport, "spot": s.spot, "kind": s.kind, "route": s.route,
+        "level_required": s.level_required, "level_name": LEVEL_NAMES.get(s.level_required or "", None),
+        "women_only": s.women_only, "visibility": s.visibility,
+        "joined": len(s.active()), "going": len(s.going()), "minimum": s.minimum, "maximum": s.maximum,
+        "started_by": short_name(org.display if org else ""),
+        "confirm_opens": s.opens.isoformat(), "cutoff": s.cutoff.isoformat(),
+        "open_to_new": s.stage == "open" and s.registration_open and not s.locked_at and len(s.active()) < s.maximum
+        and when < s.cutoff,
+    }
 
 
 def find(world: World, code: str, viewer: str) -> dict:

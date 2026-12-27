@@ -18,13 +18,14 @@ SGT = timezone(timedelta(hours=8))
 EMAIL_KINDS = {"Are you going?": "are_you_going", "Group formed": "group_formed", "Didn't form": "didnt_form",
                "Change to your session": "change", "Sessions you're open to": "open_to_digest",
                "Someone is waiting to join": "join_request", "You're in": "join_approved",
-               "You're invited": "kaki_invite"}
+               "You're invited": "kaki_invite",
+               "Post the day plan": "day_plan_needed"}       # queued by the background job, not the engine
 
 # How urgent each email is. action: needs a reply before a deadline (respond_by). alert: plans changed, go or don't.
 # info: can wait. Email is the only channel for now; these decide push and in-app behaviour after the app's release.
 URGENCY = {"are_you_going": "action", "join_request": "action", "kaki_invite": "action",
            "group_formed": "alert", "didnt_form": "alert", "change": "alert",
-           "join_approved": "info", "open_to_digest": "info"}
+           "join_approved": "info", "open_to_digest": "info", "day_plan_needed": "action"}
 
 
 def why(s) -> str:

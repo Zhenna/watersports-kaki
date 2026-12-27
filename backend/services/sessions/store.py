@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import text
 
-from . import mapping
+from . import day_plan, mapping
 from .engine import random_suffixes
 
 SESSION_SQL = (
@@ -94,6 +94,7 @@ def load(db, ids: list[str], viewer: str, now_local: datetime):
         outbox_keys=[r["dedupe_key"] for r in _rows(db, OUTBOX_SQL, ids=ids)] if ids else [],
         invitations=_rows(db, INVITATIONS_SQL, ids=ids) if ids else [],
         suffixes=random_suffixes())
+    day_plan.load_into(db, by_id)
     before = {sid: mapping.snapshot(s) for sid, s in by_id.items()}
     world.tick(now_local)
     return world, by_id, before

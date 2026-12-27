@@ -145,6 +145,7 @@ export function createBody(f) {
     sport: f.sport, spot: f.spot, start: f.start, kind: f.kind, maximum: f.maximum,
     visibility: f.visibility, women_only: !!f.womenOnly, check_with_operator: !!f.checkWithOperator,
   };
+  if ((f.phone || "").trim()) body.phone = f.phone.trim();
   if (f.kind === "expedition") { body.route = f.route; body.level = f.levelTick ? f.routeLevel : null; body.sit_on_top_ok = null; }
   else if (f.sitOnTop === false) { body.sit_on_top_ok = false; body.level = f.level || null; }
   else body.sit_on_top_ok = true;
@@ -158,6 +159,28 @@ export function startProblem(f) {
   if (f.kind === "expedition" && !f.levelTick) return "Tick the level line to start an expedition.";
   if (f.kind !== "expedition" && f.sitOnTop === false && !f.level) return "Pick your kayak level, or say a sit-on-top is fine.";
   return "";
+}
+
+/** The organiser's number, kept in this browser so the next group's form has it already. */
+export function recallPhone(store = safeStorage()) { try { return (store && store.getItem("wsk-phone")) || ""; } catch { return ""; } }
+export function rememberPhone(v, store = safeStorage()) { try { if (store) store.setItem("wsk-phone", v || ""); } catch { /* fine */ } }
+function safeStorage() { try { return globalThis.localStorage || null; } catch { return null; } }
+
+/** Which app's own browser this is, if any: their sign-in pages can't use Google. {app, os} or null. */
+export function inAppBrowser(ua = (globalThis.navigator && globalThis.navigator.userAgent) || "") {
+  const app = /Instagram/i.test(ua) ? "Instagram" : /Barcelona/.test(ua) ? "Threads"
+    : /FBAN|FBAV|FB_IAB|FB4A|FBIOS/.test(ua) ? "Facebook" : /BytedanceWebview|musical_ly|TikTok/i.test(ua) ? "TikTok"
+      : /LinkedInApp/i.test(ua) ? "LinkedIn" : null;
+  if (!app) return null;
+  return { app, os: /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Android/i.test(ua) ? "android" : "other" };
+}
+
+/** On Android, a link that opens this page in Chrome instead of the app's browser. */
+export function chromeIntent(href) {
+  try {
+    const u = new URL(href);
+    return `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${u.protocol.replace(":", "")};package=com.android.chrome;end`;
+  } catch { return null; }
 }
 
 /** What Join sends (POST /api/groups/{code}/join). */
@@ -238,6 +261,7 @@ dialog.wsk-gs::backdrop{background:rgba(13,44,91,.45)}
 .wsk-gs .wsk-gs-day b{display:block;font-size:1.05rem;color:#0d2c5b}
 .wsk-gs .wsk-gs-day.on{border-color:#1565c0;background:#e3f0fd}
 .wsk-gs select{width:100%;font:inherit;font-size:1rem;padding:9px 10px;border:1.5px solid #c5d3e8;border-radius:12px;background:#fff;color:#0d2c5b}
+.wsk-gs .wsk-gs-input{width:100%;box-sizing:border-box;font:inherit;font-size:1rem;padding:10px 12px;border:1.5px solid #c5d3e8;border-radius:12px;background:#fff;color:#0d2c5b}
 .wsk-gs .wsk-gs-seg{display:inline-flex;background:#e8eef8;border-radius:12px;padding:3px;gap:3px}
 .wsk-gs .wsk-gs-seg button{width:auto;font:inherit;font-size:.92rem;font-weight:600;color:#42557a;background:transparent;border:none;border-radius:9px;padding:7px 14px;cursor:pointer;width:auto}
 .wsk-gs .wsk-gs-seg button.on{background:#fff;color:#0d2c5b;box-shadow:0 1px 3px rgba(13,44,91,.15)}
@@ -483,6 +507,7 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
     kind: ctx.kind === "expedition" && (ctx.routes || []).length ? "expedition" : "recreational",
     route: ctx.route || ((ctx.routes || [])[0] || {}).slug || null, maximum: DEFAULT_MAX, visibility: "public",
     womenOnly: false, sitOnTop: true, level: null, levelTick: false, checkWithOperator: false,
+    phone: recallPhone(),
   };
   let error = "", busy = false;
   const already = {};                      // day → lines, or "loading"
@@ -650,6 +675,16 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
       (v) => { f.checkWithOperator = v; }));
     you.appendChild(youIn);
     box.appendChild(you);
+    box.appendChild(el("span", "wsk-gs-lab", "Your number"));
+    const ph = el("input", "wsk-gs-input");
+    ph.type = "tel";
+    ph.autocomplete = "tel";
+    ph.placeholder = "9123 4567";
+    ph.value = f.phone || "";
+    ph.setAttribute("aria-label", "Your phone number");
+    ph.addEventListener("input", () => { f.phone = ph.value; });
+    box.appendChild(ph);
+    box.appendChild(el("p", "wsk-gs-note", "For anyone who can't find the group on the day. Only people going see it, once the group is confirmed. You can add it later too."));
     inner.appendChild(box);
 
     if (f.kind === "expedition") {
@@ -688,6 +723,7 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
     const r = await h.api("POST", "/api/groups", createBody(f));
     busy = false;
     if (!r.ok || !r.json) { error = problemText(r); return draw(); }
+    if ((f.phone || "").trim()) rememberPhone(f.phone.trim());
     started(r.json);
   }
 
@@ -775,8 +811,9 @@ export function storyContent(g, { spot, route = null }) {
     spot: (spot || "").replace(/\s*\(.*\)\s*$/, ""),
     note: [g.kind === "expedition" && route && route.name ? `${route.name}.` : sw.line, g.women_only ? "Women only." : null,
       "Each person pays the operator directly."].filter(Boolean),
+    later: "More details when the group is confirmed.",
     code: g.code,
-    footer: "Join on WaterSportsKaki.sg",
+    footer: "Tap the link for details and to join",
   };
 }
 
@@ -821,7 +858,7 @@ export async function drawStory(c, { doc = globalThis.document, logoSrc = "logo-
   x.textAlign = "left";
   x.font = "400 34px Inter, sans-serif";
   const noteLines = c.note.flatMap((n) => wrap(x, n, cw - pad * 2));
-  const ch = 630 + noteLines.length * 46;          // chip, day, time, spot, notes, rule, code, padding
+  const ch = 630 + noteLines.length * 46 + (c.later ? 58 : 0);          // chip, day, time, spot, notes, rule, code, padding
   const cy = 610;
   x.save(); x.shadowColor = "rgba(13,44,91,.12)"; x.shadowBlur = 40; x.shadowOffsetY = 14; x.fillStyle = "#fff";
   roundRect(x, cx, cy, cw, ch, 44); x.fill(); x.restore();
@@ -836,6 +873,7 @@ export async function drawStory(c, { doc = globalThis.document, logoSrc = "logo-
   y += 82; x.fillStyle = "#0d2c5b"; x.font = "800 46px Nunito, sans-serif"; x.fillText(`\ud83d\udccd ${c.spot}`, cx + pad, y);
   y += 58; x.fillStyle = "#4b5d7c"; x.font = "400 34px Inter, sans-serif";
   for (const l of noteLines) { x.fillText(l, cx + pad, y); y += 46; }
+  if (c.later) { y += 12; x.fillStyle = "#1565c0"; x.font = "600 34px Inter, sans-serif"; x.fillText(`\u24d8 ${c.later}`, cx + pad, y); y += 46; }
   y += 14; x.fillStyle = "#e3eaf5"; x.fillRect(cx + pad, y, cw - pad * 2, 2);
   y += 56; x.fillStyle = "#4b5d7c"; x.font = "400 30px Inter, sans-serif"; x.fillText("Group code", cx + pad, y);
   y += 56; x.fillStyle = "#0d2c5b"; x.font = "700 44px Menlo, 'DejaVu Sans Mono', monospace"; x.fillText(c.code, cx + pad, y);

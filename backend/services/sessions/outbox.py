@@ -10,7 +10,7 @@ session as it is now, and either sends, or cancels the row with a reason when th
 A failed send is tried again on the next run, up to MAX_ATTEMPTS; the error is kept in last_error.
 
 sender=None is a dry run: each email is logged, nothing is sent and nothing in the database changes.
-The words are in emails.py. The operator is never named.
+The words are in emails.py. WSK never names the operator itself; a day plan carries the name a member typed.
 """
 from __future__ import annotations
 
@@ -38,9 +38,11 @@ DUE_SQL = (
 SESSION_SQL = (
     "SELECT s.id, s.starts_at, s.ends_at, s.stage, s.roster_locked_at, s.kind, s.route_slug, s.schedule_version, s.min_size, s.max_size, "
     "s.organiser_id, a.slug AS sport, a.name AS sport_name, sp.name AS spot_name, sa.config, "
-    "(SELECT code FROM session_codes c WHERE c.session_id = s.id AND c.status = 'current') AS code "
+    "(SELECT code FROM session_codes c WHERE c.session_id = s.id AND c.status = 'current') AS code, "
+    "dp.operator_name, dp.meet_at, dp.meet_time, dp.note AS plan_note, dp.organiser_phone "
     "FROM activity_sessions s JOIN activities a ON a.id = s.activity_id JOIN spots sp ON sp.id = s.spot_id "
     "LEFT JOIN spot_activities sa ON sa.spot_id = s.spot_id AND sa.activity_id = s.activity_id "
+    "LEFT JOIN session_day_plans dp ON dp.session_id = s.id "
     "WHERE s.id = CAST(:id AS uuid)")
 MEMBERS_SQL = (
     "SELECT m.user_id, m.state, m.invited_by, m.checks_with_operator, u.display_name FROM session_members m "
@@ -92,10 +94,22 @@ def decide(kind: str, row: dict, session: dict | None, members: dict, now_utc: d
             return Decision(False, "closed to new people")
         if me is not None and me["state"] not in ("withdrawn",):
             return Decision(False, "already in it, or was")
+    elif kind == "day_plan_needed":
+        if session["stage"] != "open" or state not in ACTIVE:
+            return Decision(False, "not in the group any more, or it stopped")
+        if not still_missing(row, session):
+            return Decision(False, "the plan and number are in now")
     elif kind in ("join_approved", "group_formed"):
         if session["stage"] != "open" or state not in ACTIVE:
             return Decision(False, "not in the group any more, or it stopped")
     return Decision(True)
+
+
+def still_missing(row: dict, session: dict) -> list[str]:
+    """What a "Post the day plan" email asked for that still isn't there."""
+    asked = (row.get("payload") or {}).get("missing") or []
+    have = {"plan": bool(session.get("operator_name")), "number": bool(session.get("organiser_phone"))}
+    return [m for m in asked if not have.get(m)]
 
 
 def context(row: dict, session: dict | None, members: dict, *, app_url: str, extra: dict | None = None) -> dict:
@@ -118,6 +132,10 @@ def context(row: dict, session: dict | None, members: dict, *, app_url: str, ext
             "organiser": short_name((members.get(str(session["organiser_id"])) or {}).get("display_name")),
             "operator_check": next((short_name(m["display_name"]) for m in members.values()
                                     if m.get("checks_with_operator") and m["state"] in ACTIVE), None),
+            "plan": ({"operator": session.get("operator_name"), "meet_at": session.get("meet_at"),
+                      "meet_time": session.get("meet_time"), "note": session.get("plan_note")}
+                     if session.get("operator_name") else None),
+            "missing": still_missing(row, session) if row.get("kind") == "day_plan_needed" else [],
             "waiting": [{"name": short_name(m["display_name"]),
                          "invited_by": short_name((members.get(str(m["invited_by"])) or {}).get("display_name"))
                          if m.get("invited_by") else None}

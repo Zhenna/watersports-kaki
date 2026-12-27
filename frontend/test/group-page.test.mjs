@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countLine, nextLine, openBlockedList, openGroupPage, openKakisList, openMyDetails, openOpenToList, openToLine, totalsLines, whatLine, yearProblem } from "../group-page.js";
+import { countLine, expectSteps, leaveAppWords, nextLine, openBlockedList, openGroupPage, openGroupPreview, openKakisList, openMyDetails, openOpenToList, openToLine, totalsLines, whatLine, yearProblem } from "../group-page.js";
 
 // ---- a small fake page
 function node(tag) {
@@ -413,4 +413,119 @@ test("Account › My kakis: how often and when, and Remove", async () => {
   await tick();
   assert.deepEqual(calls.at(-1), ["DELETE", "/api/me/kakis/k1"]);
   assert.doesNotMatch(doc.getElementById("wsk-kakis").textContent, /Mei/);
+});
+
+
+// ---- the day plan, the number for the day, and the signed-out preview (27 Dec 2026)
+test("the day plan: coming, then posted; the number only once confirmed, with Call and WhatsApp", async () => {
+  const { doc } = page();
+  let pg = memberPage({ day_plan: null, plan_by: "Ann T.", plan_by_organiser: true, can_post_plan: false, contact_later: "Ann T.",
+    actions: { ...memberPage().actions, take_operator: false } });
+  openGroupPage(ctx(), { api: async () => ({ ok: true, json: pg }), link: () => "", onChanged() {} }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Day planComing before the day: which operator, and where and when to meet\. Ann T\. \(organiser\) is checking with the operator\./);
+  assert.match(d.textContent, /Ann T\.'s number shows here once the group is confirmed\./);
+  assert.match(d.textContent, /pay for others\.Ann T\. \(organiser\)Members/);
+  assert.equal(button(d, "Post the day plan"), undefined, "only the organiser or the checker posts it");
+
+  const { doc: doc2 } = page();
+  pg = memberPage({ status: "formed", you: "going", day_plan: { operator: "Bluefin Rentals", meet_at: "Carpark E", meet_time: "09:45", note: "Say WSK", posted_by: "Mei T." },
+    plan_by: "Mei T.", plan_by_organiser: false, contact: { name: "Ann T.", role: "organiser", phone: "+65 9123 4567" } });
+  openGroupPage(ctx(), { api: async () => ({ ok: true, json: pg }), link: () => "", onChanged() {} }, { doc: doc2 });
+  await tick();
+  d = doc2.getElementById("wsk-group-page");
+  assert.match(d.textContent, /OperatorBluefin RentalsMeet atCarpark EMeet time9:45amNoteSay WSKPosted by Mei T\./);
+  assert.match(d.textContent, /Can't find the group\?Ann T\. \(organiser\) \u00b7 \+65 9123 4567/);
+  const links = find(d, (x) => x.tag === "a");
+  assert.deepEqual(links.map((a) => [a.textContent, a.href]), [["Call", "tel:+6591234567"], ["WhatsApp", "https://wa.me/6591234567"]]);
+});
+
+test("posting the day plan sends the form, with the number", async () => {
+  const { doc } = page();
+  const sent = [];
+  let pg = memberPage({ day_plan: null, plan_by: "You", plan_by_organiser: true, can_post_plan: true, phone_role: "organiser", my_phone: null, meet_default: "07:45" });
+  openGroupPage(ctx(), { api: async (m, p, b) => { if (m === "POST") { sent.push([p, b]); return { ok: true, json: { ...pg, day_plan: { operator: b.operator_name, meet_at: b.meet_at, meet_time: b.meet_time, note: null, posted_by: "You" } } }; }
+    return { ok: true, json: pg }; }, link: () => "", onChanged() {} }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /You're checking with the operator\./);
+  assert.match(d.textContent, /Add your number, for anyone who can't find the group on the day\./);
+  button(d, "Post the day plan").click();
+  d = doc.getElementById("wsk-group-page");
+  const inputs = find(d, (x) => x.tag === "input");
+  assert.deepEqual(inputs.map((i) => i.attrs["aria-label"]), ["Operator", "Meet at", "Meet time", "Note (optional)", "Your number"]);
+  assert.deepEqual([inputs[1].value, inputs[2].value], ["Pasir Ris Beach (Carpark E)", "07:45"]);
+  inputs[0].value = "Bluefin Rentals"; inputs[0].fire("input");
+  inputs[4].value = "9123 4567"; inputs[4].fire("input");
+  button(d, "Post plan").click();
+  await tick();
+  assert.deepEqual(sent, [["/api/groups/KAYAK-0109-0800-K7P/plan", { operator_name: "Bluefin Rentals", meet_at: "Pasir Ris Beach (Carpark E)", meet_time: "07:45", note: "", phone: "9123 4567" }]]);
+  assert.match(doc.getElementById("wsk-group-page").textContent, /OperatorBluefin Rentals/);
+});
+
+test("What to expect uses the group's own times; how to leave an app's browser", () => {
+  assert.deepEqual(expectSteps(base()).map((x) => x[0]), ["Now", "Before the day", "Fri 8:00am \u2013 Sat 5:00am", "On the day"]);
+  assert.equal(leaveAppWords(null), null);
+  assert.equal(leaveAppWords({ app: "Instagram", os: "ios" }).steps.length, 2);
+  assert.equal(leaveAppWords({ app: "Instagram", os: "android" }).chrome, true);
+});
+
+const IG_IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 330.0.0.0";
+const IG_ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/125.0 Mobile Safari/537.36 Instagram 330.0.0.0 Android";
+const SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+const preview = (over = {}) => ({ code: "KAYAK-0109-0800-K7P", available: true, preview: true, status: "gathering", start: "2027-01-09T08:00:00", end: "2027-01-09T10:00:00",
+  sport: "kayak", spot: "pasir-ris-beach-carpark-e", kind: "recreational", route: null, level_name: null, women_only: false, visibility: "public",
+  joined: 3, going: 0, minimum: 2, maximum: 5, started_by: "Zhenna L.", confirm_opens: "2027-01-08T08:00:00", cutoff: "2027-01-09T05:00:00", open_to_new: true, ...over });
+const pctx = (ua) => ({ code: "KAYAK-0109-0800-K7P", sportName: "Kayak", spotName: () => "Pasir Ris Beach", routes: [], ua,
+  href: "https://www.watersportskaki.sg/app/?group=KAYAK-0109-0800-K7P", aboutUrl: "https://www.watersportskaki.sg/about.html" });
+
+test("the preview before signing in: the basics, What to expect, and Sign in", async () => {
+  const { doc } = page();
+  let signIns = 0;
+  openGroupPreview(pctx(SAFARI), { api: async (m, p) => { assert.equal(p, "/api/groups/KAYAK-0109-0800-K7P/preview"); return { ok: true, json: preview() }; }, onSignIn: () => { signIns += 1; } }, { doc });
+  await tick();
+  const d = doc.getElementById("wsk-group-page");
+  const t = d.textContent;
+  assert.match(t, /You're invited to a groupSat 9 Jan \u00b7 8:00\u201310:00am/);
+  assert.match(t, /3 of 5 joined \u00b7 goes ahead with 2 going \u00b7 started by Zhenna L\./);
+  assert.match(t, /What to expect1Now \u00b7 Join and answer one question\./);
+  assert.match(t, /3Fri 8:00am \u2013 Sat 5:00am \u00b7 See the plan and tap I'm going\./);
+  assert.match(t, /More details are shared when the group is confirmed, including the organiser's number/);
+  button(d, "Sign in with Google to join").click();
+  assert.equal(signIns, 1);
+  assert.equal(find(d, (x) => x.tag === "a" && x.textContent === "What is WaterSports Kaki?").length, 1);
+});
+
+test("inside Instagram: no Google button, but how to get out (iPhone: two taps; Android: Open in Chrome)", async () => {
+  const { doc } = page();
+  openGroupPreview(pctx(IG_IPHONE), { api: async () => ({ ok: true, json: preview() }), onSignIn() { throw new Error("no"); } }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  assert.equal(button(d, "Sign in with Google to join"), undefined);
+  assert.match(d.textContent, /Open in your browser to joinInstagram's browser can't sign in with Google\. It takes two taps:1Tap \u22ef at the top right\.2Tap Open in external browser/);
+  assert.ok(button(d, "Copy the link instead"));
+
+  const { doc: doc2 } = page();
+  openGroupPreview(pctx(IG_ANDROID), { api: async () => ({ ok: true, json: preview() }), onSignIn() {} }, { doc: doc2 });
+  await tick();
+  d = doc2.getElementById("wsk-group-page");
+  const chrome = find(d, (x) => x.tag === "a" && x.textContent === "Open in Chrome")[0];
+  assert.equal(chrome.href, "intent://www.watersportskaki.sg/app/?group=KAYAK-0109-0800-K7P#Intent;scheme=https;package=com.android.chrome;end");
+});
+
+test("the preview of an invite-only group, or one that's closed, shows no details", async () => {
+  const { doc } = page();
+  openGroupPreview(pctx(SAFARI), { api: async () => ({ ok: true, json: { code: "KAYAK-0109-0800-K7P", available: false, invite_only: true } }), onSignIn() {} }, { doc });
+  await tick();
+  let d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /^You're invited/);
+  assert.match(d.textContent, /This group is invite only\. Sign in to see it/);
+  assert.doesNotMatch(d.textContent, /What to expect/);
+  const { doc: doc2 } = page();
+  openGroupPreview(pctx(SAFARI), { api: async () => ({ ok: true, json: preview({ open_to_new: false }) }), onSignIn() {} }, { doc: doc2 });
+  await tick();
+  d = doc2.getElementById("wsk-group-page");
+  assert.match(d.textContent, /isn't open to new people any more/);
+  assert.equal(button(d, "Sign in with Google to join"), undefined);
 });

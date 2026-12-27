@@ -21,8 +21,8 @@ import {
 import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./session-share.js";
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
 import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
-  problemText, renderGroupsCard, sgtNowIso, GROUP_SPORTS } from "./groups.js";
-import { openBlockedList, openGroupPage, openKakisList, openMyDetails, openOpenToList } from "./group-page.js";
+  inAppBrowser, problemText, renderGroupsCard, sgtNowIso, GROUP_SPORTS } from "./groups.js";
+import { leaveAppWords, openBlockedList, openGroupPage, openGroupPreview, openKakisList, openMyDetails, openOpenToList } from "./group-page.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
 
 const $ = (id) => document.getElementById(id);
@@ -761,7 +761,8 @@ function openGroup(code, token = null, joinNow = false) {
   });
 }
 
-// Arriving with ?group=CODE: open it once signed in; ask to sign in if not.
+// Arriving with ?group=CODE: open it once signed in; before that, the group's preview (no sign-in needed), which
+// signs in from its own button, or explains how to leave Instagram's browser first.
 const arriving = (() => {
   try {
     const q = new URLSearchParams(location.search);
@@ -778,9 +779,27 @@ function openArrival() {
     openGroup(arriving.code, arriving.token, arriving.join);
   } else if (!arrivalAsked) {
     arrivalAsked = true;
-    const b = $("account-btn");
-    if (b) b.click();
+    track("group_preview_opened", { in_app: inAppBrowser() ? inAppBrowser().app : "no" });
+    openGroupPreview({
+      code: arriving.code, sportName: state.activity ? state.activity.name : "Kayak", spotName: spotNameFor,
+      routes: (expeditionSettings() || {}).routes || [], href: location.href, aboutUrl: "https://www.watersportskaki.sg/about.html",
+    }, {
+      api: account.api,
+      onSignIn: () => { track("group_preview_sign_in"); const g = $("signin-google"); if (g) g.click(); },
+    });
   }
+}
+
+// In an app's own browser (Instagram, Facebook, ...) Google sign-in fails: say how to leave it, on the sign-in sheet.
+function warnInAppSignIn() {
+  const words = leaveAppWords(inAppBrowser());
+  const g = $("signin-google");
+  if (!words || !g || $("signin-inapp")) return;
+  const p = document.createElement("p");
+  p.id = "signin-inapp";
+  p.className = "small form-error";
+  p.textContent = `${words.lead.replace(" It takes two taps:", "")} ${words.chrome ? "Tap \u22ee at the top right, then Open in Chrome." : words.steps.join(" ")}`;
+  g.parentNode.insertBefore(p, g);
 }
 
 // ---------- expedition ----------
@@ -1263,6 +1282,7 @@ init();
 // Sign-in (Phase 2). Shows nothing unless accounts are on (account.js accountsOn); a failure never affects conditions.
 try {
   account = initAccount();
+  warnInAppSignIn();
   if (account) account.onChange((signedIn) => {
     loadRecent().catch(() => {});
     forgetGroups();

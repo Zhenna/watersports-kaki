@@ -9,6 +9,8 @@ GET /api/groups/find/{code}
 
 POST /api/groups                      Start a group (returns its page, with the invite link's token)
 POST /api/groups/{code}/join          Join: {sit_on_top_ok, level, t}
+POST /api/groups/{code}/plan          The day plan {operator_name, meet_at, meet_time, note} and/or {phone}
+GET  /api/groups/{code}/preview       No sign-in: a public group's basics, for a link opened from Instagram or chat
 POST /api/groups/{code}/{action}      going, out, leave, cancel, check_in, undo_check_in, food {on}, lead, sweep,
                                       check_with_operator, step_down {role}, guide_booked, close, reopen,
                                       remove {member}, reschedule {start}, approve {member}, decline {member},
@@ -35,7 +37,7 @@ from datetime import date, datetime, timedelta
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.deps import current_user
@@ -51,6 +53,7 @@ router = APIRouter()
 writes = RateLimiter(limit=30, window=60)        # per person
 CODE_RE = re.compile(r"^[A-Z]{2,12}-\d{4}-\d{4}-[2-9A-HJKMNP-Z]{3}$")
 SLUG_RE = re.compile(r"^[a-z0-9-]{1,60}$")
+NOBODY = "00000000-0000-0000-0000-000000000000"   # a preview is looked at by no one in particular
 
 
 def now_local() -> datetime:
@@ -128,6 +131,7 @@ class CreateBody(BaseModel):
     sit_on_top_ok: Optional[bool] = True
     level: Optional[str] = None
     check_with_operator: bool = False
+    phone: Optional[str] = Field(default=None, max_length=30)
 
 
 class JoinBody(BaseModel):
@@ -187,6 +191,40 @@ def join_group(code: str, body: JoinBody, user: User = Depends(current_user)):
     _limit(user)
     code, now, viewer = _code(code), now_local(), str(user.id)
     return _run(lambda db: actions.join(db, code, viewer, body.model_dump(), now))
+
+
+class PlanBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operator_name: Optional[str] = Field(default=None, max_length=200)
+    meet_at: Optional[str] = Field(default=None, max_length=300)
+    meet_time: Optional[str] = Field(default=None, max_length=10)
+    note: Optional[str] = Field(default=None, max_length=500)
+    phone: Optional[str] = Field(default=None, max_length=30)
+
+
+@router.post("/groups/{code}/plan")
+def post_day_plan(code: str, body: PlanBody, user: User = Depends(current_user)):
+    _limit(user)
+    code, now, viewer = _code(code), now_local(), str(user.id)
+    return _run(lambda db: actions.post_plan(db, code, viewer, body.model_dump(exclude_unset=True), now))
+
+
+previews = RateLimiter(limit=60, window=60)      # per address: no sign-in here
+
+
+@router.get("/groups/{code}/preview")
+def group_preview(code: str, request: Request):
+    """What a shared link shows before signing in. Reads only: nothing is saved."""
+    if not previews.allow(request.client.host if request.client else "?"):
+        raise HTTPException(status_code=429, detail="Too many requests. Wait a minute and try again.")
+    code, now = _code(code), now_local()
+    with get_session() as db:
+        ids = store.session_ids_by_code(db, code)
+        if not ids:
+            raise HTTPException(status_code=404, detail="Not found")
+        world, by_id, _ = store.load(db, ids, NOBODY, now)
+        db.rollback()                             # the clock is applied for the answer, not saved
+        return views.preview(by_id[ids[0]], now)
 
 
 class ReportBody(BaseModel):

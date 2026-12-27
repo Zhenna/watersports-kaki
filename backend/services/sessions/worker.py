@@ -4,6 +4,8 @@ Every minute:
   1. The clock. Every open session starting within the next day is loaded, which applies its clock (the 24-hour
      "Are you going?", the 3-hour cut-off, the start, the end), and saved. That is the same code a page load runs,
      so the rules happen on time even when nobody opens the group.
+  1b. Day plans: a group 6 hours before its "Are you going?" with no day plan yet, or no organiser's number, gets an
+     alert to whoever checks with the operator (or the organiser) and the organiser. Once per schedule.
   2. Emails. The due rows in email_outbox are sent through Resend (outbox.py). Without RESEND_API_KEY nothing is sent:
      rows wait in the queue, and action rows lapse at their deadline.
   2b. Reports: each new report is emailed to WSK_REPORTS_TO, Reply-To the reporter (safety.py).
@@ -25,7 +27,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import text
 
-from . import open_to, outbox, store
+from . import day_plan, open_to, outbox, store
 from .mapping import SGT, to_local, to_utc
 
 log = logging.getLogger("wsk.groups.worker")
@@ -69,6 +71,34 @@ def run_clock(db, now_utc: datetime) -> int:
         store.save_all(db, by_id, before, now_local)
         db.commit()
     return len(rows)
+
+
+# ---------- 1b. day plan alerts ----------
+PLAN_DUE_SQL = ("SELECT id, organiser_id FROM activity_sessions WHERE stage = 'open' AND starts_at > :opens_now "
+                "AND starts_at <= :alert_now ORDER BY starts_at, id")
+
+
+def plan_alerts(db, now_utc: datetime) -> int:
+    """Queue "Post the day plan" for groups whose "Are you going?" is less than 6 hours away and still lack the plan
+    or the organiser's number. Returns how many emails were queued."""
+    opens = timedelta(hours=24)
+    rows = db.execute(text(PLAN_DUE_SQL), {"opens_now": now_utc + opens,
+                                           "alert_now": now_utc + opens + day_plan.ALERT_BEFORE_OPENS}).all()
+    now_local, queued = to_local(now_utc), 0
+    for sid, organiser in rows:
+        _, by_id, before = store.load(db, [str(sid)], str(organiser or NOBODY), now_local)
+        store.save_all(db, by_id, before, now_local)
+        s = by_id[str(sid)]
+        for person, what in sorted(day_plan.missing(s, s.day_plan).items()):
+            r = db.execute(text(
+                "INSERT INTO email_outbox (kind, recipient_id, session_id, dedupe_key, payload, send_after, urgency, "
+                "respond_by) VALUES ('day_plan_needed', CAST(:u AS uuid), CAST(:s AS uuid), :key, CAST(:payload AS jsonb), "
+                ":now, 'action', :by) ON CONFLICT (dedupe_key) DO NOTHING"),
+                {"u": person, "s": str(sid), "key": f"day_plan_needed:{sid}:{s.schedule_version}:{person}",
+                 "payload": json.dumps({"code": s.code, "missing": what}), "now": now_utc, "by": to_utc(s.opens)})
+            queued += r.rowcount or 0
+        db.commit()
+    return queued
 
 
 # ---------- 3. the digest ----------
@@ -149,7 +179,7 @@ class GroupsWorker:
         """One pass: the clock, the digest if it's due, then the emails. Each step's failure is logged, never raised."""
         now = self.clock()
         out = {}
-        for name, step in (("clock", self._clock), ("digest", self._digest), ("reports", self._reports),
+        for name, step in (("clock", self._clock), ("plans", self._plans), ("digest", self._digest), ("reports", self._reports),
                            ("emails", self._emails)):
             try:
                 out[name] = step(now)
@@ -161,6 +191,10 @@ class GroupsWorker:
     def _clock(self, now):
         with self.get_session() as db:
             return run_clock(db, now)
+
+    def _plans(self, now):
+        with self.get_session() as db:
+            return plan_alerts(db, now)
 
     def _digest(self, now):
         local = now.astimezone(SGT)

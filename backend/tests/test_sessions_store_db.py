@@ -200,6 +200,51 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         self.db.execute(self.text("UPDATE users SET email = :e WHERE id = :u"), {"e": addr, "u": uid})
         return addr
 
+    def test_the_day_plan_the_number_and_the_preview(self):
+        from services.sessions import outbox, worker
+        page = self.start_group(phone="9123 4567")
+        code = page["code"]
+        self.assertEqual(page["day_plan"], None)
+        self.assertTrue(page["can_post_plan"])
+        self.assertEqual(page["my_phone"], "+65 9123 4567")
+        self.assertEqual(page["plan_by"], "You")
+        self.assertTrue(page["plan_by_organiser"])
+        # a member can't post it until they check with the operator
+        self.actions.join(self.db, code, self.ben, {"sit_on_top_ok": True}, self.now)
+        with self.assertRaises(self.actions.Refusal):
+            self.actions.post_plan(self.db, code, self.ben, {"operator_name": "X", "meet_at": "Y", "meet_time": "07:45"}, self.now)
+        self.actions.act(self.db, code, self.ben, "check_with_operator", {}, self.now)
+        p = self.actions.post_plan(self.db, code, self.ben, {"operator_name": "Test Rentals", "meet_at": "Carpark E",
+                                                            "meet_time": "07:45", "note": "Say WSK"}, self.now)
+        self.assertEqual(p["day_plan"], {"operator": "Test Rentals", "meet_at": "Carpark E", "meet_time": "07:45",
+                                         "note": "Say WSK", "posted_by": "You"})
+        self.assertEqual(p["contact_later"], "Test O.")                 # not confirmed yet: no number
+        self.assertNotIn("contact", p)
+        # confirmed: going members see the organiser's number
+        t = self.start - timedelta(hours=20)
+        self.actions.act(self.db, code, self.org, "going", {}, t)
+        p = self.actions.act(self.db, code, self.ben, "going", {}, t)
+        self.assertEqual(p["status"], "formed")
+        self.assertEqual(p["contact"], {"name": "Test O.", "role": "organiser", "phone": "+65 9123 4567"})
+        # the preview: no sign-in, no members, no plan, no number
+        ids = self.store.session_ids_by_code(self.db, code)
+        _, by_id, _ = self.store.load(self.db, ids, "00000000-0000-0000-0000-000000000000", t)
+        pv = self.views.preview(by_id[ids[0]], t)
+        self.assertEqual((pv["available"], pv["started_by"], pv["joined"]), (True, "Test O.", 2))
+        for k in ("members", "day_plan", "contact", "totals"):
+            self.assertNotIn(k, pv)
+        # the alert: a second group with no plan and no number, 5 hours before its "Are you going?"
+        later = self.start + timedelta(days=1)
+        other = self.actions.create(self.db, self.org, {"sport": "kayak", "spot": "pasir-ris-beach-carpark-e",
+                                                        "start": later}, self.now)
+        n = worker.plan_alerts(self.db, self.mapping.to_utc(later - timedelta(hours=29)))
+        self.assertGreaterEqual(n, 1)
+        row = self.db.execute(self.text(
+            "SELECT o.kind, o.payload, o.urgency FROM email_outbox o JOIN session_codes c ON c.session_id = o.session_id "
+            "WHERE c.code = :c AND o.kind = 'day_plan_needed'"), {"c": other["code"]}).one()
+        self.assertEqual((row.payload["missing"], row.urgency), (["plan", "number"], "action"))
+        self.assertEqual(worker.plan_alerts(self.db, self.mapping.to_utc(later - timedelta(hours=28))), 0)   # once
+
     def test_the_clock_queues_are_you_going_and_the_sender_sends_it(self):
         from services.sessions import outbox, worker
         ben_email = self.email(self.ben)

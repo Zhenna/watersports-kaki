@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import text
 
-from . import mapping, store, views
+from . import day_plan, mapping, store, views
 from .engine import H, LEVELS
 
 GROUP_SPORTS = ("kayak",)            # the pilot; other public sports switch on with their own settings
@@ -93,6 +93,10 @@ def create(db, viewer: str, body: dict, now: datetime, *, show_private: bool = F
     visibility = body.get("visibility", "public")
     if visibility not in ("public", "invite_only"):
         raise Refusal("Pick Public or Invite only.")
+    try:
+        phone = day_plan.normalise_phone(body.get("phone"))
+    except day_plan.PlanProblem as e:
+        raise Refusal(str(e))
 
     world, by_id, before = store.load(db, _viewer_ids(db, viewer), viewer, now)
     store.save_all(db, by_id, before, now)
@@ -111,6 +115,10 @@ def create(db, viewer: str, body: dict, now: datetime, *, show_private: bool = F
     sid = store.insert_new(db, s, activity_id=str(row["activity_id"]), spot_id=str(row["spot_id"]),
                            operator_id=str(rule["operator_id"]) if rule else None, created_by=viewer,
                            invite_token=secrets.token_urlsafe(24), rules_snapshot=rules_snapshot, now_local=now)
+    s.day_plan = None
+    if phone:
+        day_plan.set_organiser_phone(db, sid, phone, mapping.to_utc(now))
+        s.day_plan = {"organiser_phone": phone}
     if body.get("check_with_operator"):
         snap = mapping.snapshot(s)
         _attempt(s, now, viewer, "check_with_operator")
@@ -160,6 +168,18 @@ def join(db, code: str, viewer: str, body: dict, now: datetime) -> dict:
     _attempt(s, now, viewer, "join", **kw)
     store.save(db, s, before[s.id], now, actor=viewer)
     return views.session_page(s, now, viewer, via_link=route == "link", via=via)
+
+
+def post_plan(db, code: str, viewer: str, body: dict, now: datetime) -> dict:
+    """Post or change the day plan, and/or the poster's number. body: operator_name, meet_at, meet_time, note, phone
+    (only the keys sent are changed)."""
+    world, by_id, before, s = _load_for(db, code, viewer, now)
+    store.save_all(db, by_id, before, now)                    # the clock, whatever happens next
+    try:
+        day_plan.post(db, s, now, viewer, body, mapping.to_utc(now))
+    except day_plan.PlanProblem as e:
+        raise Refusal(str(e))
+    return views.session_page(s, now, viewer)
 
 
 def link_route(s, token):

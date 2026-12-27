@@ -376,10 +376,25 @@ test("the headline follows the sport, in WhatsApp and on the story", async () =>
   assert.match(t, /so nobody goes alone\. All levels welcome\./);
   const k = storyContent({ ...g, sport: "kayak", code: "KAYAK-0102-1000-NBV" }, { spot: "Pasir Ris Beach (Carpark E)" });
   assert.deepEqual(k, { headline: "Kayak kakis wanted!", chip: "\ud83d\udef6 Kayak \u00b7 All levels welcome", day: "Sat 2 Jan", time: "10am \u2013 12pm",
-    spot: "Pasir Ris Beach", note: ["Recreational sit-on-top kayaks.", "Each person pays the operator directly."], code: "KAYAK-0102-1000-NBV",
-    footer: "Join on WaterSportsKaki.sg" });
+    spot: "Pasir Ris Beach", note: ["Recreational sit-on-top kayaks.", "Each person pays the operator directly."], later: "More details when the group is confirmed.", code: "KAYAK-0102-1000-NBV",
+    footer: "Tap the link for details and to join" });
   const ex = storyContent({ ...g, sport: "kayak", kind: "expedition", women_only: true }, { spot: "Pasir Ris", route: { name: "Pulau Ubin via Pulau Ketam", level: "2 Star" } });
   assert.equal(ex.chip, "\ud83d\udef6 Kayak \u00b7 2 Star or above");
   assert.deepEqual(ex.note, ["Pulau Ubin via Pulau Ketam.", "Women only.", "Each person pays the operator directly."]);
   assert.equal(storyContent({ ...g, sport: "windsurf" }, { spot: "x" }).headline, "Windsurf kakis wanted!");
+});
+
+
+test("which app's browser this is, and the Chrome link for Android", async () => {
+  const { inAppBrowser, chromeIntent, createBody, recallPhone, rememberPhone } = await import("../groups.js");
+  assert.deepEqual(inAppBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Mobile/15E148 Instagram 330.0"), { app: "Instagram", os: "ios" });
+  assert.deepEqual(inAppBrowser("Mozilla/5.0 (Linux; Android 14) [FB_IAB/FB4A;FBAV/450.0;]"), { app: "Facebook", os: "android" });
+  assert.equal(inAppBrowser("Mozilla/5.0 (iPhone) Version/17.5 Mobile/15E148 Safari/604.1"), null);
+  assert.equal(chromeIntent("https://www.watersportskaki.sg/app/?group=X"), "intent://www.watersportskaki.sg/app/?group=X#Intent;scheme=https;package=com.android.chrome;end");
+  const f = { sport: "kayak", spot: "s", start: "2027-01-09T08:00:00", kind: "recreational", maximum: 5, visibility: "public", sitOnTop: true };
+  assert.equal(createBody(f).phone, undefined);
+  assert.equal(createBody({ ...f, phone: " 9123 4567 " }).phone, "9123 4567");
+  const store = { v: {}, getItem(k) { return this.v[k] ?? null; }, setItem(k, v) { this.v[k] = v; } };
+  rememberPhone("+65 9123 4567", store);
+  assert.equal(recallPhone(store), "+65 9123 4567");
 });

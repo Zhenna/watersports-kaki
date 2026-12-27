@@ -4,7 +4,8 @@ Pure: everything comes in as a context dict built by services/sessions/outbox.py
 previewed without a database (scripts/email_previews.py). Times are Singapore time without a zone.
 
 Kinds (mapping.EMAIL_KINDS): are_you_going, group_formed, didnt_form, change, join_request, join_approved,
-open_to_digest. The operator is never named: "the operator".
+open_to_digest, day_plan_needed. WSK never names the operator itself ("the operator"); the day plan carries the name a
+member typed.
 """
 from __future__ import annotations
 
@@ -53,13 +54,27 @@ def hello(c: dict) -> str:
     return f"Hi {c['first_name']}," if c.get("first_name") else "Hi,"
 
 
+def plan_line(c: dict) -> str | None:
+    """The day plan in one line: "Day plan: Bluefin Rentals. Meet at Carpark E, 9:45am. Say you're with WSK."."""
+    p = c.get("plan")
+    if not p or not p.get("operator"):
+        return None
+    meet = f" Meet at {p['meet_at']}" if p.get("meet_at") else ""
+    if p.get("meet_time"):
+        meet += f"{',' if meet else ' Meet at'} {clock(p['meet_time'])}"
+    note = f" {p['note'].rstrip('.')}." if p.get("note") else ""
+    return f"Day plan: {p['operator']}.{meet + '.' if meet else ''}{note}"
+
+
 # ---------- the kinds ----------
 def are_you_going(c: dict) -> dict:
+    plan = plan_line(c)
     return {
         "subject": f"Are you going? {c.get('sport_name', 'Kayak')}, {when(c['start'])}",
         "lines": [
             hello(c),
             f"Your {what(c)} is on {span(c['start'], c['end'])} ({c['code']}).",
+            *([plan] if plan else []),
             "Check the conditions for the day, then tell the group whether you're going.",
             f"Answer by {when(c['cutoff'])}. No answer counts as not going.",
         ],
@@ -72,8 +87,12 @@ def group_formed(c: dict) -> dict:
     lines = [hello(c),
              f"Your {what(c)} is on: {span(c['start'], c['end'])} ({c['code']}). {c['going']} people are going.",
              f"Each person pays the operator directly. Please don't pay for others."]
-    if c.get("operator_check"):
+    plan = plan_line(c)
+    if plan:
+        lines.append(plan)
+    elif c.get("operator_check"):
         lines.append(f"{c['operator_check']} checks with the operator before the day.")
+    lines.append("If you can't find the group on the day, the organiser's number is on the group's page.")
     return {
         "subject": f"Your group is on: {when(c['start'])}",
         "lines": lines,
@@ -166,7 +185,25 @@ def kaki_invite(c: dict) -> dict:
     }
 
 
-KINDS = {"kaki_invite": kaki_invite, "are_you_going": are_you_going, "group_formed": group_formed, "didnt_form": didnt_form, "change": change,
+def day_plan_needed(c: dict) -> dict:
+    """To whoever checks with the operator (or the organiser), 6 hours before "Are you going?"."""
+    need = c.get("missing") or ["plan"]
+    lines = [hello(c), f"Your {what(c)} on {span(c['start'], c['end'])} ({c['code']}) asks everyone "
+                       f"\"Are you going?\" at {when(c['opens'])}. People decide with the day plan."]
+    if "plan" in need:
+        lines.append("The day plan isn't posted yet: which operator, and where and when to meet.")
+    if "number" in need:
+        lines.append("Your number isn't added yet. Only people going see it, once the group is confirmed, "
+                     "in case someone can't find the group on the day.")
+    return {
+        "subject": f"Post the day plan: {c.get('sport_name', 'Kayak')}, {when(c['start'])}",
+        "lines": lines,
+        "button": ("Open the group", c["link"]),
+        "after": ["It takes a minute. Each person still rents and pays the operator directly."],
+    }
+
+
+KINDS = {"day_plan_needed": day_plan_needed, "kaki_invite": kaki_invite, "are_you_going": are_you_going, "group_formed": group_formed, "didnt_form": didnt_form, "change": change,
          "join_request": join_request, "join_approved": join_approved, "open_to_digest": open_to_digest}
 GROUP_FOOTER = ("You get this because you're in a group on WaterSports Kaki. Group emails can't be turned off while "
                 "you're in one: leave the group to stop them.")

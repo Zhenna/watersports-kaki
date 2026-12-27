@@ -5,7 +5,7 @@
 //
 // Everything is set with textContent, never innerHTML.
 
-import { STATUS_LABELS, addHours, dayTitle, problemText, rangeText, shareButtons, shareText, shortWhen, storyButton, storyContent, startTimes, timeText, ui } from "./groups.js";
+import { STATUS_LABELS, addHours, chromeIntent, dayTitle, inAppBrowser, problemText, rangeText, recallPhone, rememberPhone, shareButtons, shareText, shortWhen, storyButton, storyContent, startTimes, timeText, ui } from "./groups.js";
 
 const PAGE_CSS = `
 .wsk-gs .wsk-gp-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
@@ -61,6 +61,21 @@ const PAGE_CSS = `
 .wsk-gs .wsk-gp-switch:checked{background:#1565c0}
 .wsk-gs .wsk-gp-switch:checked::before{left:21px}
 .wsk-gs .wsk-gp-switch:focus-visible{outline:3px solid #2a6fdb;outline-offset:2px}
+.wsk-gs .wsk-gp-kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #e6ecf5;font-size:.94rem}
+.wsk-gs .wsk-gp-kv:first-of-type{border-top:none}
+.wsk-gs .wsk-gp-kv span{color:#5b6b86}
+.wsk-gs .wsk-gp-kv b{color:#0d2c5b;text-align:right}
+.wsk-gs .wsk-gp-later{margin:10px 0 0;background:#f3f6fa;border-radius:12px;padding:10px 12px;font-size:.88rem;color:#2b3d5c}
+.wsk-gs .wsk-gp-call{margin:10px 0 0}
+.wsk-gs .wsk-gp-call b{display:block}
+.wsk-gs .wsk-gp-call a{display:flex;align-items:center;justify-content:center;text-decoration:none;box-sizing:border-box}
+.wsk-gs .wsk-gp-steps{margin:4px 0 0;padding:0;list-style:none}
+.wsk-gs .wsk-gp-steps li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:.92rem;line-height:1.4;color:#2b3d5c}
+.wsk-gs .wsk-gp-num{flex:none;width:24px;height:24px;border-radius:50%;background:#e3f0fd;color:#1565c0;font-weight:800;font-size:.8rem;display:flex;align-items:center;justify-content:center}
+.wsk-gs .wsk-gp-lock{font-size:.84rem;color:#5b6b86;margin:10px 0 0;line-height:1.4}
+.wsk-gs .wsk-gp-g{display:flex;align-items:center;justify-content:center;gap:10px}
+.wsk-gs .wsk-gp-gdot{width:18px;height:18px;border-radius:50%;background:conic-gradient(#ea4335 0 25%,#fbbc05 0 50%,#34a853 0 75%,#4285f4 0);flex:none}
+.wsk-gs .wsk-gp-out-btn{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
 `;
 
 function css(doc) {
@@ -129,6 +144,7 @@ export function nextLine(p, nowIso) {
 export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
   css(doc);
   let page = null, error = "", confirmCancel = false, moving = null, busy = false, menuFor = null, blockedName = null;
+  let planEdit = null, planError = "";
 
   async function load() {
     const q = ctx.token ? `?t=${encodeURIComponent(ctx.token)}` : "";
@@ -176,6 +192,107 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       if (action === "withdraw") return load();     // back to the link's own page, where they can ask again
     } else error = problemText(r);
     draw();
+  }
+
+  async function postPlan(body) {
+    if (busy) return;
+    busy = true;
+    planError = "";
+    const r = await h.api("POST", `/api/groups/${encodeURIComponent(page.code)}/plan`, body);
+    busy = false;
+    if (r.ok && r.json) {
+      page = r.json;
+      planEdit = null;
+      if (body.phone) rememberPhone(body.phone);
+      h.onChanged && h.onChanged("plan", page);
+    } else planError = problemText(r);
+    draw();
+  }
+
+  function dayPlanBox(el, b) {
+    const box = el("div", "wsk-gs-box");
+    box.appendChild(el("h3", null, "Day plan"));
+    const dp = page.day_plan;
+    if (planEdit) {
+      const field = (label, key, type = "text", placeholder = "") => {
+        box.appendChild(el("span", "wsk-gs-lab", label));
+        const i = el("input", "wsk-gs-input");
+        i.type = type;
+        if (placeholder) i.placeholder = placeholder;
+        i.value = planEdit[key] || "";
+        i.setAttribute("aria-label", label);
+        i.addEventListener("input", () => { planEdit[key] = i.value; });
+        box.appendChild(i);
+      };
+      field("Operator", "operator_name", "text", "Who you're renting from");
+      field("Meet at", "meet_at");
+      field("Meet time", "meet_time", "time");
+      field("Note (optional)", "note", "text", "e.g. Say you're with the WSK group");
+      field(page.phone_role === "organiser" ? "Your number" : "Your number (optional)", "phone", "tel", "9123 4567");
+      box.appendChild(el("p", "wsk-gs-note", page.phone_role === "organiser"
+        ? "Only people going see your number, once the group is confirmed, in case someone can't find the group."
+        : "Shown only if the organiser isn't going: to people going, once the group is confirmed."));
+      const pair = el("div", "wsk-gp-pair");
+      pair.appendChild(b("wsk-gs-go", "Post plan", () => postPlan({ ...planEdit })));
+      pair.appendChild(b("wsk-gp-out", "Cancel", () => { planEdit = null; planError = ""; draw(); }));
+      box.appendChild(pair);
+      box.appendChild(el("p", "wsk-gs-note", "Members see it straight away, and it goes in the \"Are you going?\" email."));
+      if (planError) box.appendChild(el("p", "wsk-gs-err", planError));
+      return box;
+    }
+    if (dp) {
+      const rows = [["Operator", dp.operator], ["Meet at", dp.meet_at], ["Meet time", dp.meet_time ? timeText(`2000-01-01T${dp.meet_time}:00`) : null], ["Note", dp.note]];
+      for (const [k, v] of rows) {
+        if (!v) continue;
+        const r = el("div", "wsk-gp-kv");
+        r.appendChild(el("span", null, k));
+        r.appendChild(el("b", null, v));
+        box.appendChild(r);
+      }
+      if (dp.posted_by) box.appendChild(el("p", "wsk-gs-note", `Posted by ${dp.posted_by}`));
+    } else {
+      const who = page.plan_by ? (page.plan_by === "You" ? "You're" : `${page.plan_by}${page.plan_by_organiser ? " (organiser)" : ""} is`) : null;
+      box.appendChild(el("p", "wsk-gs-note", who
+        ? `Coming before the day: which operator, and where and when to meet. ${who} checking with the operator.`
+        : "Coming before the day: which operator, and where and when to meet."));
+    }
+    if (page.contact) {
+      const c = page.contact;
+      const n = el("div", "wsk-gs-box info wsk-gp-call");
+      n.appendChild(el("b", null, "Can't find the group?"));
+      n.appendChild(el("span", null, `${c.name === "You" ? "Your number" : c.name} (${c.role}) \u00b7 ${c.phone}`));
+      if (c.name !== "You") {
+        const digits = c.phone.replace(/[^\d+]/g, "");
+        const pair = el("div", "wsk-gp-pair");
+        const call = el("a", "wsk-gs-go", "Call");
+        call.href = `tel:${digits}`;
+        const wa = el("a", "wsk-gp-out", "WhatsApp");
+        wa.href = `https://wa.me/${digits.replace("+", "")}`;
+        wa.target = "_blank";
+        wa.rel = "noopener";
+        pair.appendChild(call);
+        pair.appendChild(wa);
+        n.appendChild(pair);
+      }
+      box.appendChild(n);
+    } else if (page.contact_later) {
+      box.appendChild(el("p", "wsk-gp-later", `\ud83d\udcde ${page.contact_later === "You" ? "Your" : `${page.contact_later}'s`} number shows here once the group is confirmed.`));
+    }
+    if (page.can_post_plan) {
+      if (page.phone_role === "organiser" && !page.my_phone) {
+        box.appendChild(el("p", "wsk-gs-note", "Add your number, for anyone who can't find the group on the day."));
+      }
+      box.appendChild(b("wsk-gs-copy", dp ? "Change the day plan" : "Post the day plan", () => {
+        planEdit = {
+          operator_name: (dp && dp.operator) || "", meet_at: (dp && dp.meet_at) || ctx.spotName(page.spot) || "",
+          meet_time: (dp && dp.meet_time) || page.meet_default || "", note: (dp && dp.note) || "",
+          phone: page.my_phone || recallPhone(),
+        };
+        planError = "";
+        draw();
+      }));
+    }
+    return box;
   }
 
   function draw() {
@@ -265,6 +382,7 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
     } else if (next) {
       inner.appendChild(el("div", "wsk-gs-box info", next));
     }
+    if (!["didnt_form", "cancelled", "completed"].includes(page.status)) inner.appendChild(dayPlanBox(el, b));
     if (a.check_in) {
       inner.appendChild(ui.button(el, "wsk-gs-go", "I'm here", () => act("check_in")));
     }
@@ -325,8 +443,10 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       role("Sweep", "Optional. Paddles at the back so nobody is left behind. Not the Lead.",
         holder(ro.sweep, "sweep"), a.sweep ? b("wsk-gs-sm", "I'll sweep", () => act("sweep")) : null);
     }
+    const operatorHolder = ro.operator ? holder(ro.operator, "operator")
+      : page.plan_by ? el("span", "wsk-gp-who", `${page.plan_by} (organiser)`) : holder(null, "operator");
     role("Check with the operator", page.operator_check || `Before the day, checks the operator is open, has enough ${equipment} for everyone, and lets each member pay for themselves. Please don't pay for others.`,
-      holder(ro.operator, "operator"), a.take_operator ? b("wsk-gs-sm", "I'll do it", () => act("check_with_operator")) : null);
+      operatorHolder, a.take_operator ? b("wsk-gs-sm", "I'll do it", () => act("check_with_operator")) : null);
     if (page.kind === "expedition") {
       role("Guide booked", "Reported by the organiser.", el("span", "wsk-gp-who", ro.guide_booked ? "Yes" : "No"),
         a.guide_booked ? b("wsk-gs-sm", "Mark as booked", () => act("guide_booked")) : null);
@@ -802,4 +922,139 @@ export function openKakisList(h, { doc = globalThis.document } = {}) {
     ui.show(d);
   }
   draw();
+}
+
+// ---------- before signing in: a shared link's preview ----------
+/** The four steps under "What to expect", with this group's own times. Pure. */
+export function expectSteps(p) {
+  return [
+    ["Now", "Join and answer one question."],
+    ["Before the day", "A member checks with the operator and posts the day plan: which operator, where and when to meet."],
+    [`${shortWhen(p.confirm_opens)} \u2013 ${shortWhen(p.cutoff)}`, "See the plan and tap I'm going."],
+    ["On the day", "Meet at the time shown. Rent and pay the operator yourself."],
+  ];
+}
+
+/** How to leave an app's own browser, where Google sign-in doesn't work. {title, steps, chrome} for this phone. */
+export function leaveAppWords(inApp) {
+  if (!inApp) return null;
+  if (inApp.os === "android") {
+    return { title: "Open in Chrome to join", lead: `${inApp.app}'s browser can't sign in with Google.`, chrome: true,
+      steps: ["If nothing happens, tap \u22ee at the top right, then Open in Chrome."] };
+  }
+  return { title: "Open in your browser to join", lead: `${inApp.app}'s browser can't sign in with Google. It takes two taps:`, chrome: false,
+    steps: ["Tap \u22ef at the top right.", "Tap Open in external browser (or Open in Safari). Your group will be there."] };
+}
+
+/**
+ * A group's link opened before signing in. ctx: {code, sportName, spotName(slug), routes, href, aboutUrl, ua}
+ * h: api (works signed out), onSignIn()
+ */
+export function openGroupPreview(ctx, h, { doc = globalThis.document } = {}) {
+  css(doc);
+  let page = null;
+  const inApp = inAppBrowser(ctx.ua);
+
+  async function load() {
+    const r = await h.api("GET", `/api/groups/${encodeURIComponent(ctx.code)}/preview`);
+    page = r.ok && r.json ? r.json : { code: ctx.code, available: false, problem: r.status === 404 ? null : problemText(r) };
+    draw();
+  }
+
+  function joinPart(inner, el, b) {
+    const words = leaveAppWords(inApp);
+    if (words) {
+      const box = el("div", "wsk-gs-box");
+      box.appendChild(el("h3", null, words.title));
+      box.appendChild(el("p", "wsk-gs-note", words.lead));
+      if (words.chrome) {
+        const a = el("a", "wsk-gs-go wsk-gp-out-btn", "Open in Chrome");
+        a.href = chromeIntent(ctx.href) || ctx.href;
+        box.appendChild(a);
+        box.appendChild(el("p", "wsk-gs-note", words.steps[0]));
+      } else {
+        const ol = el("ol", "wsk-gp-steps");
+        words.steps.forEach((t, i) => { const li = el("li"); li.appendChild(el("span", "wsk-gp-num", String(i + 1))); li.appendChild(el("span", null, t)); ol.appendChild(li); });
+        box.appendChild(ol);
+      }
+      const copy = b("wsk-gp-out", "Copy the link instead", async () => { copy.textContent = (await copyText(ctx.href)) ? "Copied: paste it in your browser" : ctx.href; });
+      copy.style.width = "100%";
+      copy.style.marginTop = "10px";
+      box.appendChild(copy);
+      inner.appendChild(box);
+      return;
+    }
+    const go = b("wsk-gs-go wsk-gp-g", null, () => h.onSignIn());
+    go.appendChild(el("span", "wsk-gp-gdot"));
+    go.appendChild(el("span", null, "Sign in with Google to join"));
+    inner.appendChild(go);
+  }
+
+  function draw() {
+    const { d, inner, el } = ui.sheet(doc, "wsk-group-page", page && page.invite_only ? "You're invited" : "Group");
+    const b = (cls, text, fn) => ui.button(el, cls, text, fn);
+    if (!page) { inner.appendChild(el("p", "wsk-gs-note", "Loading the group\u2026")); ui.show(d); return; }
+    if (page.invite_only) {
+      inner.appendChild(el("div", "wsk-gs-box", "This group is invite only. Sign in to see it: its details are only shown to people invited."));
+      joinPart(inner, el, b);
+      ui.show(d);
+      return;
+    }
+    if (page.available === false) {
+      inner.appendChild(el("div", "wsk-gs-box", page.problem || "This group isn't available. If someone shared it with you, ask them for its link."));
+      ui.show(d);
+      return;
+    }
+    const head = el("div", "wsk-gs-box");
+    const top = el("div", "wsk-gp-top");
+    top.appendChild(el("span", `wsk-gp-st ${page.status}`, STATUS_LABELS[page.status] || page.status));
+    if (page.women_only) top.appendChild(el("span", "wsk-gr-wo", "WOMEN ONLY"));
+    top.appendChild(el("span", "wsk-gp-code", page.code));
+    head.appendChild(top);
+    head.appendChild(el("p", "wsk-gs-note", "You're invited to a group"));
+    head.appendChild(el("p", "wsk-gp-when", `${dayTitle(page.start)} \u00b7 ${rangeText(page.start, page.end)}`));
+    head.appendChild(el("p", "wsk-gs-note", whatLine(page, { sportName: ctx.sportName, spotName: ctx.spotName(page.spot), routes: ctx.routes })));
+    head.appendChild(el("p", "wsk-gs-note", countLine(page)));
+    inner.appendChild(head);
+
+    if (!page.open_to_new) {
+      inner.appendChild(el("div", "wsk-gs-box info", page.status === "gathering" || page.status === "confirming"
+        ? "This group isn't open to new people any more. Other groups are on the app's Plan ahead."
+        : "This group isn't open to new people. Other groups are on the app's Plan ahead."));
+      ui.show(d);
+      return;
+    }
+    const exp = el("div", "wsk-gs-box");
+    exp.appendChild(el("h3", null, "What to expect"));
+    const ol = el("ol", "wsk-gp-steps");
+    expectSteps(page).forEach(([when, what], i) => {
+      const li = el("li");
+      li.appendChild(el("span", "wsk-gp-num", String(i + 1)));
+      const tx = el("span");
+      tx.appendChild(el("b", null, when));
+      tx.appendChild(el("span", null, ` \u00b7 ${what}`));
+      li.appendChild(tx);
+      ol.appendChild(li);
+    });
+    exp.appendChild(ol);
+    exp.appendChild(el("div", "wsk-gs-box info", "More details are shared when the group is confirmed, including the organiser's number in case you can't find the group."));
+    inner.appendChild(exp);
+    if (page.women_only) inner.appendChild(el("p", "wsk-gs-note", "Women only: to join, you'll set your gender to Female in My details."));
+    joinPart(inner, el, b);
+    inner.appendChild(el("p", "wsk-gp-lock", "\ud83d\udd12 Who's going stays private until you join. People in your groups see your display name, never your email. You can leave any time."));
+    if (ctx.aboutUrl) {
+      const a = el("a", "wsk-gp-link", "What is WaterSports Kaki?");
+      a.href = ctx.aboutUrl;
+      a.target = "_blank";
+      a.rel = "noopener";
+      const p = el("p", "wsk-gs-note");
+      p.appendChild(a);
+      inner.appendChild(p);
+    }
+    ui.show(d);
+  }
+
+  draw();
+  load();
+  return { reload: load };
 }
