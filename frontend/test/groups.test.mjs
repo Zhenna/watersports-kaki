@@ -348,25 +348,30 @@ test("the invitation people paste into WhatsApp: when, where, the link and how t
   assert.match(ex, /tap Ask to join \(the organiser approves\)/);
 });
 
-test("Share uses the phone's share sheet, else copies; WhatsApp carries the same text", async () => {
+test("one Share invitation button: the phone's share menu, else copy and offer WhatsApp Web", async () => {
   const { shareButtons } = await import("../groups.js");
   const { doc } = page();
   const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const shared = [];
   const nav = globalThis.navigator;
   Object.defineProperty(globalThis, "navigator", { value: { share: async (d) => shared.push(d.text) }, configurable: true });
-  const pair = shareButtons(el, "hello \ud83d\udef6");
-  button(pair, "Share").click();
+  const one = shareButtons(el, "hello \ud83d\udef6");
+  assert.match(one.textContent, /^Share invitationOpens your phone's share menu: WhatsApp, Telegram, Messages and more\./);
+  button(one, "Share invitation").click();
   await tick();
   assert.deepEqual(shared, ["hello \ud83d\udef6"]);
-  assert.equal(find(pair, (n) => n.tag === "a")[0].href, "https://wa.me/?text=" + encodeURIComponent("hello \ud83d\udef6"));
+  assert.equal(find(one, (n) => n.tag === "a")[0].hidden, true);
   const copied = [];
   Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (t) => copied.push(t) } }, configurable: true });
-  const pair2 = shareButtons(el, "hi");
-  button(pair2, "Share").click();
+  const two = shareButtons(el, "hi");
+  assert.match(two.textContent, /Copies the invitation, with the link, to paste anywhere\./);
+  button(two, "Share invitation").click();
   await tick();
   assert.deepEqual(copied, ["hi"]);
-  assert.ok(button(pair2, "Copied"));
+  assert.ok(button(two, "Copied \u2713"));
+  const wa = find(two, (n) => n.tag === "a")[0];
+  assert.equal(wa.hidden, false);
+  assert.equal(wa.href, "https://wa.me/?text=" + encodeURIComponent("hi"));
   Object.defineProperty(globalThis, "navigator", { value: nav, configurable: true });
 });
 

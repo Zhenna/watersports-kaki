@@ -626,7 +626,7 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
     } else if (page.visibility !== "invite_only" && ["gathering", "confirming"].includes(page.status) && !page.locked) {
       const box = el("div", "wsk-gs-box");
       box.appendChild(el("h3", null, "Invite people"));
-      box.appendChild(el("p", "wsk-gs-note", "The invitation has the day, the link and how to join. Share it in WhatsApp or anywhere."));
+      box.appendChild(el("p", "wsk-gs-note", "The invitation has the day, the link and how to join."));
       box.appendChild(shareButtons(el, invitation(h.link(page.code), false)));
       box.appendChild(story(h.link(page.code)));
       inner.appendChild(box);

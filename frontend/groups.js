@@ -271,6 +271,8 @@ dialog.wsk-gs::backdrop{background:rgba(13,44,91,.45)}
 .wsk-gs .wsk-gs-step{width:34px;padding:0;height:34px;border-radius:10px;border:1.5px solid #c5d3e8;background:#fff;color:#1565c0;font-weight:700;font-size:1.1rem;cursor:pointer}
 .wsk-gs .wsk-gs-step:disabled{opacity:.4;cursor:default}
 .wsk-gs .wsk-gs-n{min-width:26px;text-align:center;font-weight:700;font-size:1.2rem}
+.wsk-gs .wsk-share [hidden]{display:none!important}
+.wsk-gs .wsk-share{margin-bottom:10px}
 .wsk-gs .wsk-share a{display:flex;align-items:center;justify-content:center}
 .wsk-gs .wsk-gs-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .wsk-gs .wsk-gs-two button,.wsk-gs .wsk-gs-go,.wsk-gs .wsk-gs-copy{width:100%}
@@ -896,11 +898,19 @@ export async function drawStory(c, { doc = globalThis.document, logoSrc = "logo-
   return new Promise((ok) => canvas.toBlob((b) => ok(b), "image/png"));
 }
 
+/** Whether this browser can share an image file (phones): then the story goes straight to the share menu. */
+export function canShareFiles(nav = globalThis.navigator || {}) {
+  try { return typeof nav.canShare === "function" && typeof File === "function" && nav.canShare({ files: [new File([""], "x.png", { type: "image/png" })] }); }
+  catch { return false; }
+}
+
 /** The Story image button: on a phone, the share sheet with the image (choose Instagram › Story); else a download.
  *  The group's link is copied at the same tap, for Instagram's link sticker. */
 export function storyButton(el, content, link, { doc = globalThis.document } = {}) {
   const wrapEl = el("div");
-  const btn = button(el, "wsk-gs-copy", "Story image for Instagram", async () => {
+  const phone = canShareFiles();
+  const label = phone ? "Post as Instagram story" : "Download Instagram story image";
+  const btn = button(el, "wsk-gs-copy", label, async () => {
     const nav = globalThis.navigator || {};
     try { await nav.clipboard.writeText(link); } catch { /* not allowed: the hint still says where the link is */ }
     btn.textContent = "Making the image\u2026";
@@ -916,39 +926,45 @@ export function storyButton(el, content, link, { doc = globalThis.document } = {
       a.href = URL.createObjectURL(blob); a.download = name; doc.body.appendChild(a); a.click(); a.remove();
       done = "downloaded";
     }
-    btn.textContent = "Story image for Instagram";
+    btn.textContent = label;
     hint.textContent = done === "shared"
-      ? "Pick Instagram \u203a Story. The link is copied: add a Link sticker and paste it."
+      ? "Choose Instagram \u203a Story, then add a Link sticker and paste: the group's link is already copied."
       : "Image saved. Post it as a Story from your phone, and add a Link sticker with the group's link.";
   });
-  const hint = el("p", "wsk-gs-note", "Then add Instagram's Link sticker: the group's link is copied for you.");
+  const hint = el("p", "wsk-gs-note", phone
+    ? "Choose Instagram \u203a Story, then add a Link sticker and paste: the group's link is copied for you."
+    : "Saves the image. Post it as a Story from your phone, with a Link sticker for the group's link.");
   wrapEl.appendChild(btn);
   wrapEl.appendChild(hint);
   return wrapEl;
 }
 
-/** Share and WhatsApp buttons for an invitation: the phone's share sheet where there is one, else copy. */
+/** One Share invitation button. On a phone it opens the share menu (WhatsApp, Telegram, Messages...); where there
+ *  is none (most computers) it copies the invitation and offers WhatsApp Web. */
 export function shareButtons(el, text, { onShared } = {}) {
-  const pair = el("div", "wsk-gp-pair wsk-share");
-  const share = button(el, "wsk-gs-go", "Share", async () => {
-    const nav = globalThis.navigator || {};
+  const nav = globalThis.navigator || {};
+  const box = el("div", "wsk-share");
+  const sheet = typeof nav.share === "function";
+  const share = button(el, "wsk-gs-go", "Share invitation", async () => {
     let how = "";
     try {
-      if (nav.share) { await nav.share({ text }); how = "shared"; }
+      if (typeof nav.share === "function") { await nav.share({ text }); how = "shared"; }
       else { await nav.clipboard.writeText(text); how = "copied"; }
     } catch { how = ""; }
-    if (how === "copied") share.textContent = "Copied";
+    if (how === "copied") { share.textContent = "Copied \u2713"; wa.hidden = false; }
     if (how && onShared) onShared(how);
   });
-  pair.appendChild(share);
-  const wa = el("a", "wsk-gp-out", "WhatsApp");
+  box.appendChild(share);
+  box.appendChild(el("p", "wsk-gs-note", sheet
+    ? "Opens your phone's share menu: WhatsApp, Telegram, Messages and more."
+    : "Copies the invitation, with the link, to paste anywhere."));
+  const wa = el("a", "wsk-gp-link", "Or open WhatsApp Web \u203a");
   wa.href = waLink(text);
   wa.target = "_blank";
   wa.rel = "noopener";
-  wa.style.textAlign = "center";
-  wa.style.textDecoration = "none";
-  pair.appendChild(wa);
-  return pair;
+  wa.hidden = true;
+  box.appendChild(wa);
+  return box;
 }
 
 /**
