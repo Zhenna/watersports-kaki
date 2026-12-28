@@ -3,9 +3,11 @@
 Whoever checks with the operator posts it (the organiser can too, and holds that job until someone takes it).
 Members see it as soon as it's posted; it goes in the "Are you going?" email, so people decide knowing the plan.
 
-The organiser's number is asked for when they start a group. It's shown only to members who are going, and only
-once the group is confirmed (Group formed): it's for someone who can't find the group on the day. If the organiser
-isn't going, the number of the member who checks with the operator is shown instead, if they gave one.
+The organiser's number is optional: members can reach them in the group chat. If they give one, it's shown only to
+members who are going, and only once the group is confirmed (Group formed): it's for someone who can't find the group
+on the day. If the organiser isn't going, the number of the member who checks with the operator is shown instead, if
+they gave one. Without a number, people going are pointed to the chat. Numbers are deleted 7 days after the group's
+day (purge_numbers), the same as the chat.
 
 The rules engine (engine.py) doesn't know about any of this: the plan never changes who is in a group or whether it
 goes ahead, so the scenario transcripts stay as they are.
@@ -18,7 +20,8 @@ from datetime import datetime, time, timedelta
 from sqlalchemy import text
 
 OPERATOR_MAX, MEET_AT_MAX, NOTE_MAX = 80, 120, 200
-ALERT_BEFORE_OPENS = timedelta(hours=6)     # still no plan (or number) 6 hours before "Are you going?": an alert
+ALERT_BEFORE_OPENS = timedelta(hours=6)     # still no plan 6 hours before "Are you going?": an alert
+KEEP_NUMBERS_DAYS = 7                       # numbers go 7 days after the group's day, with the chat
 
 PLANS_SQL = ("SELECT session_id, operator_name, meet_at, meet_time, note, posted_by, organiser_phone, helper_phone, "
              "helper_id FROM session_day_plans WHERE session_id = ANY(CAST(:ids AS uuid[]))")
@@ -120,6 +123,8 @@ def page_part(s, when: datetime, viewer: str, name) -> dict:
     c = contact(s, plan)
     if c and me and me.state == "going" and confirmed(s, when):
         out["contact"] = {"name": name(c[0]), "role": c[1], "phone": c[2]}
+    elif me and me.state == "going" and confirmed(s, when):
+        out["contact_chat"] = True                    # no number: "Can't find the group? Message them in the chat."
     elif s.stage == "open" and when < s.end:
         later = c or contact(s, plan, s.active())
         if later:                                     # "Zhenna's number shows here once the group is confirmed"
@@ -128,8 +133,8 @@ def page_part(s, when: datetime, viewer: str, name) -> dict:
 
 
 def missing(s, plan: dict | None) -> dict:
-    """{user_id: [what's missing]} for the alert 6 hours before "Are you going?". The plan goes to whoever checks with
-    the operator (or the organiser); the number only to the organiser."""
+    """{user_id: ["plan"]} for the alert 6 hours before "Are you going?": to whoever checks with the operator, and the
+    organiser. The number is optional, so it's never asked for."""
     plan = plan or {}
     out: dict = {}
     org = s.organiser if (s.organiser in s.active() and not s.organiser_out) else None
@@ -139,12 +144,20 @@ def missing(s, plan: dict | None) -> dict:
             out.setdefault(who, []).append("plan")
         if org and org != who:
             out.setdefault(org, []).append("plan")
-    if org and not plan.get("organiser_phone"):
-        out.setdefault(org, []).append("number")
     return out
 
 
 # ---------- the database ----------
+def purge_numbers(db, now_utc: datetime) -> int:
+    """Clear the numbers of groups that ended more than 7 days ago. Returns how many plans were cleared."""
+    r = db.execute(text(
+        "UPDATE session_day_plans p SET organiser_phone = NULL, helper_phone = NULL, helper_id = NULL "
+        "FROM activity_sessions s WHERE p.session_id = s.id AND s.ends_at < :cut "
+        "AND (p.organiser_phone IS NOT NULL OR p.helper_phone IS NOT NULL)"),
+        {"cut": now_utc - timedelta(days=KEEP_NUMBERS_DAYS)})
+    db.commit()
+    return r.rowcount or 0
+
 def load_into(db, by_id: dict) -> None:
     """Attach each session's plan (s.day_plan) from session_day_plans."""
     if not by_id:

@@ -4,7 +4,7 @@ Every minute:
   1. The clock. Every open session starting within the next day is loaded, which applies its clock (the 24-hour
      "Are you going?", the 3-hour cut-off, the start, the end), and saved. That is the same code a page load runs,
      so the rules happen on time even when nobody opens the group.
-  1b. Day plans: a group 6 hours before its "Are you going?" with no day plan yet, or no organiser's number, gets an
+  1b. Day plans: a group 6 hours before its "Are you going?" with no day plan yet gets an
      alert to whoever checks with the operator (or the organiser) and the organiser. Once per schedule.
   2. Emails. The due rows in email_outbox are sent through Resend (outbox.py). Without RESEND_API_KEY nothing is sent:
      rows wait in the queue, and action rows lapse at their deadline.
@@ -79,8 +79,8 @@ PLAN_DUE_SQL = ("SELECT id, organiser_id FROM activity_sessions WHERE stage = 'o
 
 
 def plan_alerts(db, now_utc: datetime) -> int:
-    """Queue "Post the day plan" for groups whose "Are you going?" is less than 6 hours away and still lack the plan
-    or the organiser's number. Returns how many emails were queued."""
+    """Queue "Post the day plan" for groups whose "Are you going?" is less than 6 hours away and still lack the plan.
+    Returns how many emails were queued."""
     opens = timedelta(hours=24)
     rows = db.execute(text(PLAN_DUE_SQL), {"opens_now": now_utc + opens,
                                            "alert_now": now_utc + opens + day_plan.ALERT_BEFORE_OPENS}).all()
@@ -180,7 +180,7 @@ class GroupsWorker:
         now = self.clock()
         out = {}
         for name, step in (("clock", self._clock), ("plans", self._plans), ("digest", self._digest), ("reports", self._reports), ("ideas", self._ideas), ("chat", self._chat),
-                           ("emails", self._emails)):
+                           ("numbers", self._numbers), ("email log", self._email_log), ("emails", self._emails)):
             try:
                 out[name] = step(now)
             except Exception:  # noqa: BLE001  the loop must keep going
@@ -210,6 +210,14 @@ class GroupsWorker:
         from . import chat
         with self.get_session() as db:
             return chat.purge(db, now)
+
+    def _numbers(self, now):
+        with self.get_session() as db:
+            return day_plan.purge_numbers(db, now)
+
+    def _email_log(self, now):
+        with self.get_session() as db:
+            return outbox.purge(db, now)
 
     def _ideas(self, now):
         if self.sender is None or not self.reports_to:

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -39,7 +39,7 @@ SESSION_SQL = (
     "SELECT s.id, s.starts_at, s.ends_at, s.stage, s.roster_locked_at, s.kind, s.route_slug, s.schedule_version, s.min_size, s.max_size, "
     "s.organiser_id, a.slug AS sport, a.name AS sport_name, sp.name AS spot_name, sa.config, "
     "(SELECT code FROM session_codes c WHERE c.session_id = s.id AND c.status = 'current') AS code, "
-    "dp.operator_name, dp.meet_at, dp.meet_time, dp.note AS plan_note, dp.organiser_phone "
+    "dp.operator_name, dp.meet_at, dp.meet_time, dp.note AS plan_note, dp.organiser_phone, dp.helper_phone "
     "FROM activity_sessions s JOIN activities a ON a.id = s.activity_id JOIN spots sp ON sp.id = s.spot_id "
     "LEFT JOIN spot_activities sa ON sa.spot_id = s.spot_id AND sa.activity_id = s.activity_id "
     "LEFT JOIN session_day_plans dp ON dp.session_id = s.id "
@@ -98,7 +98,7 @@ def decide(kind: str, row: dict, session: dict | None, members: dict, now_utc: d
         if session["stage"] != "open" or state not in ACTIVE:
             return Decision(False, "not in the group any more, or it stopped")
         if not still_missing(row, session):
-            return Decision(False, "the plan and number are in now")
+            return Decision(False, "the plan is in now")
     elif kind in ("join_approved", "group_formed"):
         if session["stage"] != "open" or state not in ACTIVE:
             return Decision(False, "not in the group any more, or it stopped")
@@ -106,9 +106,10 @@ def decide(kind: str, row: dict, session: dict | None, members: dict, now_utc: d
 
 
 def still_missing(row: dict, session: dict) -> list[str]:
-    """What a "Post the day plan" email asked for that still isn't there."""
-    asked = (row.get("payload") or {}).get("missing") or []
-    have = {"plan": bool(session.get("operator_name")), "number": bool(session.get("organiser_phone"))}
+    """What a "Post the day plan" email asked for that still isn't there. The number is optional now, so an older
+    email that also asked for it asks only for the plan."""
+    asked = [m for m in ((row.get("payload") or {}).get("missing") or []) if m != "number"]
+    have = {"plan": bool(session.get("operator_name"))}
     return [m for m in asked if not have.get(m)]
 
 
@@ -137,6 +138,7 @@ def context(row: dict, session: dict | None, members: dict, *, app_url: str, ext
             "plan": ({"operator": session.get("operator_name"), "meet_at": session.get("meet_at"),
                       "meet_time": session.get("meet_time"), "note": session.get("plan_note")}
                      if session.get("operator_name") else None),
+            "has_number": bool(session.get("organiser_phone") or session.get("helper_phone")),
             "missing": still_missing(row, session) if row.get("kind") == "day_plan_needed" else [],
             "waiting": [{"name": short_name(m["display_name"]),
                          "invited_by": short_name((members.get(str(m["invited_by"])) or {}).get("display_name"))
@@ -246,3 +248,14 @@ def send_due(db, *, sender, app_url: str, now_utc: datetime | None = None, diges
     else:
         db.commit()
     return counts
+
+
+KEEP_LOG_DAYS = 365
+
+
+def purge(db, now_utc: datetime) -> int:
+    """Delete the record of emails sent (or cancelled, or never sent) more than 12 months ago."""
+    r = db.execute(text("DELETE FROM email_outbox WHERE COALESCE(sent_at, cancelled_at, send_after) < :cut"),
+                   {"cut": now_utc - timedelta(days=KEEP_LOG_DAYS)})
+    db.commit()
+    return r.rowcount or 0

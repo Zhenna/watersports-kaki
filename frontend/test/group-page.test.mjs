@@ -441,6 +441,16 @@ test("the day plan: coming, then posted; the number only once confirmed, with Ca
   assert.deepEqual(links.map((a) => [a.textContent, a.href]), [["Call", "tel:+6591234567"], ["WhatsApp", "https://wa.me/6591234567"]]);
 });
 
+test("confirmed and going with no number: pointed to the chat", async () => {
+  const { doc } = page();
+  const pg = memberPage({ contact_chat: true });
+  openGroupPage(ctx(), { api: async () => ({ ok: true, json: pg }), link: () => "", onChanged() {} }, { doc });
+  await tick();
+  const d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /Can't find the group\?Message them in the group chat\./);
+  assert.equal(find(d, (x) => x.tag === "a" && x.textContent === "Call").length, 0);
+});
+
 test("posting the day plan sends the form, with the number", async () => {
   const { doc } = page();
   const sent = [];
@@ -450,12 +460,13 @@ test("posting the day plan sends the form, with the number", async () => {
   await tick();
   let d = doc.getElementById("wsk-group-page");
   assert.match(d.textContent, /You're checking with the operator\./);
-  assert.match(d.textContent, /Add your number, for anyone who can't find the group on the day\./);
+  assert.doesNotMatch(d.textContent, /Add your number/);                     // optional: no nudge
   button(d, "Post the day plan").click();
   d = doc.getElementById("wsk-group-page");
   const inputs = find(d, (x) => x.tag === "input");
-  assert.deepEqual(inputs.map((i) => i.attrs["aria-label"]), ["Operator", "Meet at", "Meet time", "Note (optional)", "Your number"]);
+  assert.deepEqual(inputs.map((i) => i.attrs["aria-label"]), ["Operator", "Meet at", "Meet time", "Note (optional)", "Your number (optional)"]);
   assert.deepEqual([inputs[1].value, inputs[2].value], ["Pasir Ris Beach (Carpark E)", "07:45"]);
+  assert.match(d.textContent, /Optional\. Members can message you in the group chat\. Add a number only if you're happy to take a call on the day\./);
   inputs[0].value = "Bluefin Rentals"; inputs[0].fire("input");
   inputs[4].value = "9123 4567"; inputs[4].fire("input");
   button(d, "Post plan").click();
@@ -491,7 +502,8 @@ test("the preview before signing in: the basics, What to expect, and Sign in", a
   assert.match(t, /3 of 5 joined \u00b7 goes ahead with 2 going \u00b7 started by Zhenna L\./);
   assert.match(t, /What to expect1Now \u00b7 Join and answer one question\./);
   assert.match(t, /3Fri 8:00am \u2013 Sat 5:00am \u00b7 See the plan and tap I'm going\./);
-  assert.match(t, /More details are shared when the group is confirmed, including the organiser's number/);
+  assert.match(t, /More details are shared when the group is confirmed\./);
+  assert.doesNotMatch(t, /organiser's number/);
   button(d, "Sign in with Google to join").click();
   assert.equal(signIns, 1);
   assert.equal(find(d, (x) => x.tag === "a" && x.textContent === "What is WaterSports Kaki?").length, 1);
@@ -502,7 +514,7 @@ test("the preview says when the spot's rental needs a level", async () => {
   openGroupPreview({ ...pctx(SAFARI), rentalFor: (slug) => (slug === "pasir-ris-beach-carpark-e" ? "At Pasir Ris Beach, PAssion WaVe's rental needs a 1 Star or above." : "") },
     { api: async () => ({ ok: true, json: preview() }), onSignIn() {} }, { doc });
   await tick();
-  assert.match(doc.getElementById("wsk-group-page").textContent, /can't find the group\.At Pasir Ris Beach, PAssion WaVe's rental needs a 1 Star or above\./);
+  assert.match(doc.getElementById("wsk-group-page").textContent, /when the group is confirmed\.At Pasir Ris Beach, PAssion WaVe's rental needs a 1 Star or above\./);
 });
 
 test("inside Instagram: no Google button, but how to get out (iPhone: two taps; Android: Open in Chrome)", async () => {

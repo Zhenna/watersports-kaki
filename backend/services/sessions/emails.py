@@ -92,7 +92,8 @@ def group_formed(c: dict) -> dict:
         lines.append(plan)
     elif c.get("operator_check"):
         lines.append(f"{c['operator_check']} checks with the operator before the day.")
-    lines.append("If you can't find the group on the day, the organiser's number is on the group's page.")
+    lines.append("If you can't find the group on the day, the number to call is on the group's page."
+                 if c.get("has_number") else "If you can't find the group on the day, message them in the group's chat.")
     return {
         "subject": f"Your group is on: {when(c['start'])}",
         "lines": lines,
@@ -208,9 +209,6 @@ def day_plan_needed(c: dict) -> dict:
                        f"\"Are you going?\" at {when(c['opens'])}. People decide with the day plan."]
     if "plan" in need:
         lines.append("The day plan isn't posted yet: which operator, and where and when to meet.")
-    if "number" in need:
-        lines.append("Your number isn't added yet. Only people going see it, once the group is confirmed, "
-                     "in case someone can't find the group on the day.")
     return {
         "subject": f"Post the day plan: {c.get('sport_name', 'Kayak')}, {when(c['start'])}",
         "lines": lines,

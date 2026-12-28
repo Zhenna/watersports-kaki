@@ -79,6 +79,20 @@ class WhoPostsAndWhoSees(unittest.TestCase):
                          {"name": "Zhenna L.", "role": "organiser", "phone": "+65 9123 4567"})
         self.assertNotIn("contact", D.page_part(s, t, "ben", name_for(s, "ben")))      # Ben hasn't said I'm going
 
+    def test_no_number_people_going_are_pointed_to_the_chat(self):
+        s, now = group()
+        s.day_plan = {"operator_name": "Bluefin Rentals", "meet_at": "Carpark E", "meet_time": time(9, 45)}
+        p = D.page_part(s, now, "ben", name_for(s, "ben"))
+        self.assertNotIn("contact_later", p)
+        self.assertNotIn("contact_chat", p)                                          # not confirmed yet
+        t = SAT10 - timedelta(hours=20)
+        s.act(t, "zhenna", "going")
+        s.act(t, "mei", "going")
+        p = D.page_part(s, t, "mei", name_for(s, "mei"))
+        self.assertNotIn("contact", p)
+        self.assertTrue(p["contact_chat"])
+        self.assertNotIn("contact_chat", D.page_part(s, t, "ben", name_for(s, "ben")))  # Ben hasn't said I'm going
+
     def test_organiser_not_going_the_helpers_number_instead(self):
         s, now = group()
         s.act(now, "mei", "check_with_operator")
@@ -93,10 +107,10 @@ class WhoPostsAndWhoSees(unittest.TestCase):
 
     def test_what_the_alert_asks_for(self):
         s, now = group()
-        self.assertEqual(D.missing(s, None), {"zhenna": ["plan", "number"]})
+        self.assertEqual(D.missing(s, None), {"zhenna": ["plan"]})                  # the number is optional
         s.act(now, "mei", "check_with_operator")
         self.assertEqual(D.missing(s, {"organiser_phone": "+65 9123 4567"}), {"mei": ["plan"], "zhenna": ["plan"]})
-        self.assertEqual(D.missing(s, {"operator_name": "B", "organiser_phone": "x"}), {})
+        self.assertEqual(D.missing(s, {"operator_name": "B"}), {})                   # a plan, no number: nothing asked
 
     def test_the_page_carries_it(self):
         s, now = group()
@@ -134,16 +148,18 @@ class Emails(unittest.TestCase):
         self.assertIn("Day plan: Bluefin Rentals. Meet at Carpark E, 9:45am. Say WSK.", m["text"])
         self.assertNotIn("Day plan", E.render("are_you_going", BASE)["text"])
 
-    def test_group_formed_points_to_the_number(self):
+    def test_group_formed_points_to_the_number_or_the_chat(self):
+        m = E.render("group_formed", {**BASE, "has_number": True})
+        self.assertIn("the number to call is on the group's page", m["text"])
         m = E.render("group_formed", BASE)
-        self.assertIn("the organiser's number is on the group's page", m["text"])
+        self.assertIn("message them in the group's chat", m["text"])
+        self.assertNotIn("number", m["text"])
 
     def test_the_alert_words(self):
         m = E.render("day_plan_needed", {**BASE, "missing": ["plan", "number"]})
         self.assertEqual(m["subject"], "Post the day plan: Kayak, Sat 2 Jan, 10:00am")
         self.assertIn("isn't posted yet", m["text"])
-        self.assertIn("Your number isn't added yet", m["text"])
-        self.assertNotIn("Your number", E.render("day_plan_needed", {**BASE, "missing": ["plan"]})["text"])
+        self.assertNotIn("number", m["text"])                    # an older email that asked for it: not any more
 
     def test_the_alert_is_dropped_once_the_plan_is_in(self):
         row = {"email": "a@x", "recipient_id": "zhenna", "payload": {"missing": ["plan", "number"]},
@@ -152,9 +168,11 @@ class Emails(unittest.TestCase):
         sess = {"stage": "open", "operator_name": None, "organiser_phone": None}
         members = {"zhenna": {"state": "joined"}}
         self.assertTrue(outbox.decide("day_plan_needed", row, sess, members, now).send)
-        self.assertEqual(outbox.still_missing(row, {**sess, "organiser_phone": "+65"}), ["plan"])
-        done = outbox.decide("day_plan_needed", row, {**sess, "operator_name": "B", "organiser_phone": "+65"}, members, now)
-        self.assertFalse(done.send)
+        self.assertEqual(outbox.still_missing(row, sess), ["plan"])
+        done = outbox.decide("day_plan_needed", row, {**sess, "operator_name": "B"}, members, now)
+        self.assertFalse(done.send)                              # plan in, no number: dropped
+        only_number = {**row, "payload": {"missing": ["number"]}}
+        self.assertFalse(outbox.decide("day_plan_needed", only_number, sess, members, now).send)
 
 
 if __name__ == "__main__":

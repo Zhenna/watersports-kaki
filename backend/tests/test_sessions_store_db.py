@@ -242,7 +242,7 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         row = self.db.execute(self.text(
             "SELECT o.kind, o.payload, o.urgency FROM email_outbox o JOIN session_codes c ON c.session_id = o.session_id "
             "WHERE c.code = :c AND o.kind = 'day_plan_needed'"), {"c": other["code"]}).one()
-        self.assertEqual((row.payload["missing"], row.urgency), (["plan", "number"], "action"))
+        self.assertEqual((row.payload["missing"], row.urgency), (["plan"], "action"))
         self.assertEqual(worker.plan_alerts(self.db, self.mapping.to_utc(later - timedelta(hours=28))), 0)   # once
 
     def test_discover_lists_public_groups_without_locking_or_saving(self):
@@ -326,6 +326,29 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         self.assertNotIn("Parking at Carpark E?", [m["body"] for m in chat.read(self.db, load(self.org), self.org, self.now)["messages"]])
         n = chat.purge(self.db, self.mapping.to_utc(self.start + timedelta(days=8)))
         self.assertGreaterEqual(n, 2)
+
+    def test_numbers_and_the_email_log_are_cleared_later(self):
+        from services.sessions import day_plan, outbox
+        page = self.start_group()
+        sid = str(self.count("SELECT session_id FROM session_codes WHERE code = :c", c=page["code"]))
+        self.db.execute(self.text(
+            "INSERT INTO session_day_plans (session_id, organiser_phone, updated_at) VALUES (CAST(:s AS uuid), "
+            "'+65 9123 4567', now()) ON CONFLICT (session_id) DO UPDATE SET organiser_phone = EXCLUDED.organiser_phone"),
+            {"s": sid})
+        self.db.execute(self.text(
+            "INSERT INTO email_outbox (kind, recipient_id, session_id, dedupe_key, send_after, sent_at) VALUES "
+            "('group_formed', CAST(:u AS uuid), CAST(:s AS uuid), :k, :t, :t)"),
+            {"u": self.org, "s": sid, "k": f"test-old:{sid}", "t": self.mapping.to_utc(self.start - timedelta(days=1))})
+        phone = "SELECT organiser_phone FROM session_day_plans WHERE session_id = CAST(:s AS uuid)"
+        day_plan.purge_numbers(self.db, self.mapping.to_utc(self.start + timedelta(days=6)))
+        self.assertEqual(self.count(phone, s=sid), "+65 9123 4567")                 # 6 days on: kept
+        day_plan.purge_numbers(self.db, self.mapping.to_utc(self.start + timedelta(days=8)))
+        self.assertIsNone(self.count(phone, s=sid))                                 # 8 days on: gone
+        old = "SELECT count(*) FROM email_outbox WHERE dedupe_key = :k"
+        outbox.purge(self.db, self.mapping.to_utc(self.start + timedelta(days=300)))
+        self.assertEqual(self.count(old, k=f"test-old:{sid}"), 1)                   # under 12 months: kept
+        outbox.purge(self.db, self.mapping.to_utc(self.start + timedelta(days=370)))
+        self.assertEqual(self.count(old, k=f"test-old:{sid}"), 0)
 
     def test_the_clock_queues_are_you_going_and_the_sender_sends_it(self):
         from services.sessions import outbox, worker

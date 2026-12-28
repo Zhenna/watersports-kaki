@@ -245,9 +245,9 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       field("Meet at", "meet_at");
       field("Meet time", "meet_time", "time");
       field("Note (optional)", "note", "text", "e.g. Say you're with the WSK group");
-      field(page.phone_role === "organiser" ? "Your number" : "Your number (optional)", "phone", "tel", "9123 4567");
+      field("Your number (optional)", "phone", "tel", "9123 4567");
       box.appendChild(el("p", "wsk-gs-note", page.phone_role === "organiser"
-        ? "Only people going see your number, once the group is confirmed, in case someone can't find the group."
+        ? "Optional. Members can message you in the group chat. Add a number only if you're happy to take a call on the day. Only people going see it, once the group is confirmed."
         : "Shown only if the organiser isn't going: to people going, once the group is confirmed."));
       const pair = el("div", "wsk-gp-pair");
       pair.appendChild(b("wsk-gs-go", "Post plan", () => postPlan({ ...planEdit })));
@@ -292,13 +292,15 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
         n.appendChild(pair);
       }
       box.appendChild(n);
+    } else if (page.contact_chat) {
+      const n = el("div", "wsk-gs-box info wsk-gp-call");
+      n.appendChild(el("b", null, "Can't find the group?"));
+      n.appendChild(el("span", null, "Message them in the group chat."));
+      box.appendChild(n);
     } else if (page.contact_later) {
       box.appendChild(el("p", "wsk-gp-later", `\ud83d\udcde ${page.contact_later === "You" ? "Your" : `${page.contact_later}'s`} number shows here once the group is confirmed.`));
     }
     if (page.can_post_plan) {
-      if (page.phone_role === "organiser" && !page.my_phone) {
-        box.appendChild(el("p", "wsk-gs-note", "Add your number, for anyone who can't find the group on the day."));
-      }
       box.appendChild(b("wsk-gs-copy", dp ? "Change the day plan" : "Post the day plan", () => {
         planEdit = {
           operator_name: (dp && dp.operator) || "", meet_at: (dp && dp.meet_at) || ctx.spotName(page.spot) || "",
@@ -1057,7 +1059,7 @@ export function openGroupPreview(ctx, h, { doc = globalThis.document } = {}) {
       ol.appendChild(li);
     });
     exp.appendChild(ol);
-    exp.appendChild(el("div", "wsk-gs-box info", "Once you join, you can chat with the group. More details are shared when the group is confirmed, including the organiser's number in case you can't find the group."));
+    exp.appendChild(el("div", "wsk-gs-box info", "Once you join, you can chat with the group. More details are shared when the group is confirmed."));
     inner.appendChild(exp);
     const rent = page.kind !== "expedition" && ctx.rentalFor ? ctx.rentalFor(page.spot) : "";
     if (rent) inner.appendChild(el("p", "wsk-gs-warn", rent));

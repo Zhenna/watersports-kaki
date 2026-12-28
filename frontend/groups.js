@@ -680,7 +680,7 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
       (v) => { f.checkWithOperator = v; }));
     you.appendChild(youIn);
     box.appendChild(you);
-    box.appendChild(el("span", "wsk-gs-lab", "Your number"));
+    box.appendChild(el("span", "wsk-gs-lab", "Your number (optional)"));
     const ph = el("input", "wsk-gs-input");
     ph.type = "tel";
     ph.autocomplete = "tel";
@@ -689,7 +689,7 @@ export function openStartSheet(ctx, h, { doc = globalThis.document } = {}) {
     ph.setAttribute("aria-label", "Your phone number");
     ph.addEventListener("input", () => { f.phone = ph.value; });
     box.appendChild(ph);
-    box.appendChild(el("p", "wsk-gs-note", "For anyone who can't find the group on the day. Only people going see it, once the group is confirmed. You can add it later too."));
+    box.appendChild(el("p", "wsk-gs-note", "Optional. Members can message you in the group chat. Add a number only if you're happy to take a call on the day. Only people going see it, once the group is confirmed."));
     inner.appendChild(box);
 
     if (f.kind === "expedition") {
