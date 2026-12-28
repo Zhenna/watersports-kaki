@@ -59,6 +59,12 @@ def plan_line(values: dict) -> str:
     return "Day plan posted \u00b7 " + ", ".join(str(b) for b in bits if b)
 
 
+def moved_line(s) -> str:
+    """\U0001f551 Moved to Sun 3 Jan, 9:00\u201311:00am. New code KAYAK-0103-0900-JBR; old links still work."""
+    from .emails import span
+    return f"\U0001f551 The organiser moved this group to {span(s.start, s.end)}. New code {s.code}; old links still work."
+
+
 # ---------- the database ----------
 def system(db, sid: str, words: str) -> None:
     db.execute(text("INSERT INTO session_messages (session_id, user_id, kind, body) VALUES (CAST(:s AS uuid), NULL, "

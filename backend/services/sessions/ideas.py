@@ -1,10 +1,11 @@
 """What should we try next? Ideas people tap "I'd go" on.
 
-Tapping never commits anyone. When someone organises an idea, everyone who tapped it hears:
-  - a sport with groups (kayak): the organiser starts an ordinary group from the idea (Start a group, filled in), and
-    everyone else who tapped it gets "Someone's organising <idea>" by email (kind idea_organised);
-  - any other sport: "I'll organise this" sends a note to WSK (WSK_REPORTS_TO), Reply-To the person, to set it up.
-"Suggest an idea" is a note to WSK too. Counts show from 3 people, never who.
+Tapping never commits anyone.
+  - A sport with groups (kayak): "I'll organise this" starts an ordinary group from the idea (Start a group, filled
+    in), and everyone else who tapped I'd go gets "Someone's organising <idea>" by email (kind idea_organised).
+  - Any other sport: "I'd be willing to start it" is counted beside "would go" (would_start), with no promise from
+    WSK: it shows which activities could run peer-led. (The older "organise" note to WSK is no longer offered.)
+"Suggest an idea" is a note to WSK. "Would go" counts show from 3 people, never who; "would start it" from 1.
 """
 from __future__ import annotations
 
@@ -26,12 +27,13 @@ class IdeaProblem(ValueError):
 
 
 # ---------- pure ----------
-def public(row: dict, count: int, mine: bool = False) -> dict:
-    """One idea as Discover shows it. count is hidden (0) under MIN_SHOWN."""
+def public(row: dict, count: int, mine: bool = False, starters: int = 0, mine_start: bool = False) -> dict:
+    """One idea as Discover shows it. count is hidden (0) under MIN_SHOWN; starters show from 1."""
     return {"slug": row["slug"], "title": row["title"], "emoji": row.get("emoji"), "sport": row["sport"],
             "spot": row.get("spot_slug"), "place": row.get("place"), "when": row.get("when_text"),
             "group_size": row.get("group_size"), "women_only": bool(row.get("women_only")), "abroad": row.get("abroad"),
             "level_tag": row.get("level_tag"), "count": count if count >= MIN_SHOWN else 0, "mine": bool(mine),
+            "starters": int(starters or 0), "mine_start": bool(mine_start),
             "groups_open": row["sport"] in GROUP_SPORTS}
 
 
@@ -45,15 +47,17 @@ def clean_note(raw) -> str:
 
 
 # ---------- the database ----------
-LIST_SQL = ("SELECT i.*, (SELECT count(*) FROM idea_interest x WHERE x.idea_id = i.id) AS n FROM ideas i "
+LIST_SQL = ("SELECT i.*, (SELECT count(*) FROM idea_interest x WHERE x.idea_id = i.id) AS n, "
+            "(SELECT count(*) FROM idea_interest x WHERE x.idea_id = i.id AND x.would_start) AS starters FROM ideas i "
             "WHERE i.status = 'live' ORDER BY i.sort, i.id")
-MINE_SQL = "SELECT idea_id FROM idea_interest WHERE user_id = CAST(:u AS uuid)"
+MINE_SQL = "SELECT idea_id, would_start FROM idea_interest WHERE user_id = CAST(:u AS uuid)"
 BY_SLUG_SQL = "SELECT * FROM ideas WHERE slug = :slug AND status = 'live'"
 
 
 def listing(db, viewer: str | None = None) -> list[dict]:
-    mine = {r[0] for r in db.execute(text(MINE_SQL), {"u": viewer})} if viewer else set()
-    return [public(dict(r), int(r["n"]), r["id"] in mine) for r in db.execute(text(LIST_SQL)).mappings()]
+    mine = {r[0]: bool(r[1]) for r in db.execute(text(MINE_SQL), {"u": viewer})} if viewer else {}
+    return [public(dict(r), int(r["n"]), r["id"] in mine, int(r["starters"]), mine.get(r["id"], False))
+            for r in db.execute(text(LIST_SQL)).mappings()]
 
 
 def _idea(db, slug: str) -> dict:
@@ -65,11 +69,14 @@ def _idea(db, slug: str) -> dict:
     return dict(row)
 
 
-def set_interest(db, slug: str, viewer: str, on: bool) -> list[dict]:
+def set_interest(db, slug: str, viewer: str, on: bool, would_start: bool | None = None) -> list[dict]:
+    """on: I'd go (or not). would_start: also willing to start it (True), or not (False); None leaves it."""
     idea = _idea(db, slug)
     if on:
-        db.execute(text("INSERT INTO idea_interest (idea_id, user_id) VALUES (:i, CAST(:u AS uuid)) ON CONFLICT DO NOTHING"),
-                   {"i": idea["id"], "u": viewer})
+        db.execute(text("INSERT INTO idea_interest (idea_id, user_id, would_start) VALUES (:i, CAST(:u AS uuid), :w) "
+                        "ON CONFLICT (idea_id, user_id) DO UPDATE SET would_start = "
+                        "CASE WHEN :keep THEN idea_interest.would_start ELSE EXCLUDED.would_start END"),
+                   {"i": idea["id"], "u": viewer, "w": bool(would_start), "keep": would_start is None})
     else:
         db.execute(text("DELETE FROM idea_interest WHERE idea_id = :i AND user_id = CAST(:u AS uuid)"),
                    {"i": idea["id"], "u": viewer})

@@ -159,24 +159,28 @@ test("Try a sport: only the catalog's sports, with this week's groups; the ideas
   assert.equal(ideaCountText(IDEAS[1]), "6 would go \u00b7 enough for a group");
   assert.equal(ideaCountText({ count: 3, group_size: 4 }), "3 would go \u00b7 1 more for a group");
   assert.equal(ideaCountText(IDEAS[2]), "3 would go");
+  assert.equal(ideaCountText({ count: 6, group_size: 4, starters: 2 }), "6 would go \u00b7 enough for a group \u00b7 2 would start it");
+  assert.equal(ideaCountText({ count: 0, starters: 1 }), "Be one of the first \u00b7 1 would start it");
 });
 
 test("the ideas on Discover: I'd go, You'd go, I'll organise this, Suggest an idea", () => {
   const d = doc(), host = node("section");
   const calls = [];
   const h = { onOpen() {}, onStart() {}, onFilters() {}, onTry: (x) => calls.push(["try", x.slug]), onIdeaToggle: (i) => calls.push(["toggle", i.slug]),
-    onIdeaOrganise: (i) => calls.push(["organise", i.slug]), onSuggest: () => calls.push("suggest") };
+    onIdeaOrganise: (i) => calls.push(["organise", i.slug]), onIdeaStart: (i) => calls.push(["start", i.slug]), onSuggest: () => calls.push("suggest") };
   renderDiscover(host, { status: "ok", groups: [], filters: {}, tries: trySports([{ slug: "kayak", name: "Kayaking" }], []), ideas: { status: "ok", items: IDEAS } }, h, { doc: d });
   const t = host.textContent;
   assert.match(t, /Try a sportNew to watersports\? Start here\..*KayakingThe easiest start.*BeginnersYes, all levelsBest inLight windGroups this weekNone yetCheck the conditions/);
   assert.match(t, /You rent from an operator at the spot and pay them directly\./);
   assert.match(t, /What should we try next\?/);
-  assert.match(t, /eFoil tasterFIRST-TIMERS WELCOMEWhereTo be decidedWhenTo be decidedGroup4 peopleBe one of the firstI'd goI'll organise this/);
+  assert.match(t, /eFoil tasterFIRST-TIMERS WELCOMEWhereTo be decidedWhenTo be decidedGroup4 peopleBe one of the firstI'd goI'd be willing to start it/);
   assert.match(t, /Surf trip to DesaruWOMEN ONLYMALAYSIAWhenA weekendGroup4 people6 would go \u00b7 enough for a group\u2713 You'd go/);
   assert.match(t, /Paddle and beach clean-upALL LEVELSWherePasir RisWhenTo be decidedGroupTo be decided3 would go/);
   button(host, "Check the conditions").click();
   button(host, "\u2713 You'd go").click();
-  find(host, (x) => x.tag === "button" && x.textContent === "I'll organise this")[2].click();
+  assert.equal(find(host, (x) => x.tag === "button" && x.textContent === "I'll organise this").length, 1, "only where groups are open (kayak)");
+  button(host, "I'll organise this").click();
+  find(host, (x) => x.tag === "button" && x.textContent === "I'd be willing to start it")[0].click();
   button(host, "+ Suggest an idea").click();
-  assert.deepEqual(calls, [["try", "kayak"], ["toggle", "surf-desaru"], ["organise", "paddle-clean-up"], "suggest"]);
+  assert.deepEqual(calls, [["try", "kayak"], ["toggle", "surf-desaru"], ["organise", "paddle-clean-up"], ["start", "efoil-taster"], "suggest"]);
 });

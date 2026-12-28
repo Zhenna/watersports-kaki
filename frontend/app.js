@@ -903,11 +903,14 @@ const ideaHandlers = {
       startGroup(null, spotBySlug(i.spot) || null, { idea: i.slug, womenOnly: i.women_only });
       return;
     }
-    openNoteSheet({ title: `Organise: ${i.title}`, required: false, sendLabel: "Send to WSK",
-      lead: "Groups for this aren't in the app yet, so we'll email you to set it up together: where, when and with which operator. Anything to add? (optional)",
-      placeholder: "e.g. I know an instructor; weekends suit me",
-      done: "Thanks! We'll email you soon to plan it. Everyone who tapped I'd go hears when it's on." },
-    (words) => account.api("POST", "/api/ideas/organise", { idea: i.slug, note: words || null }));
+  },
+  onIdeaStart: async (i) => {
+    // Sports without groups in the app yet: counted beside "would go", with no promise from WSK.
+    track("idea_would_start", { idea: i.slug, on: !i.mine_start });
+    if (needSignIn()) return;
+    const r = await account.api("POST", `/api/ideas/${encodeURIComponent(i.slug)}/interest`, { on: true, would_start: !i.mine_start });
+    if (r.ok && r.json) ideasState.items = r.json.ideas || ideasState.items;
+    paintDiscover();
   },
   onSuggest: () => {
     track("idea_suggest_opened");

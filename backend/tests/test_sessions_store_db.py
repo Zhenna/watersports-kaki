@@ -278,6 +278,13 @@ class StoreAgainstTheDatabase(unittest.TestCase):
                                         "AND recipient_id = CAST(:u AS uuid)"), {"u": self.ben}).one()
         self.assertEqual((row.kind, row.payload["idea"]), ("idea_organised", "Paddle and beach clean-up"))
         self.assertTrue(page["code"])
+        out = ideas.set_interest(self.db, "efoil-taster", self.ben, True, would_start=True)
+        e = next(i for i in out if i["slug"] == "efoil-taster")
+        self.assertEqual((e["mine"], e["mine_start"], e["starters"] >= 1), (True, True, True))
+        out = ideas.set_interest(self.db, "efoil-taster", self.ben, True)                # I'd go again: still would start
+        self.assertTrue(next(i for i in out if i["slug"] == "efoil-taster")["mine_start"])
+        out = ideas.set_interest(self.db, "efoil-taster", self.ben, True, would_start=False)
+        self.assertFalse(next(i for i in out if i["slug"] == "efoil-taster")["mine_start"])
         out = ideas.set_interest(self.db, "paddle-clean-up", self.ben, False)
         self.assertFalse(next(i for i in out if i["slug"] == "paddle-clean-up")["mine"])
         ideas.note(self.db, self.ben, "organise", "efoil-taster", "I know an instructor")

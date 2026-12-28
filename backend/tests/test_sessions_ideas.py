@@ -15,6 +15,8 @@ class Ideas(unittest.TestCase):
         p = ideas.public(ROW, 3, mine=True)
         self.assertEqual((p["count"], p["mine"], p["groups_open"], p["women_only"], p["when"]), (3, True, False, True, "A weekend"))
         self.assertTrue(ideas.public({**ROW, "sport": "kayak"}, 0)["groups_open"])
+        p = ideas.public(ROW, 1, starters=1, mine_start=True)
+        self.assertEqual((p["count"], p["starters"], p["mine_start"]), (0, 1, True))        # starters show from 1
 
     def test_notes(self):
         self.assertEqual(ideas.clean_note("  night   paddle  "), "night paddle")

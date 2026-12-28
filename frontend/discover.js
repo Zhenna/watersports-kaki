@@ -208,10 +208,11 @@ export function trySports(activities, groups) {
 
 /** "6 would go · enough for a group", "3 would go · 1 more for a group", "4 would go", or "Be one of the first". */
 export function ideaCountText(i) {
-  if (!i.count) return i.mine ? "You're one of the first" : "Be one of the first";
-  if (!i.group_size) return `${i.count} would go`;
+  const start = i.starters ? ` \u00b7 ${i.starters} would start it` : "";
+  if (!i.count) return (i.mine ? "You're one of the first" : "Be one of the first") + start;
+  if (!i.group_size) return `${i.count} would go${start}`;
   const more = i.group_size - i.count;
-  return more > 0 ? `${i.count} would go \u00b7 ${more} more for a group` : `${i.count} would go \u00b7 enough for a group`;
+  return (more > 0 ? `${i.count} would go \u00b7 ${more} more for a group` : `${i.count} would go \u00b7 enough for a group`) + start;
 }
 
 // ---------- drawing ----------
@@ -409,11 +410,16 @@ function ideasPart(nodes, el, st, h) {
     go.setAttribute("aria-pressed", String(!!i.mine));
     cnt.appendChild(go);
     c.appendChild(cnt);
-    c.appendChild(btn(el, "wsk-dc-org", "I'll organise this", () => h.onIdeaOrganise(i)));
+    if (i.groups_open) c.appendChild(btn(el, "wsk-dc-org", "I'll organise this", () => h.onIdeaOrganise(i)));
+    else {
+      const w = btn(el, "wsk-dc-org", i.mine_start ? "\u2713 You'd be willing to start it" : "I'd be willing to start it", () => h.onIdeaStart(i));
+      w.setAttribute("aria-pressed", String(!!i.mine_start));
+      c.appendChild(w);
+    }
     nodes.push(c);
   }
   nodes.push(btn(el, "wsk-dc-sug", "+ Suggest an idea", () => h.onSuggest()));
-  nodes.push(el("p", "wsk-dc-intro", "Counts show from 3 people, never who. Ideas abroad are interest only: WSK doesn't run trips."));
+  nodes.push(el("p", "wsk-dc-intro", "Counts show from 3 people, never who. \"Willing to start it\" means someone may organise it with others; WSK doesn't run trips."));
 }
 
 /** A short form in a sheet: a few words, then Send. opts: {title, lead, placeholder, required, sendLabel, done} */

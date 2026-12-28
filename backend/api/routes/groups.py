@@ -14,7 +14,7 @@ GET  /api/groups/{code}/preview       No sign-in: a public group's basics, for a
 GET  /api/discover                    No sign-in: every public group in the next 7 days still open to new people
 GET  /api/discover/open-to?sport=     No sign-in: how many are open to the sport at each spot (only from 3)
 GET  /api/ideas, /api/me/ideas        What should we try next? (counts only from 3; /me adds which are yours)
-POST /api/ideas/{slug}/interest       I'd go {on}
+POST /api/ideas/{slug}/interest       I'd go {on}, and willing to start it {would_start}
 POST /api/ideas/organise, /suggest    Notes to WSK {idea, note}
 GET  /api/groups/{code}/chat?after=   Members: the group chat (marks read); POST sends {body}
 POST /api/groups/{code}/{action}      going, out, leave, cancel, check_in, undo_check_in, food {on}, lead, sweep,
@@ -279,6 +279,7 @@ def my_ideas(user: User = Depends(current_user)):
 class InterestBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     on: bool = True
+    would_start: Optional[bool] = None
 
 
 @router.post("/ideas/{slug}/interest")
@@ -287,7 +288,7 @@ def idea_interest(slug: str, body: InterestBody, user: User = Depends(current_us
     _limit(user)
     try:
         with get_session() as db:
-            out = ideas.set_interest(db, slug, str(user.id), body.on)
+            out = ideas.set_interest(db, slug, str(user.id), body.on, body.would_start)
             db.commit()
             return {"ideas": out}
     except ideas.IdeaProblem as e:

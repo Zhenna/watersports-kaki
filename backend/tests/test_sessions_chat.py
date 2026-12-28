@@ -34,6 +34,11 @@ class Chat(unittest.TestCase):
                 chat.clean(bad)
         self.assertEqual(len(chat.clean("x" * 500)), 500)
 
+    def test_the_moved_line(self):
+        line = chat.moved_line(self.s)
+        self.assertTrue(line.startswith("\U0001f551 The organiser moved this group to Sat 2 Jan, 10:00am"))
+        self.assertIn(f"New code {self.s.code}; old links still work.", line)
+
     def test_the_day_plan_line(self):
         self.assertEqual(chat.plan_line({"operator_name": "PAssion WaVe", "meet_at": "Carpark E", "meet_time": time(9, 45)}),
                          "Day plan posted \u00b7 PAssion WaVe, Carpark E, 9:45am")

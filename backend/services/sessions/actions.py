@@ -242,6 +242,10 @@ def act(db, code: str, viewer: str, action: str, body: dict, now: datetime) -> d
         chat.system(db, s.id, f"{chat.name_of(s, viewer)} left")
     elif action == "remove":
         chat.system(db, s.id, f"{chat.name_of(s, args[0])} is no longer in the group")
+    elif action == "reschedule" and s.start == args[0]:
+        chat.system(db, s.id, chat.moved_line(s))
+    elif action == "cancel" and s.stage == "cancelled":
+        chat.system(db, s.id, "\u274c The organiser cancelled this group. You can still chat here for 7 days.")
     if status_before != "Group formed" and s.status(now) == "Group formed":
         chat.system(db, s.id, f"\u2705 Group confirmed \u00b7 {len(s.going())} going")
     return views.session_page(s, now, viewer)
