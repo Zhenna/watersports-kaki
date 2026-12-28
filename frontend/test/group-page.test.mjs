@@ -451,6 +451,20 @@ test("confirmed and going with no number: pointed to the chat", async () => {
   assert.equal(find(d, (x) => x.tag === "a" && x.textContent === "Call").length, 0);
 });
 
+test("going: I can't make it is there, and sends out", async () => {
+  const { doc } = page();
+  const sent = [];
+  const pg = memberPage({ you: "going", actions: { going: false, out: true, leave: true, food: true } });
+  openGroupPage(ctx(), { api: async (m, p, b) => { if (m === "POST") sent.push([p, b]); return { ok: true, json: pg }; }, link: () => "", onChanged() {} }, { doc });
+  await tick();
+  const d = doc.getElementById("wsk-group-page");
+  assert.match(d.textContent, /You're goingIf that changes, tap I can't make it so the group knows\./);
+  assert.equal(buttons(d).filter((x) => x.textContent === "Leave this group").length, 0);   // going: not Leave
+  button(d, "I can't make it").click();
+  await tick();
+  assert.equal(sent[0][0], "/api/groups/KAYAK-0109-0800-K7P/out");
+});
+
 test("posting the day plan sends the form, with the number", async () => {
   const { doc } = page();
   const sent = [];

@@ -327,6 +327,23 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         n = chat.purge(self.db, self.mapping.to_utc(self.start + timedelta(days=8)))
         self.assertGreaterEqual(n, 2)
 
+    def test_i_cant_make_it_after_going_tells_the_chat_and_can_stop_the_group(self):
+        from services.sessions import chat
+        code = self.start_group()["code"]
+        self.actions.join(self.db, code, self.ben, {"sit_on_top_ok": True}, self.now)
+        t = self.start - timedelta(hours=20)
+        self.actions.act(self.db, code, self.org, "going", {}, t)
+        p = self.actions.act(self.db, code, self.ben, "going", {}, t)
+        self.assertEqual(p["status"], "formed")
+        self.assertTrue(p["actions"]["out"])                              # the button shows for someone going
+        p = self.actions.act(self.db, code, self.ben, "out", {}, t + timedelta(hours=1))
+        self.assertEqual(p["status"], "didnt_form")                       # 1 left, minimum 2
+        ids = self.store.session_ids_by_code(self.db, code)
+        s = self.store.load(self.db, ids, self.org, t, lock=False)[1][ids[0]]
+        bodies = [m["body"] for m in chat.read(self.db, s, self.org, t + timedelta(hours=1))["messages"]]
+        self.assertEqual(bodies[-2:], ["Test B. can't make it \u00b7 1 going",
+                                       "\u26a0\ufe0f Not enough people are going now, so this group won't go ahead."])
+
     def test_numbers_and_the_email_log_are_cleared_later(self):
         from services.sessions import day_plan, outbox
         page = self.start_group()

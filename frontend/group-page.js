@@ -388,7 +388,8 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       const ask = el("div", "wsk-gs-box wsk-gp-ask");
       if (page.you === "going") {
         ask.appendChild(el("h3", null, "You're going"));
-        ask.appendChild(el("p", "wsk-gs-note", "If that changes, tell the group with I can't make it."));
+        ask.appendChild(el("p", "wsk-gs-note", "If that changes, tap I can't make it so the group knows. If too few are left going, the group won't go ahead and everyone is emailed."));
+        if (a.out) ask.appendChild(b("wsk-gp-link", "I can't make it", () => act("out")));
       } else {
         ask.appendChild(el("h3", null, "Are you going?"));
         const pair = el("div", "wsk-gp-pair");

@@ -236,6 +236,7 @@ def act(db, code: str, viewer: str, action: str, body: dict, now: datetime) -> d
     elif action == "going" and body.get("seen_version") is not None:
         kw["seen_version"] = int(body["seen_version"])
     status_before = s.status(now)
+    was_going = bool(s.members.get(viewer) and s.members[viewer].state == "going")
     _attempt(s, now, viewer, action, *args, **kw)
     store.save(db, s, before, now, actor=viewer)
     if action in ("leave", "withdraw") and not (s.members.get(viewer) and s.members[viewer].active):
@@ -244,6 +245,10 @@ def act(db, code: str, viewer: str, action: str, body: dict, now: datetime) -> d
         chat.system(db, s.id, f"{chat.name_of(s, args[0])} is no longer in the group")
     elif action == "reschedule" and s.start == args[0]:
         chat.system(db, s.id, chat.moved_line(s))
+    elif action == "out" and was_going and s.members[viewer].state == "out":
+        chat.system(db, s.id, f"{chat.name_of(s, viewer)} can't make it \u00b7 {len(s.going())} going")
+        if s.stage == "didnt_form":
+            chat.system(db, s.id, "\u26a0\ufe0f Not enough people are going now, so this group won't go ahead.")
     elif action == "cancel" and s.stage == "cancelled":
         chat.system(db, s.id, "\u274c The organiser cancelled this group. You can still chat here for 7 days.")
     if status_before != "Group formed" and s.status(now) == "Group formed":
