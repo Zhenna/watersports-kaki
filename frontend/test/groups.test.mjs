@@ -338,7 +338,7 @@ test("the invitation people paste into WhatsApp: when, where, the link and how t
   assert.match(t, /Join my group on WaterSports Kaki, so nobody goes alone\. Recreational sit-on-top kayaks\. All levels welcome\./);
   assert.match(t, /\ud83d\udc49 Join: https:\/\/www\.watersportskaki\.sg\/app\/\?group=KAYAK-0102-1000-NBV\n\(group code KAYAK-0102-1000-NBV\)/);
   assert.match(t, /3\. Before the day, the organiser picks the operator and shares the meet-up time and place\n4\. From Fri 10:00am, confirm "I'm going" by Sat 7:00am\. No answer counts as not going\./);
-  assert.match(t, /Why sign in rather than DM: .* stay connected with your kakis, so they can invite you to the next trip after this one ends\./);
+  assert.match(t, /Why sign in rather than DM: you can chat with the group, .* stay connected with your kakis, so they can invite you to the next trip after this one ends\./);
   assert.match(t, /Each person pays the operator directly\./);
   assert.match(shareText(g, { link: "x", spot: "Pasir Ris Beach", needs: "1 Star" }), /Recreational sit-on-top kayaks\. 1 Star or above \(for the rental here\)\./);
   const ex = shareText({ ...g, kind: "expedition", women_only: true, start: "2027-01-02T08:00:00", end: "2027-01-02T13:00:00" },

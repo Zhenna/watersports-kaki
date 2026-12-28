@@ -179,7 +179,7 @@ class GroupsWorker:
         """One pass: the clock, the digest if it's due, then the emails. Each step's failure is logged, never raised."""
         now = self.clock()
         out = {}
-        for name, step in (("clock", self._clock), ("plans", self._plans), ("digest", self._digest), ("reports", self._reports), ("ideas", self._ideas),
+        for name, step in (("clock", self._clock), ("plans", self._plans), ("digest", self._digest), ("reports", self._reports), ("ideas", self._ideas), ("chat", self._chat),
                            ("emails", self._emails)):
             try:
                 out[name] = step(now)
@@ -205,6 +205,11 @@ class GroupsWorker:
             n = queue_digest(db, today, now)
         self.digest_done = today
         return n
+
+    def _chat(self, now):
+        from . import chat
+        with self.get_session() as db:
+            return chat.purge(db, now)
 
     def _ideas(self, now):
         if self.sender is None or not self.reports_to:

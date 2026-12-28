@@ -16,6 +16,7 @@ GET  /api/discover/open-to?sport=     No sign-in: how many are open to the sport
 GET  /api/ideas, /api/me/ideas        What should we try next? (counts only from 3; /me adds which are yours)
 POST /api/ideas/{slug}/interest       I'd go {on}
 POST /api/ideas/organise, /suggest    Notes to WSK {idea, note}
+GET  /api/groups/{code}/chat?after=   Members: the group chat (marks read); POST sends {body}
 POST /api/groups/{code}/{action}      going, out, leave, cancel, check_in, undo_check_in, food {on}, lead, sweep,
                                       check_with_operator, step_down {role}, guide_booked, close, reopen,
                                       remove {member}, reschedule {start}, approve {member}, decline {member},
@@ -52,7 +53,7 @@ from services.accounts import RateLimiter
 from services.profile import GENDERS, birth_year_allowed
 from services.sessions import open_to
 from services.guidance_policy import preview_mode
-from services.sessions import actions, discover, ideas, kakis, mapping, safety, store, views
+from services.sessions import actions, chat, discover, ideas, kakis, mapping, safety, store, views
 
 router = APIRouter()
 writes = RateLimiter(limit=30, window=60)        # per person
@@ -323,6 +324,50 @@ def idea_suggest(body: IdeaNoteBody, user: User = Depends(current_user)):
             return {"ok": True}
     except ideas.IdeaProblem as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+
+# ---------- group chat ----------
+class ChatBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str = Field(..., max_length=2000)
+
+
+def _chat_session(db, code: str, viewer: str, now):
+    ids = store.session_ids_by_code(db, code)
+    if not ids:
+        raise HTTPException(status_code=404, detail="Not found")
+    _, by_id, _ = store.load(db, ids, viewer, now, lock=False)
+    return by_id[ids[0]]
+
+
+@router.get("/groups/{code}/chat")
+def get_chat(code: str, after: int = Query(0, ge=0), user: User = Depends(current_user)):
+    """Members only: the messages after `after`, and how many were new. Marks them read."""
+    code, now, viewer = _code(code), now_local(), str(user.id)
+    with get_session() as db:
+        s = _chat_session(db, code, viewer, now)
+        try:
+            out = chat.read(db, s, viewer, now, after)
+        except chat.ChatProblem as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        db.commit()
+        return out
+
+
+@router.post("/groups/{code}/chat")
+def post_chat(code: str, body: ChatBody, after: int = Query(0, ge=0), user: User = Depends(current_user)):
+    """Send a message; returns the messages after `after`, the new one included."""
+    _limit(user)
+    code, now, viewer = _code(code), now_local(), str(user.id)
+    with get_session() as db:
+        s = _chat_session(db, code, viewer, now)
+        try:
+            chat.post(db, s, viewer, body.body, now)
+            out = chat.read(db, s, viewer, now, after)
+        except chat.ChatProblem as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        db.commit()
+        return out
 
 
 class ReportBody(BaseModel):

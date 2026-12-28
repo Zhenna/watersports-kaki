@@ -799,7 +799,7 @@ export function shareText(g, { link, spot, route = null, organiser = false, asks
     "3. Before the day, the organiser picks the operator and shares the meet-up time and place",
     `4. From ${shortWhen(opens)}, confirm "I'm going" by ${shortWhen(cutoff)}. No answer counts as not going.`,
     "",
-    "Why sign in rather than DM: you'll see who's going and get the meet-up details in one place, and you stay connected with your kakis, so they can invite you to the next trip after this one ends.",
+    "Why sign in rather than DM: you can chat with the group, see who's going and get the meet-up details in one place, and you stay connected with your kakis, so they can invite you to the next trip after this one ends.",
     "",
     "Each person pays the operator directly. You can leave any time, no penalty.",
   ];

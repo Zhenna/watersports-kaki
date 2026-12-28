@@ -294,6 +294,32 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         self.assertGreaterEqual(ideas.email_notes(self.db, sender=snd, to="wsk@x"), 2)
         self.assertTrue(any("will organise eFoil taster" in sub for _, sub, _ in snd.sent))
 
+    def test_the_group_chat(self):
+        from services.sessions import chat
+        page = self.start_group()
+        code = page["code"]
+        self.actions.join(self.db, code, self.ben, {"sit_on_top_ok": True}, self.now)
+        ids = self.store.session_ids_by_code(self.db, code)
+        load = lambda who: self.store.load(self.db, ids, who, self.now, lock=False)[1][ids[0]]
+        chat.post(self.db, load(self.ben), self.ben, "  Parking at Carpark E?  ", self.now)
+        out = chat.read(self.db, load(self.org), self.org, self.now)
+        bodies = [(m["kind"], m["body"]) for m in out["messages"]]
+        self.assertEqual(bodies[-2:], [("system", "Test B. joined"), ("text", "Parking at Carpark E?")])
+        self.assertEqual(out["new"], 2)                                  # the joined line and Ben's message
+        last = out["messages"][-1]
+        self.assertEqual((last["mine"], last["ref"] is not None), (False, True))
+        self.assertEqual(chat.read(self.db, load(self.org), self.org, self.now)["new"], 0)   # read now
+        mine = chat.read(self.db, load(self.ben), self.ben, self.now)["messages"][-1]
+        self.assertEqual((mine["who"], mine["mine"], mine["ref"]), ("You", True, None))
+        ann = self.user("Test Ann", "woman")
+        with self.assertRaises(chat.ChatProblem):
+            chat.read(self.db, load(ann), ann, self.now)                     # not a member
+        self.db.execute(self.text("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (CAST(:a AS uuid), CAST(:b AS uuid))"),
+                        {"a": self.org, "b": self.ben})
+        self.assertNotIn("Parking at Carpark E?", [m["body"] for m in chat.read(self.db, load(self.org), self.org, self.now)["messages"]])
+        n = chat.purge(self.db, self.mapping.to_utc(self.start + timedelta(days=8)))
+        self.assertGreaterEqual(n, 2)
+
     def test_the_clock_queues_are_you_going_and_the_sender_sends_it(self):
         from services.sessions import outbox, worker
         ben_email = self.email(self.ben)

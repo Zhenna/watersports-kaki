@@ -5,6 +5,7 @@
 //
 // Everything is set with textContent, never innerHTML.
 
+import { makeChat } from "./chat.js";
 import { STATUS_LABELS, addHours, chromeIntent, dayTitle, inAppBrowser, problemText, rangeText, recallPhone, rememberPhone, shareButtons, shareText, shortWhen, storyButton, storyContent, startTimes, timeText, ui } from "./groups.js";
 
 const PAGE_CSS = `
@@ -145,6 +146,22 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
   css(doc);
   let page = null, error = "", confirmCancel = false, moving = null, busy = false, menuFor = null, blockedName = null;
   let planEdit = null, planError = "";
+  let chatBox = null;
+  const stopChat = () => { if (chatBox) { chatBox.stop(); chatBox = null; } };
+
+  // The group chat: made once per open page and moved into each redraw, so the draft and scroll survive.
+  function chatPart(inner) {
+    if (ctx.noChat) return;
+    if (!chatBox) {
+      chatBox = makeChat({ code: page.code }, {
+        api: h.api, copy: copyText,
+        onReport: (m) => openReport({ name: m.who, ref: m.ref }, `Message in the group chat: "${m.body}"`),
+        onBlock: (m) => openBlock({ name: m.who, ref: m.ref }),
+      }, { doc, poll: ctx.chatPoll !== false });
+      chatBox.start();
+    }
+    inner.appendChild(chatBox.el);
+  }
 
   async function load() {
     const q = ctx.token ? `?t=${encodeURIComponent(ctx.token)}` : "";
@@ -301,6 +318,7 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       d.dataset.wired = "1";
       d.addEventListener("close", () => h.onClose && h.onClose());
     }
+    d.addEventListener("close", stopChat, { once: true });
     const b = (cls, text, fn) => ui.button(el, cls, text, fn);
     if (!page) { inner.appendChild(el("p", "wsk-gs-note", "Loading the group\u2026")); ui.show(d); return; }
     if (page.available === false) {
@@ -383,6 +401,8 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
       inner.appendChild(el("div", "wsk-gs-box info", next));
     }
     if (!["didnt_form", "cancelled", "completed"].includes(page.status)) inner.appendChild(dayPlanBox(el, b));
+    if (member) chatPart(inner);
+    else stopChat();
     if (a.check_in) {
       inner.appendChild(ui.button(el, "wsk-gs-go", "I'm here", () => act("check_in")));
     }
@@ -620,8 +640,8 @@ export function openGroupPage(ctx, h, { doc = globalThis.document } = {}) {
   }
 
   // ---------- Report and Block ----------
-  function openReport(m) {
-    const f = { reason: null, note: "", block: !!m };
+  function openReport(m, preset = "") {
+    const f = { reason: null, note: preset, block: !!m };
     let problem = "", done = false, sending = false;
     const who = m ? m.name : "this group";
     function drawReport() {
@@ -1037,7 +1057,7 @@ export function openGroupPreview(ctx, h, { doc = globalThis.document } = {}) {
       ol.appendChild(li);
     });
     exp.appendChild(ol);
-    exp.appendChild(el("div", "wsk-gs-box info", "More details are shared when the group is confirmed, including the organiser's number in case you can't find the group."));
+    exp.appendChild(el("div", "wsk-gs-box info", "Once you join, you can chat with the group. More details are shared when the group is confirmed, including the organiser's number in case you can't find the group."));
     inner.appendChild(exp);
     const rent = page.kind !== "expedition" && ctx.rentalFor ? ctx.rentalFor(page.spot) : "";
     if (rent) inner.appendChild(el("p", "wsk-gs-warn", rent));

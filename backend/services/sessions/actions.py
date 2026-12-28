@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import text
 
-from . import day_plan, mapping, store, views
+from . import chat, day_plan, mapping, store, views
 from .engine import H, LEVELS
 
 GROUP_SPORTS = ("kayak",)            # the pilot; other public sports switch on with their own settings
@@ -170,6 +170,8 @@ def join(db, code: str, viewer: str, body: dict, now: datetime) -> dict:
                 raise Refusal("Say your level, or that a sit-on-top is fine.")
     _attempt(s, now, viewer, "join", **kw)
     store.save(db, s, before[s.id], now, actor=viewer)
+    if s.members.get(viewer) and s.members[viewer].active:
+        chat.system(db, s.id, f"{chat.name_of(s, viewer)} joined")
     return views.session_page(s, now, viewer, via_link=route == "link", via=via)
 
 
@@ -182,6 +184,8 @@ def post_plan(db, code: str, viewer: str, body: dict, now: datetime) -> dict:
         day_plan.post(db, s, now, viewer, body, mapping.to_utc(now))
     except day_plan.PlanProblem as e:
         raise Refusal(str(e))
+    if body.get("operator_name"):
+        chat.system(db, s.id, chat.plan_line(s.day_plan or {}))
     return views.session_page(s, now, viewer)
 
 
@@ -231,6 +235,13 @@ def act(db, code: str, viewer: str, action: str, body: dict, now: datetime) -> d
         args = (start,)
     elif action == "going" and body.get("seen_version") is not None:
         kw["seen_version"] = int(body["seen_version"])
+    status_before = s.status(now)
     _attempt(s, now, viewer, action, *args, **kw)
     store.save(db, s, before, now, actor=viewer)
+    if action in ("leave", "withdraw") and not (s.members.get(viewer) and s.members[viewer].active):
+        chat.system(db, s.id, f"{chat.name_of(s, viewer)} left")
+    elif action == "remove":
+        chat.system(db, s.id, f"{chat.name_of(s, args[0])} is no longer in the group")
+    if status_before != "Group formed" and s.status(now) == "Group formed":
+        chat.system(db, s.id, f"\u2705 Group confirmed \u00b7 {len(s.going())} going")
     return views.session_page(s, now, viewer)
