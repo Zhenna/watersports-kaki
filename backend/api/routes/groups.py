@@ -53,7 +53,7 @@ from services.accounts import RateLimiter
 from services.profile import GENDERS, birth_year_allowed
 from services.sessions import open_to
 from services.guidance_policy import preview_mode
-from services.sessions import actions, chat, discover, ideas, kakis, mapping, safety, store, views
+from services.sessions import actions, chat, discover, ideas, kakis, mapping, notices, safety, store, views
 
 router = APIRouter()
 writes = RateLimiter(limit=30, window=60)        # per person
@@ -92,6 +92,15 @@ def day_groups(sport: str = Query(...), spot: str = Query(...), day: date | None
         store.save_all(db, by_id, before, now)
         db.commit()
         return views.day_list(world, now, viewer, sport, spot, day)
+
+
+@router.get("/me/notifications")
+def my_notifications(user: User = Depends(current_user)):
+    """The banner above Conditions and Discover: what needs this person now, across their groups."""
+    with get_session() as db:
+        items = notices.for_user(db, str(user.id), now_local())
+        db.commit()
+        return {"items": items}
 
 
 @router.get("/groups/{code}")

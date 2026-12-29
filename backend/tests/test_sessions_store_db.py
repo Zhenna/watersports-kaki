@@ -508,6 +508,20 @@ class StoreAgainstTheDatabase(unittest.TestCase):
         with self.assertRaises(self.actions.Refusal):                          # locked: cancel instead
             self.actions.act(self.db, code, self.org, "reschedule", {"start": self.start + timedelta(hours=1)}, t)
 
+    def test_notifications_for_each_person(self):
+        from services.sessions import notices
+        page = self.start_group()
+        self.actions.join(self.db, page["code"], self.ben, {"sit_on_top_ok": True}, self.now)
+        kinds = lambda who, t: [i["kind"] for i in notices.for_user(self.db, who, t)]
+        self.assertEqual(kinds(self.ben, self.now), [])                                   # 2 days ahead: nothing yet
+        self.assertEqual(kinds(self.org, self.now), ["plan"])                             # inside 2 days of answers
+        t = self.start - timedelta(hours=24)
+        self.assertEqual(kinds(self.ben, t), ["going"])
+        self.actions.act(self.db, page["code"], self.ben, "going", {}, t)
+        self.assertEqual(kinds(self.ben, t), [])
+        self.actions.act(self.db, page["code"], self.org, "going", {}, t)
+        self.assertEqual(kinds(self.ben, self.start - timedelta(minutes=30)), ["here"])
+
     def test_reschedule_through_the_api(self):
         page = self.start_group()
         page = self.actions.act(self.db, page["code"], self.org, "reschedule",

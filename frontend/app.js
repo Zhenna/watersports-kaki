@@ -22,6 +22,7 @@ import { inviteFromQuery, inviteLink, inviteMessage, waShareUrl } from "./sessio
 import { renderWaterZones, waterZonesParts } from "./water-zones.js";
 import { countsByDay, groupLine, groupLink, groupsModel, markChips, openJoinSheet, openOpenToSheet, openStartSheet,
   inAppBrowser, problemText, renderGroupsCard, sgtNowIso, sportWords, GROUP_SPORTS } from "./groups.js";
+import { loadDismissed, noticeRows, renderNotices, saveDismissed } from "./notices.js";
 import { badgeText, goodWindows, openNoteSheet, peekWords, renderDiscover, renderPeek, trySports } from "./discover.js";
 import { leaveAppWords, openBlockedList, openGroupPage, openGroupPreview, openKakisList, openMyDetails, openOpenToList } from "./group-page.js";
 import { craftNote, craftsFor, expeditionLevelNote, linkNamesSelection, loadSaved, renderLevelChips, resolveCraft, saveSelection, summaryLines } from "./activity-card.js";
@@ -702,7 +703,32 @@ function markGroupChips() {
   } catch { /* never breaks the page */ }
 }
 
-function forgetGroups() { groups.cache.clear(); disc.at = 0; loadDiscover(); }
+function forgetGroups() { groups.cache.clear(); disc.at = 0; loadDiscover(); loadNotices(true); }
+
+// Notifications: what needs you across your groups, above Conditions and Discover. Signed-in only.
+const notes = { items: [], at: 0, loading: false, view: { expanded: false, errors: {}, busy: false } };
+function loadNotices(force = false) {
+  if (!account || !account.signedIn()) { notes.items = []; paintNotices(); return; }
+  if (notes.loading || (!force && notes.at && Date.now() - notes.at < 60000)) return;
+  notes.loading = true;
+  account.api("GET", "/api/me/notifications").then((r) => {
+    if (r.ok && r.json) notes.items = r.json.items || [];
+    notes.at = Date.now();
+  }, () => {}).then(() => { notes.loading = false; paintNotices(); });
+}
+function paintNotices() {
+  try {
+    const rows = account && account.signedIn()
+      ? noticeRows(notes.items, { spotName: (slug) => spotShort(spotNameFor(slug)), nowIso: sgtNowIso(), dismissed: loadDismissed() }) : [];
+    renderNotices($("notices"), rows, {
+      act: (code, action, body) => { track("notice_action", { action }); return account.api("POST", `/api/groups/${code}/${action}`, body); },
+      open: (code) => { track("notice_opened"); openGroup(code); },
+      dismiss: (key) => { saveDismissed([...loadDismissed(), key]); paintNotices(); },
+      toggle: () => { notes.view.expanded = !notes.view.expanded; paintNotices(); },
+      done: () => { groups.cache.clear(); disc.at = 0; loadDiscover(); renderGroups(); notes.at = 0; loadNotices(true); groupPage && groupPage.reload && groupPage.reload(); },
+    }, notes.view);
+  } catch { /* notifications never break the page */ }
+}
 
 async function startGroup(day, atSpot = null, from = {}) {
   track("group_start_opened");
@@ -982,6 +1008,7 @@ function loadDiscover(force = false) {
 }
 
 function paintDiscover() {
+  paintNotices();                                  // spot names may have arrived since
   try {
     const tabs = $("main-tabs");
     if (!tabs || !account) return;
@@ -1545,6 +1572,7 @@ try {
     $("mt-discover").addEventListener("click", () => setView("discover"));
     setView(new URLSearchParams(location.search).get("view") === "discover" ? "discover" : "conditions");
     loadDiscover();
+    loadNotices();
   }
   if (account) account.onChange((signedIn) => {
     loadRecent().catch(() => {});
@@ -1561,7 +1589,7 @@ try {
     openOpenToList({ api: account.api, sportName: (slug) => ((state.activities || []).find((a) => a.slug === slug) || { name: slug }).name, spotName: (slug) => spotShort(spotNameFor(slug)) });
   });
 } catch { /* the conditions page works without it */ }
-setInterval(() => { if (document.visibilityState === "visible") loadConditions(); }, 120000);
+setInterval(() => { if (document.visibilityState === "visible") { loadConditions(); loadNotices(); } }, 120000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastLoad > 60000) loadConditions();
 });
